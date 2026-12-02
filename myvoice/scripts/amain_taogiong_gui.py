@@ -269,10 +269,10 @@ OPTS_DEFAULTS = dict(
     # TikTok lại lấy hình từ chính bản dọc đó → chữ 'Mimi audio Số N' nung thêm là thừa.
     # Mặc định TẮT; tick ô 🔤 bên web mới ghi chữ như trước.
     tiktok_caption=False, tiktok_caption_pos=40,
+    # 27/11/2026: MỘT ô 🎼 cho mọi video DỌC của tập — facebook.mp4 (dọc trọn tập) và
+    # tiktok.mp4 (dọc cắt theo %). Mỗi tập bốc ngẫu nhiên MỘT bài trong Music/, lặp
+    # từ đầu tới hết video. Tên khoá giữ "tiktok_music" để cài đặt cũ còn hiệu lực.
     tiktok_music=False, tiktok_music_db=-12,
-    # Nhạc nền mặc định chỉ phát MỘT LẦN từ đầu bài (hết bài là thôi); bật ô
-    # này (checkbox bên web) mới lặp lại cho phủ hết video như trước.
-    tiktok_music_loop=False,
     bring_front=True,
     make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="large-v3-turbo", sub_max_chars=50,
     # Kiểu phụ đề khi vẽ cứng — kho scripts/kieusub_mau/*.json (dùng chung với
@@ -744,7 +744,7 @@ def save_opt_settings(data: dict):
     """Ghi các khoá trong `data` lên file cài đặt, GIỮ NGUYÊN các khoá không nêu.
 
     GUI và web dùng chung file này; có khoá chỉ web có ô chỉnh (vd
-    tiktok_music_loop) — bên này lưu mà ghi đè cả file thì xoá mất lựa chọn
+    doc_khung) — bên này lưu mà ghi đè cả file thì xoá mất lựa chọn
     của bên kia.
     """
     import json
@@ -2209,7 +2209,7 @@ def make_youtube_sub(video_path: Path, script_path: Path, mode: str,
                      kieu: str = "hopbo", font: str = "",
                      mau: str = "", vitri="", cochu="",
                      dong: int = 1, mau_vien: str = "",
-                     bengang="") -> Path | None:
+                     bengang="", audio_nguon=None) -> Path | None:
     """Tạo phụ đề cho 1 video. Trả về file .srt, None nếu lỗi.
 
     doc=False (mặc định): khung NGANG 1920x1080 — YOUTUBE.mp4.
@@ -2284,8 +2284,21 @@ def make_youtube_sub(video_path: Path, script_path: Path, mode: str,
 
         # Nghe TIẾNG CỦA CHÍNH VIDEO (không phải output.wav) — video có thể đã tăng
         # tốc x1.1, lấy nhầm audio gốc là phụ đề trôi dần.
+        # audio_nguon = bản GIỌNG TRẦN cùng nhịp với video (video dọc có nhạc nền,
+        # 27/11/2026): nghe bản không nhạc cho Whisper bắt mốc chữ chắc hơn. Chỉ
+        # dùng khi dài đúng bằng video (lệch ≤ 0,5 s), không thì nghe chính video.
+        nghe = video_path
+        if audio_nguon and Path(audio_nguon).is_file():
+            try:
+                lech = abs((get_audio_duration(str(audio_nguon)) or 0)
+                           - (get_audio_duration(str(video_path)) or 0))
+            except Exception:
+                lech = 999.0
+            if lech <= 0.5:
+                nghe = Path(audio_nguon)
+                logging.info(f"📝 Nghe bản giọng không nhạc: {nghe.name}")
         tmp_wav = str(video_path.with_name(video_path.stem + "_sub16k.wav"))
-        if not extract_audio(str(video_path), tmp_wav):
+        if not extract_audio(str(nghe), tmp_wav):
             return None
         audio_dur = get_audio_duration(tmp_wav) or 0
 
@@ -2429,6 +2442,64 @@ def _mix_bg_music(voice_wav: Path, music_file: Path, below_db: float,
     return out_wav
 
 
+NHAC_TAP_FILE = "nhac_nen.txt"     # tên bài nhạc đã bốc cho tập, nằm trong thư mục tập
+
+
+def _chon_nhac_tap(folder: Path, giu_cu: bool) -> Path | None:
+    """Bài nhạc nền của TẬP: bốc ngẫu nhiên một bài trong Music/ rồi nhớ lại trong thư mục tập.
+
+    Mọi video dọc của tập (facebook.mp4, tiktok.mp4) dùng CHUNG bài này. `giu_cu` (chạy
+    ♻ dùng lại audio / nút "Dựng lại") thì lấy lại bài đã nhớ nếu file nhạc còn đó —
+    dựng lại riêng TikTok không ra bài khác với bản dọc full. Tạo giọng mới = bốc bài mới.
+    Music/ trống → None.
+    """
+    musics = list_music_files()
+    if not musics:
+        logging.warning(f"🎼 Bật nhạc nền nhưng {MUSIC_DIR} trống → bỏ qua nhạc.")
+        return None
+    nho = Path(folder) / NHAC_TAP_FILE
+    if giu_cu:
+        try:
+            ten = nho.read_text(encoding="utf-8").strip()
+        except OSError:
+            ten = ""
+        if ten in musics:
+            logging.info(f"🎼 Nhạc nền của tập (đã chọn từ trước): {ten}")
+            return MUSIC_DIR / ten
+    import random as _rnd
+    ten = _rnd.choice(musics)
+    try:
+        nho.write_text(ten, encoding="utf-8")
+    except OSError:
+        pass
+    logging.info(f"🎼 Nhạc nền của tập (bốc ngẫu nhiên): {ten}")
+    return MUSIC_DIR / ten
+
+
+def _chen_nhac_nen(giong: Path, music_file: Path, mix_out: Path, below_db: float,
+                   reuse: bool, nhan: str, status_var=None):
+    """Trộn bài `music_file` vào `giong`, LẶP tới hết — dùng chung cho video dọc và TikTok.
+
+    Trả về (audio, đã_có_nhạc): trộn được (hoặc dùng lại bản trộn cũ khi `reuse`) thì
+    audio = mix_out; ffmpeg lỗi thì trả lại chính `giong` và False — thiếu nhạc không
+    được làm hỏng bước dựng video. `nhan` = tên video ghi vào nhật ký.
+    """
+    giong, mix_out = Path(giong), Path(mix_out)
+    if reuse and mix_out.exists() and mix_out.stat().st_size > 4096:
+        logging.info(f"♻ Dùng lại audio {nhan} + nhạc đã có: {mix_out.name}")
+        return mix_out, True
+    if status_var is not None:
+        status_var.set(f"Đang chèn nhạc nền cho {nhan}...")
+    try:
+        out = _mix_bg_music(giong, Path(music_file), float(below_db), mix_out, loop=True)
+    except Exception as e:
+        logging.warning(f"Không chèn được nhạc nền cho {nhan} (giữ giọng gốc): {e}")
+        return giong, False
+    logging.info(f"🎼 Nhạc nền {nhan}: {Path(music_file).name} (≈{float(below_db):.0f}dB "
+                 f"dưới giọng, lặp tới hết video) → {mix_out.name}")
+    return out, True
+
+
 def _render_tiktok_caption_png(text: str, out_png: Path, canvas=(1080, 1920),
                                y_ratio: float = 0.40) -> Path | None:
     """Vẽ 'Mimi audio Số ..' ĐẸP lên PNG TRONG SUỐT đúng khung dọc, TÂM ở ~y_ratio
@@ -2526,7 +2597,7 @@ class _NullWidget:
     configure = config
 
 
-def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, tiktok_music_loop=False, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False):
+def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False):
     import torch
     from omnivoice.models.omnivoice import OmniVoice
     from omnivoice.utils.common import get_best_device
@@ -2965,7 +3036,11 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
         # khung dọc tạo sẵn (video_doc_khung) — không ghép clip dọc. Tắt thì đi
         # đường cũ (video_doc: ghép videodoc/ hoặc dùng lại video ngang).
         # Lấy AUDIO FULL; muốn ngắn hơn thì đặt % bên dưới (doc_percent).
+        # 🎼 MỘT bài nhạc cho mọi video dọc của tập (dọc full + TikTok), bốc một lần ở đây.
+        nhac_tap = (_chon_nhac_tap(output_path.parent, reuse_audio)
+                    if tiktok_music and (make_video_doc or make_tiktok) else None)
         doc_sub_trong_hinh = False      # bản dọc cắt từ YOUTUBE.mp4 đã có phụ đề → khỏi làm lại
+        doc_giong_tran = None           # giọng chưa trộn nhạc của video dọc (cho bước phụ đề)
         if make_video_doc:
             doc_audio = output_path
             # (TÙY CHỌN) Cắt ~doc_percent% ĐẦU của audio video dọc (cắt ở CUỐI CÂU) —
@@ -3011,6 +3086,25 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                     logging.info(f"⏩ Tăng tốc audio video dọc x{doc_speed:.2f} → {doc_audio.name}")
                 except Exception as e:
                     logging.warning(f"Không tăng tốc được audio (giữ tốc độ gốc): {e}")
+            # (TÙY CHỌN, 27/11/2026) NHẠC NỀN cho video dọc trọn tập — cùng ô 🎼 và cùng
+            # bài nhạc với TikTok (nhac_tap). Trộn SAU cắt % và tăng tốc, nên nhạc dài
+            # đúng bằng video. TikTok/Short lấy HÌNH của facebook.mp4 nhưng tiếng
+            # riêng của chúng: TikTok tự trộn bài này vào bản cắt, Short không nhạc.
+            # Tên video chốt TRƯỚC khi trộn: bản không đặt tên (GUI tay) lấy theo tên
+            # audio giọng, không để đuôi _bgm lọt vào tên video.
+            doc_video_ra = (Path(doc_out) if doc_out
+                            else (output_path if doc_khung else doc_audio).with_name(
+                                (output_path if doc_khung else doc_audio).stem + "_doc.mp4"))
+            doc_giong = doc_audio
+            # ♻ Video đã có và sẽ được giữ nguyên → khỏi trộn (và không đụng thẻ nhạc).
+            from video_khung import video_hop_le
+            doc_giu_cu = bool(skip_video and video_hop_le(doc_video_ra))
+            doc_da_nhac = False
+            if nhac_tap and not doc_giu_cu:
+                doc_audio, doc_da_nhac = _chen_nhac_nen(
+                    doc_giong, nhac_tap,
+                    doc_video_ra.with_name(doc_video_ra.stem + "_bgm.wav"),
+                    tiktok_music_db, reuse_derived, "video dọc", status_var)
             # NGUỒN video dọc — ưu tiên theo thứ tự:
             #   1) 📁 Thư mục con videodoc/ (theo videodoc/input.txt) nếu bật + hợp lệ
             #   2) ♻ Dùng lại VIDEO NGANG đã dựng (phóng to khớp chiều cao dọc)
@@ -3066,7 +3160,14 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                                progress=_video_progress("📱 Dựng video dọc..."),
                                                skip_existing=skip_video,
                                                source_video=ngang_src, source_dir=doc_source_dir,
-                                               output=doc_out, cover_png=cover_doc)
+                                               output=doc_video_ra, cover_png=cover_doc)
+                # Thẻ nhạc cạnh video: bước cắt Short và bước phụ đề dựa vào đó để
+                # biết bản dọc này có nhạc hay không (xem video_short.danh_dau_nhac).
+                import video_short as _vs
+                if not doc_giu_cu:
+                    _vs.danh_dau_nhac(vdoc_out, doc_da_nhac)
+                if _vs.co_nhac(vdoc_out):
+                    doc_giong_tran = doc_giong
                 progress_var.set(100)
                 status_var.set(f"Xong! Video dọc → {vdoc_out.name}")
                 logging.info(f"Đã tạo video dọc → {vdoc_out.name}")
@@ -3135,30 +3236,12 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
             tk_voice = tk_audio
 
             # 1c) Chèn NHẠC NỀN (từ Music/), mix nhỏ hơn giọng |tiktok_music_db| dB.
-            if tiktok_music:
-                musics = list_music_files()
-                if not musics:
-                    logging.warning(f"🎼 Bật nhạc nền nhưng {MUSIC_DIR} trống → bỏ qua nhạc.")
-                else:
-                    import random as _rnd
-                    music_file = MUSIC_DIR / _rnd.choice(musics)
-                    mix_out = (Path(tiktok_out).with_name(Path(tiktok_out).stem + "_bgm.wav")
-                               if tiktok_out
-                               else tk_audio.with_name(tk_audio.stem + "_bgm.wav"))
-                    if reuse_derived and mix_out.exists() and mix_out.stat().st_size > 4096:
-                        tk_audio = mix_out
-                        logging.info(f"♻ Dùng lại audio TikTok + nhạc đã có: {mix_out.name}")
-                    else:
-                        status_var.set("Đang chèn nhạc nền cho TikTok...")
-                        try:
-                            tk_audio = _mix_bg_music(tk_audio, music_file,
-                                                     float(tiktok_music_db), mix_out,
-                                                     loop=tiktok_music_loop)
-                            _lap = "lặp tới hết video" if tiktok_music_loop else "phát 1 lần"
-                            logging.info(f"🎼 Nhạc nền: {music_file.name} (≈{tiktok_music_db:.0f}dB "
-                                         f"dưới giọng, {_lap}) → {mix_out.name}")
-                        except Exception as e:
-                            logging.warning(f"Không chèn được nhạc nền (giữ giọng gốc): {e}")
+            if nhac_tap:
+                mix_out = (Path(tiktok_out).with_name(Path(tiktok_out).stem + "_bgm.wav")
+                           if tiktok_out
+                           else tk_audio.with_name(tk_audio.stem + "_bgm.wav"))
+                tk_audio, _ = _chen_nhac_nen(tk_audio, nhac_tap, mix_out, tiktok_music_db,
+                                             reuse_derived, "TikTok", status_var)
 
             # 2) Nguồn hình TikTok phụ thuộc "📁 Ghép từ thư mục con videodoc":
             #    - BẬT  → DÙNG LẠI video Facebook (facebook.mp4) đã dựng, KHÔNG ghép lại.
@@ -3272,7 +3355,7 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                  kieu=sub_kieu, font=sub_font, mau=sub_mau,
                                  vitri=doc_vitri, cochu=sub_cochu,
                                  dong=sub_dong, mau_vien=sub_mau_vien,
-                                 bengang=sub_bengang)
+                                 bengang=sub_bengang, audio_nguon=doc_giong_tran)
                 progress_var.set(100)
             else:
                 logging.warning(f"📝 Chưa có video dọc ({doc_video.name}) → bỏ qua phụ đề dọc.")
@@ -4116,7 +4199,7 @@ class App(tk.Tk):
         tiktok_opts4 = ttk.Frame(tiktok)
         tiktok_opts4.pack(anchor="w", fill="x", pady=(6, 0))
         self.var_tiktok_music = tk.BooleanVar(value=self._opt_settings["tiktok_music"])
-        ttk.Checkbutton(tiktok_opts4, text="🎼  Chèn nhạc nền (Music/)",
+        ttk.Checkbutton(tiktok_opts4, text="🎼  Nhạc full video dọc + TikTok (1 bài/tập)",
                         variable=self.var_tiktok_music).pack(side="left")
         ttk.Label(tiktok_opts4, text="nhỏ hơn giọng:").pack(side="left", padx=(10, 2))
         self.var_tiktok_music_db = tk.IntVar(value=self._opt_settings["tiktok_music_db"])
@@ -7325,9 +7408,6 @@ class App(tk.Tk):
             tiktok_no_effect=self.var_tiktok_no_effect.get(),
             tiktok_caption_pos=tiktok_caption_pos,
             tiktok_music=self.var_tiktok_music.get(), tiktok_music_db=tiktok_music_db,
-            # Lặp nhạc nền: GUI không có ô tick — đọc thẳng từ file cài đặt
-            # (ô tick nằm bên trang web, hai bên dùng chung taogiong_options.json).
-            tiktok_music_loop=load_opt_settings().get("tiktok_music_loop", False),
             bring_front=self.var_bring_front.get(),
             make_sub=self.var_make_sub.get(), sub_mode=self.var_sub_mode.get(),
             sub_model=self.var_sub_model.get(),
@@ -7614,7 +7694,6 @@ class App(tk.Tk):
             tiktok_caption_pos=ts.get("tiktok_caption_pos", 40),
             tiktok_music=ts.get("tiktok_music", False),
             tiktok_music_db=ts.get("tiktok_music_db", -12),
-            tiktok_music_loop=ts.get("tiktok_music_loop", False),
             # Phụ đề cho YOUTUBE.mp4 (tắt mặc định — xem hàng "📝 Phụ đề" ở Cài đặt).
             make_sub=ts.get("make_sub", False),
             sub_mode=ts.get("sub_mode", SUB_MODE_SRT),
@@ -8918,8 +8997,6 @@ class App(tk.Tk):
                     "tiktok_caption_pos": tiktok_caption_pos,
                     "tiktok_music": tiktok_music,
                     "tiktok_music_db": tiktok_music_db,
-                    # Ô tick lặp nhạc chỉ có bên web — đọc từ file cài đặt chung.
-                    "tiktok_music_loop": load_opt_settings().get("tiktok_music_loop", False),
                     "doc_from_subfolder": doc_from_subfolder,   # ghép video dọc từ thư mục con videodoc
                     "ngang_source": ngang_source,               # nguồn clip video ngang theo chủ đề
                     "ngang_tu_nguon": self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
@@ -9249,7 +9326,6 @@ class App(tk.Tk):
                 tiktok_no_effect=self.var_tiktok_no_effect.get(),
                 tiktok_caption=tiktok_caption, tiktok_caption_pos=tiktok_caption_pos,
                 tiktok_music=self.var_tiktok_music.get(), tiktok_music_db=tiktok_music_db,
-                tiktok_music_loop=load_opt_settings().get("tiktok_music_loop", False),
                 # Chỉ nút "Dựng lại" của video NGANG mới làm phụ đề (2 video kia không có).
                 make_sub=(kind == "ngang" and self.var_make_sub.get()),
                 # Nút "Dựng lại" video DỌC thì làm phụ đề khung dọc cho chính nó.

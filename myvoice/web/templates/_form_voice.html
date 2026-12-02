@@ -792,6 +792,18 @@
         <div class="grid">
           {{ speed('doc_speed', opts.doc_speed) }}
           {{ percent('doc_percent', opts.doc_percent) }}
+          <label class="field">
+            <span>Nhạc nhỏ hơn giọng (dB)</span>
+            <input name="tiktok_music_db" value="{{ opts.tiktok_music_db }}" inputmode="numeric"
+                   title="Chỉ dùng khi bật 🎼. Nhạc nền thấp hơn giọng bấy nhiêu dB (số âm, vd −12).">
+          </label>
+        </div>
+        {# 27/11/2026: MỘT ô nhạc cho mọi video dọc của tập — bản dọc full (facebook.mp4)
+           và bản TikTok cắt theo % ở khối 8. Short không nhạc. #}
+        <div class="chks">
+          <span class="lbl">Nhạc nền:</span>
+          {{ chk('tiktok_music', '🎼 Nhạc full video dọc (bản full + TikTok)', opts,
+                 'Mỗi tập bốc ngẫu nhiên MỘT bài trong thư mục Music, phát lặp từ đầu tới hết video. Áp cho cả video dọc trọn tập (facebook.mp4) và video TikTok cắt theo % — hai video cùng một bài. Tập sau bốc bài khác. YouTube Short không nhạc. Tập đã dựng xong thì bấm “Dựng lại” mới đổi.') }}
         </div>
         <div class="chks">
           <span class="lbl">Nguồn hình:</span>
@@ -838,22 +850,13 @@
          hiện tại đây, vì trang đó không có khối Thumbnail. #}
       {% if not on_home %}{% include "_field_tiktok_episode.html" %}{% endif %}
       <label class="field">
-        <span>Nhạc nhỏ hơn giọng (dB)</span>
-        <input name="tiktok_music_db" value="{{ opts.tiktok_music_db }}" inputmode="numeric"
-               title="Chỉ dùng khi bật 🎼. Nhạc nền thấp hơn giọng bấy nhiêu dB (số âm, vd −12).">
-      </label>
-      <label class="field">
         <span>Vị trí chữ 🔤 (% chiều cao)</span>
         <input name="tiktok_caption_pos" value="{{ opts.tiktok_caption_pos }}" inputmode="numeric"
                title="Chỉ dùng khi bật 🔤 ghi chữ.">
       </label>
     </div>
     <div class="chks">
-      {{ chk('tiktok_music', '🎼 Chèn nhạc nền (Music/)', opts) }}
-      {# Mặc định TẮT = nhạc chỉ phát 1 lần từ đầu bài rồi thôi; tick vào mới
-         lặp lại cho phủ hết video như trước. #}
-      {{ chk('tiktok_music_loop', '🔁 Lặp nhạc tới hết video', opts,
-             'Tắt = nhạc chỉ phát 1 lần từ đầu bài rồi thôi.') }}
+      <span class="hint">🎼 Nhạc nền: theo ô “Nhạc full video dọc” ở khối 7 — cùng một bài với bản dọc full.</span>
       {# Mặc định TẮT từ 08/09/2026: bản dọc khung đã vẽ sẵn thẻ "Mimi audio" + hashtag,
          TikTok lấy hình từ đó nên chữ nung thêm bị chồng. Tick vào mới ghi như trước. #}
       {{ chk('tiktok_caption', '🔤 Ghi chữ "Mimi audio Số N"', opts,

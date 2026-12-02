@@ -120,16 +120,45 @@ def resolve_voice_audio(video: Path, voice_audio=None, log=print):
     return cand
 
 
+def _the_nhac(video: Path) -> Path:
+    """Thẻ đánh dấu 'video này ĐÃ trộn nhạc nền' nằm cạnh video: facebook.nhac.txt."""
+    video = Path(video)
+    return video.with_name(video.stem + ".nhac.txt")
+
+
+def danh_dau_nhac(video: Path, co: bool) -> None:
+    """Ghi (co=True) hoặc gỡ (co=False) thẻ nhạc của video dọc vừa dựng xong.
+
+    Video dọc có ô 🎼 riêng từ 27/11/2026 nên facebook.mp4 không còn chắc chắn sạch
+    nhạc — bước cắt Short phải biết để không lấy nó làm nguồn (find_no_music_video).
+    """
+    the = _the_nhac(video)
+    try:
+        if co:
+            the.write_text("video này đã trộn nhạc nền\n", encoding="utf-8")
+        else:
+            the.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def co_nhac(video: Path) -> bool:
+    """True nếu video dọc này được dựng kèm nhạc nền (có thẻ nhạc)."""
+    return _the_nhac(video).exists()
+
+
 def find_no_music_video(video: Path):
-    """Video dọc vốn đã KHÔNG có nhạc nền, để cắt Short khi thiếu bản giọng trần.
+    """Video dọc KHÔNG có nhạc nền, để cắt Short khi thiếu bản giọng trần.
 
     facebook.mp4 dựng thẳng từ audio giọng, chưa qua bước trộn nhạc của TikTok. Đổi
     lại nó chưa có khung tiêu đề / chữ 'Mimi audio Số N' — chấp nhận mất khung còn
-    hơn đẩy nhạc nền TikTok lên YouTube.
+    hơn đẩy nhạc nền TikTok lên YouTube. Bản dọc dựng kèm nhạc (ô 🎼 ở khối Video
+    dọc, có thẻ nhạc — xem danh_dau_nhac) thì bỏ qua.
     """
     folder = video.parent
     for cand in [folder / "facebook.mp4", *sorted(folder.glob("*_doc.mp4"))]:
-        if cand.is_file() and cand.stat().st_size > 0 and cand.name != video.name:
+        if (cand.is_file() and cand.stat().st_size > 0 and cand.name != video.name
+                and not co_nhac(cand)):
             return cand
     return None
 

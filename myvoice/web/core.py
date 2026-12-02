@@ -51,7 +51,7 @@ PIPE_DEFAULTS = gui.PIPE_DEFAULTS
 
 # Cài đặt CHỈ bản web dùng (chế độ giọng + giọng mẫu đang chọn) — để riêng file
 # cho gọn. (save_opt_settings của GUI nay GIỮ lại khoá không nêu khi lưu, nên
-# khoá chỉ-web như tiktok_music_loop vẫn nằm chung taogiong_options.json được.)
+# khoá chỉ-web như doc_khung vẫn nằm chung taogiong_options.json được.)
 WEB_SETTINGS_FILE = WEB_DIR / "web_settings.json"
 # mode mặc định "clone" (OmniVoice nhái giọng mẫu) — cùng OPTS_DEFAULTS của GUI.
 # 11/11/2026: "vieneu" = phương án tạo giọng thứ 2 (VieNeu-TTS giọng dựng sẵn, chạy CPU trong
@@ -1530,10 +1530,10 @@ def tts_settings() -> tuple[dict | None, str]:
         # khung đã có thẻ Mimi audio + hashtag, TikTok lấy hình từ đó nên chữ bị chồng).
         tiktok_caption=bool(opts.get("tiktok_caption", False)),
         tiktok_caption_pos=_i(opts.get("tiktok_caption_pos"), 40, 0, 100),
+        # 🎼 MỘT ô cho mọi video dọc của tập (facebook.mp4 + tiktok.mp4): một bài ngẫu
+        # nhiên mỗi tập, lặp tới hết video (27/11/2026).
         tiktok_music=bool(opts.get("tiktok_music")),
         tiktok_music_db=_i(opts.get("tiktok_music_db"), -12, -40, 0),
-        # Mặc định tắt = nhạc chỉ phát 1 lần từ đầu bài; tick mới lặp phủ hết video.
-        tiktok_music_loop=bool(opts.get("tiktok_music_loop")),
         make_sub=bool(opts.get("make_sub")),
         # Phụ đề video DỌC (facebook.mp4) — cùng kiểu/model/số ký tự với video
         # ngang, khung 1080x1920 tự rút dòng ngắn lại (xem make_youtube_sub).

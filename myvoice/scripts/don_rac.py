@@ -35,7 +35,8 @@ FILE_GOC = "output.wav"
 THU_MUC_RAC = ("output_chunks",)
 
 # Tên file dẫn xuất cố định.
-FILE_RAC = ("output_half.wav", "tiktok_bgm.wav")
+FILE_RAC = ("output_half.wav", "tiktok_bgm.wav",
+            "facebook_bgm.wav")     # giọng + nhạc của video dọc (ô 🎼 khối Video dọc)
 
 # Mẫu file dẫn xuất (đánh số thay đổi theo cài đặt tốc độ / % cắt).
 MAU_RAC = ("output_sped*.wav", "output_tiktok*.wav")
