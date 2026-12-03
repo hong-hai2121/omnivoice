@@ -44,6 +44,11 @@
     {# id cố định, bắt click ở cấp trang (index.html) vì khối này bị thay 5 giây/lần. #}
     <button type="button" class="primary" id="nutChinhTruoc"
       title="Tick ô vuông ở đầu hàng của MỘT video rồi bấm đây: mở khung xem trước ngay dưới bảng để chỉnh phóng to, dải che mờ, âm lượng, và chạy thử 3 phút đầu (dịch + lồng tiếng) trước khi chạy cả bài">🎛 Chỉnh trước</button>
+    {# ▶ Xem bản thử (03/12/2026): tick một video → nút sáng; mở bản thử 3 phút đã dựng ④
+       bằng trình phát Windows (/mo-banthu). Trạng thái tính ở index.html theo data-thu của
+       ô tick; để ngoài hàng cho bảng đỡ rối (user yêu cầu). #}
+    <button type="button" class="xemvideo" id="nutXemThu" disabled
+      title="Tick một video có bản thử 3 phút rồi bấm">▶ Xem bản thử</button>
     <button type="button" class="ghost"
       hx-post="/mo-thumuc" hx-target="#queue" hx-swap="innerHTML">📂 Mở thư mục</button>
   </div>
@@ -68,7 +73,8 @@
         {% for c in cho %}
         <tr class="hangcho">
           <td><input type="checkbox" class="tickv" value="{{ c.id }}"
-                     title="Tick rồi bấm 🎛 Chỉnh trước"></td>
+                     data-ten="{{ c.ten_goc }}" data-thu="{{ 'xong' if c.thu_xong else ('cu' if c.co_thu else '') }}"
+                     title="Tick rồi bấm 🎛 Chỉnh trước / ▶ Xem bản thử"></td>
           <td class="left clip tencell" title="{{ c.src }}">{{ c.ten }}</td>
           <td class="no" colspan="7" style="text-align:left">{%
             if c.co_thu %}⏳ chưa chạy cả bài · <span class="nhanthu">🧪 đã có bản thử 3 phút</span>{%
@@ -97,13 +103,14 @@
         {% for t in chi_thu %}
         <tr class="hangcho">
           <td>{% if t.id %}<input type="checkbox" class="tickv" value="{{ t.id }}"
-                     title="Tick rồi bấm 🎛 Chỉnh trước">{% endif %}</td>
+                     data-ten="{{ t.ten }}" data-thu="{{ 'xong' if t.thu_xong else 'cu' }}"
+                     title="Tick rồi bấm 🎛 Chỉnh trước / ▶ Xem bản thử">{% endif %}</td>
           <td class="left clip tencell" title="{{ t.ten }}">{{ t.ten }}</td>
           <td class="no" colspan="7" style="text-align:left">{% if t.clip
             %}<span class="nhanthu">✂ chỉ còn clip 3 phút đã cắt</span>
             của 🎛 Chỉnh trước, video này không còn gì khác trong output — bấm 🗑 để dọn{% else
             %}<span class="nhanthu">🧪 chỉ có bản thử 3 phút</span>
-            chưa chạy cả bài — tick rồi bấm <b>🎛 Chỉnh trước</b> để xem lại bản thử{% endif %}</td>
+            chưa chạy cả bài — tick rồi bấm <b>🎛 Chỉnh trước</b> để chỉnh lại{% endif %}</td>
           <td>
             <button type="button" class="ghost small danger"
                     hx-post="/xoa-thu" hx-vals='{{ {"ten": t.ten} | tojson }}'
@@ -116,7 +123,8 @@
         {% for r in rows %}
         <tr class="{{ 'done' if r.sub }}">
           <td><input type="checkbox" class="tickv" value="{{ r.id }}"
-                     title="Tick rồi bấm 🎛 Chỉnh trước"></td>
+                     data-ten="{{ r.ten_goc }}" data-thu="{{ 'xong' if r.thu_xong else ('cu' if r.co_thu else '') }}"
+                     title="Tick rồi bấm 🎛 Chỉnh trước / ▶ Xem bản thử"></td>
           {# 15/11/2026: 📂 mở thư mục riêng của video này (bôi chọn sẵn video
              thành phẩm để bấm đúp là xem); bấm TÊN video → bảng nhỏ so mốc giờ
              5 câu đầu (sub gốc ↔ giọng đã tạo), nạp vào #socau ở index.html —

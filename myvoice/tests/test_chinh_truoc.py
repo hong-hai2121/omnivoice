@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """🎛 CHỈNH TRƯỚC của myvideo (18/11/2026): nguồn vừa nạp hiện thành hàng chờ ở bảng Kết
 quả, tick + nút 🎛 mở khung xem trước (phóng to · dải che mờ · âm lượng tiếng gốc), 🧪 chạy
-thử 3 phút đầu (①②③, không ④), xong thì chỉnh riêng âm lượng giọng đọc; 💾 ghi vào đúng
+thử 3 phút đầu (①②③④ từ 03/12/2026 — bản thử có sub chữ + che mờ + tiếng như video thật); 💾 ghi vào đúng
 các khoá bước ④ đọc, dải che lưu theo từng video.
 
 Server chạy qua TestClient (không mở cổng); cài đặt, kho vùng che, bản xem trước và thư
@@ -103,7 +103,7 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertTrue(clip.is_file())                          # mở khung = cắt sẵn clip gốc
         self.assertEqual(self.xep, [])                           # …và CHƯA xếp việc gì vào hàng đợi
         self.assertIn("clip gốc 3 phút đầu", panel)
-        self.assertIn("🧪 Chạy thử 3 phút ở tốc độ 0.7x (nhận diện + dịch + lồng tiếng)", panel)
+        self.assertIn("🧪 Chạy thử 3 phút ở tốc độ 0.7x (nhận diện + dịch + lồng tiếng + dựng sub)", panel)
         m = sv._ct_muc(self.mid)
         self.assertEqual((m["loai"], m["w"], m["h"], m["co_thu"]), ("clip", 320, 180, False))
         self.assertFalse(m["co_vung"])
@@ -179,6 +179,51 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertNotIn("--vung", argv)
         self.assertNotIn("--che-sub-goc", argv)
         self.assertFalse(any(a.startswith("--zoom") for a in argv))
+
+    def test_5c_vi_tri_chu_rieng_video_de_so_chung_va_xuong_buoc_4(self):
+        """↕ Vị trí chữ (03/12/2026): user không có dải che thì không chỉnh được chỗ chữ cho
+        riêng video. Khung 🎛 gửi vitri → lưu theo video, bước ④ nhận --vitri (đè số chung
+        khối ④); gửi rỗng = về tự đặt (dùng số chung nếu có); không gửi = không đụng."""
+        luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170",
+               "gocdb": "-21", "ttsdb": "0", "zoom_y": "0"}
+        sv.save_settings({"subvitri": "20"})                                 # số CHUNG khối ④
+        base = st.base_for(str(self.src), "0.7")
+        argv_cua = lambda: st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **sv.load_settings()})[0].argv  # noqa: E731
+        self.assertEqual(argv_cua()[argv_cua().index("--vitri") + 1], "20")  # chưa có số riêng → số chung
+        d = self.c.post("/chinhtruoc/luu", data={**luu, "vitri": "35"}).json()
+        self.assertEqual(d["vitri"], 35)
+        self.assertEqual(ct.vitri("tap moi"), 35)
+        self.assertEqual(ct.vung("tap moi")["y0"], 120)                      # dải che vẫn lưu cùng lượt
+        argv = argv_cua()
+        self.assertEqual(argv[argv.index("--vitri") + 1], "35")              # số riêng đè số chung
+        self.assertEqual(argv.count("--vitri"), 1)
+        self.assertEqual(argv[argv.index("--vung") + 1], "120:170")
+        # Không gửi vitri (khung bản cũ) → giữ nguyên số riêng.
+        self.assertEqual(self.c.post("/chinhtruoc/luu", data=luu).json()["vitri"], 35)
+        self.assertEqual(ct.vitri("tap moi"), 35)
+        # Khung hiện thanh + dòng chữ mẫu, nạp đúng số riêng; nhật ký ghi rõ.
+        html = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
+        self.assertIn('id="ctVitriK"', html)
+        self.assertIn('id="ctSub"', html)
+        self.assertIn('id="ctVitriTu"', html)
+        self.assertRegex(html, r'id="ctVitriK"[^>]*value="35"')
+        self.assertIn("let vitriRieng = 35;", html)
+        self.assertIn("const VITRI_CHUNG = 20;", html)
+        # "tu" = về tự đặt: xoá số riêng, bước ④ quay về số chung; dải che không mất.
+        # (Không dùng ô rỗng: FastAPI coi ô form rỗng là không gửi → sẽ giữ nguyên số cũ.)
+        self.assertEqual(self.c.post("/chinhtruoc/luu", data={**luu, "vitri": ""}).json()["vitri"], 35)
+        d = self.c.post("/chinhtruoc/luu", data={**luu, "vitri": "tu"}).json()
+        self.assertIsNone(d["vitri"])
+        self.assertIsNone(ct.vitri("tap moi"))
+        self.assertEqual(ct.vung("tap moi")["y0"], 120)
+        self.assertEqual(argv_cua()[argv_cua().index("--vitri") + 1], "20")
+        html = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
+        self.assertIn("let vitriRieng = null;", html)
+        # Không có số chung lẫn số riêng → không gửi --vitri (bước ④ tự đặt theo dải che).
+        sv.save_settings({"subvitri": ""})
+        self.assertNotIn("--vitri", argv_cua())
+        html = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
+        self.assertIn("const VITRI_CHUNG = null;", html)
 
     def test_5b_nut_chay_mang_du_muc_da_ap_dung(self):
         """User báo 24/11/2026: 💾 Áp dụng rồi bấm ▶ Chạy tất cả mà video ra MẤT tiếng gốc, hình cắt
@@ -269,20 +314,32 @@ class ChinhTruocTests(unittest.TestCase):
         # Clip gốc đã cắt lúc mở khung (test_3) → việc chạy thử DÙNG LẠI, không có bước cắt đè
         # (khung có thể đang phát chính clip đó).
         lenh = [" ".join(b.argv) for b in buoc]
-        self.assertEqual(len(lenh), 3)                           # ① ② ③ — không cắt lại, không dựng ④
+        # 03/12/2026: chạy TRỌN ① ② ③ ④ (user: bản thử phải có sub chữ + che mờ + tiếng như
+        # video thật) — không cắt lại vì clip đã có.
+        self.assertEqual(len(lenh), 4)
         self.assertIn(str(clip), buoc[0].argv)                   # ① chạy trên chính clip 3 phút
+        self.assertIn("①②③④", ten)
         # Chưa có clip (link vừa tải, file nguồn đổi) thì việc tự cắt 180 giây đầu trước.
         cu = clip.read_bytes()
         clip.unlink()
         _t, b4, _e = st.build("thu3p", str(self.src), {**sv.DEFAULTS, **sv.load_settings()})
         cat = b4[0].argv
-        self.assertEqual((len(b4), cat[cat.index("-t") + 1], cat[-1]), (4, "180", str(clip)))
+        self.assertEqual((len(b4), cat[cat.index("-t") + 1], cat[-1]), (5, "180", str(clip)))
         clip.write_bytes(cu)
-        buoc = [None] + buoc                                     # giữ chỉ số ①=1 ②=2 ③=3 cho phần dưới
+        buoc = [None] + buoc                                     # giữ chỉ số ①=1 ②=2 ③=3 ④=4 cho phần dưới
         self.assertIn("video_chamlai_srt.py", lenh[0])
         self.assertIn("dich_srt.py", lenh[1])
         self.assertIn("taogiong_srt.py", lenh[2])
-        self.assertFalse(any("video_gansub_cung.py" in x for x in lenh))
+        self.assertIn("video_gansub_cung.py", lenh[3])
+        # ④ của bản thử lấy dải che / vị trí chữ theo khoá của VIDEO THẬT (bỏ đuôi _thu3p).
+        ct.luu_vung("tap moi", 120, 170, 320, 180)
+        ct.luu_vitri("tap moi", 33)
+        _t, b5, _e = st.build("thu3p", str(self.src), {**sv.DEFAULTS, **sv.load_settings()})
+        gan = [a for a in b5[-1].argv]
+        self.assertEqual(gan[gan.index("--vung") + 1], "120:170")
+        self.assertEqual(gan[gan.index("--vitri") + 1], "33")
+        ct.luu_vitri("tap moi", None)
+        ct.bo_vung("tap moi")
         # Bấm 🧪 = làm lại bản thử TỪ ĐẦU theo cài đặt mới: nhận diện lại + đọc lại mọi câu.
         self.assertIn("--redo-asr", buoc[1].argv)
         self.assertIn("--redo-tts", lenh[2])
@@ -347,6 +404,27 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertEqual(sv._ct_muc(id_that, "that")["loai"], "that")
         self.assertEqual([b["key"] for b in sv._ct_muc(id_that)["cac_ban"]], ["clip", "thu", "that", "nguon"])
         shutil.rmtree(that.parent)
+        # ④ của bản thử xong → <thu>_sub.mp4: khung mở BẢN ĐÃ DỰNG mặc định, không kèm giọng rời,
+        # tắt mô phỏng (DA_DUNG), dấu ban_thu theo file mới hơn; vẫn chọn lại được bản ① + giọng.
+        import os
+        shutil.copy(self.src, f"{tb}_sub.mp4")
+        t_dung = int(Path(f"{tb}_vi_audio.wav").stat().st_mtime) + 500
+        os.utime(f"{tb}_sub.mp4", (t_dung, t_dung))
+        md = sv._ct_muc(self.mid)
+        self.assertEqual((md["loai"], md["video"], md["audio"], md["ban_thu"]),
+                         ("dung", Path(f"{tb}_sub.mp4"), None, t_dung))
+        self.assertEqual([b["key"] for b in md["cac_ban"]], ["clip", "dung", "thu", "nguon"])
+        self.assertEqual(md["base_do"], tb.relative_to(self.out).as_posix())   # dò trên video ①, không phải _sub
+        pd = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
+        self.assertIn("const DA_DUNG = true;", pd)
+        self.assertIn("ĐÃ DỰNG ④", pd)
+        self.assertNotIn('id="ctGiong"', pd)
+        self.assertIsNone(re.search(r'id="ctGiongK"[^>]*disabled', pd))     # thanh vẫn đổi số được
+        self.assertIn("🔁 Làm lại bản thử 3 phút 0.7x theo cài đặt mới", pd)
+        self.assertEqual(sv._ct_muc(self.mid, "thu")["loai"], "thu")
+        self.assertIn("const DA_DUNG = false;", self.c.get("/partials/chinhtruoc", params={"id": self.mid, "xem": "thu"}).text)
+        Path(f"{tb}_sub.mp4").unlink()
+        self.assertEqual(sv._ct_muc(self.mid)["loai"], "thu")
         # Chạy thử lại ghi đè file cùng tên → địa chỉ phát kèm dấu giờ sửa (khỏi dính bản cũ trong
         # bộ đệm trình duyệt), và dấu ban_thu đổi theo để khung biết đã có bản mới.
         import os
@@ -434,7 +512,7 @@ class ChinhTruocTests(unittest.TestCase):
         p8 = self.c.get("/partials/chinhtruoc", params={"id": self.mid, "toc": "0.8"}).text
         self.assertEqual(self.xep, [])
         self.assertRegex(p8, r'id="ctPanel" data-mid="src:[^"]+" data-toc="0\.8">')   # khung ghi tốc độ đang xem
-        self.assertIn("🧪 Chạy thử 3 phút ở tốc độ 0.8x (nhận diện + dịch + lồng tiếng)", p8)
+        self.assertIn("🧪 Chạy thử 3 phút ở tốc độ 0.8x (nhận diện + dịch + lồng tiếng + dựng sub)", p8)
         self.assertIn("Tốc độ 0.8x chưa có bản thử", p8)
         self.assertIn("đang phát chậm 0.8x để xem thử nhịp", p8)
         self.assertRegex(p8, r'ct-toc primary" data-toc="0\.8"\s+data-nhan="0\.8x" disabled')
@@ -479,11 +557,11 @@ class ChinhTruocTests(unittest.TestCase):
                          ("thu", Path(f"{tb7}.mp4"), Path(f"{tb7}_vi_audio.wav")))
         self.assertEqual(self.xep, [])
         self.assertEqual({p.name: p.stat().st_mtime_ns for p in tb7.parent.iterdir() if "_x0.7" in p.name}, dau)
-        self.assertIn("bản thử 3 phút đầu ở tốc độ 0.7x — đã lồng tiếng", p7)
+        self.assertIn("bản thử 3 phút đầu ở tốc độ 0.7x — video ① + giọng đọc rời (chưa dựng ④)", p7)
         self.assertIn("🔁 Làm lại bản thử 3 phút 0.7x theo cài đặt mới", p7)
         self.assertRegex(p7, r'ct-toc primary" data-toc="0\.7"\s+data-nhan="0\.7x" disabled')
         self.assertRegex(p7, r'ct-toc ghost" data-toc="0\.8"[^>]*>0\.8x ✅ có sẵn<')
-        self.assertEqual([b["nhan"] for b in m7["cac_ban"] if b["key"] == "thu"], ["🧪 Bản thử 3 phút 0.7x đã lồng tiếng"])
+        self.assertEqual([b["nhan"] for b in m7["cac_ban"] if b["key"] == "thu"], ["🧪 Bản thử 3 phút 0.7x video ① + giọng đọc rời"])
         # Mọi đoạn script của khung (hàng nút tốc độ + phần chính) đúng cú pháp, ở cả hai kiểu khung.
         if shutil.which("node"):
             for html in (p7, p8):
@@ -821,6 +899,34 @@ class CheNgangTests(unittest.TestCase):
 
 
 class KhoTests(unittest.TestCase):
+    def test_vitri_chu_rieng_video_song_chung_ban_ghi_voi_dai_che(self):
+        """↕ Vị trí chữ (03/12/2026) lưu cùng bản ghi với dải che: lưu/bỏ dải không làm mất
+        số vị trí, lưu/bỏ vị trí không đụng dải."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ct, "KHO_FILE", Path(tmp) / "k.json"):
+            self.assertIsNone(ct.vitri("tap moi"))
+            self.assertEqual(ct.luu_vitri("Tap Moi", "35"), 35)              # khoá viết thường
+            self.assertEqual(ct.vitri("tap moi"), 35)
+            self.assertIsNone(ct.vung("tap moi"))                            # chỉ có vitri → chưa có dải
+            v = ct.luu_vung("tap moi", 120, 170, 320, 180)
+            self.assertEqual(ct.vitri("tap moi"), 35)                        # lưu dải giữ vitri
+            self.assertEqual(v, {"y0": 120, "y1": 170, "w": 320, "h": 180})   # dải trả về không lẫn vitri
+            self.assertEqual(ct.vung("tap moi"), v)
+            ct.bo_vung("tap moi")
+            self.assertIsNone(ct.vung("tap moi"))
+            self.assertEqual(ct.vitri("tap moi"), 35)                        # bỏ dải giữ vitri
+            ct.luu_vung("tap moi", 100, 160, 320, 180)
+            self.assertIsNone(ct.luu_vitri("tap moi", ""))                   # rỗng = về tự đặt
+            self.assertIsNone(ct.vitri("tap moi"))
+            self.assertEqual(ct.vung("tap moi")["y1"], 160)                  # bỏ vitri giữ dải
+            ct.bo_vung("tap moi")
+            self.assertEqual(ct._doc(), {})                                   # hết cả hai → xoá bản ghi
+        self.assertEqual(ct.doc_vitri("12,6"), 13)
+        self.assertEqual(ct.doc_vitri(0), 0)
+        self.assertEqual(ct.doc_vitri("100"), 100)
+        for xau in ("", None, "abc", "101", "-1"):
+            self.assertIsNone(ct.doc_vitri(xau), xau)
+
     def test_ngang_cua_vung_che(self):
         self.assertIsNone(ct.ngang(None))
         self.assertIsNone(ct.ngang({"y0": 1, "y1": 9, "w": 320, "h": 180}))                       # bản ghi cũ

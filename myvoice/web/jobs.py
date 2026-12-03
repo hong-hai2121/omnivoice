@@ -256,6 +256,11 @@ class Step:
     # (17/10/2026: một việc ⏩ = một ĐỢT gồm nhiều tập, mỗi tập một bước — tập hỏng
     # không được kéo cả đợt dừng theo). Không gọi on_success cho bước hỏng.
     continue_on_fail: bool = False
+    # Mã thoát nghĩa là "nguồn hỏng, chạy tiếp tập sau cũng vô ích" (03/12/2026: sáu link
+    # Bilibili đã xoá lỗi liên tiếp trong 7 giây rồi máy tắt như xong hết): việc này hỏng
+    # VÀ cả hàng đợi TẠM DỪNG tại đây — các việc sau giữ nguyên chờ, ⏻ không tắt máy —
+    # cho người dùng sửa link rồi bấm ▶ Tiếp. Xét TRƯỚC continue_on_fail/soft_fail.
+    pause_codes: tuple[int, ...] = ()
     # Gọi sau khi bước này CHẠY XONG KHÔNG LỖI. Dùng để nối việc sang hàng đợi khác
     # (dựng video xong → xếp việc đăng YouTube vào upload_runner) mà không bắt hàng
     # đợi chính đứng chờ. Lỗi trong callback không được làm hỏng công việc.
@@ -306,6 +311,9 @@ class JobRunner:
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._paused = False
+        # Lý do hàng đợi TỰ tạm dừng (pause_codes) — "" khi người dùng bấm ⏸ hay đang chạy.
+        # power.py tra paused_by_error() để không tắt máy; trang web hiện nguyên câu này.
+        self._pause_reason = ""
         self._step_tail: deque[str] = deque(maxlen=20)   # vài dòng cuối của bước đang chạy
         self._skip_current = False
         self._ids = itertools.count(1)
@@ -350,6 +358,7 @@ class JobRunner:
 
     def resume(self) -> None:
         self._paused = False
+        self._pause_reason = ""
         self.note("▶ Chạy tiếp hàng đợi.")
         self._wake.set()
 
@@ -374,6 +383,7 @@ class JobRunner:
             self._pending.clear()
             proc, cur = self._proc, self._current
         self._paused = False
+        self._pause_reason = ""
         if cur is not None:
             self._skip_current = True
         self.note(f"⏹ Dừng hàng đợi (huỷ {dropped} việc chờ)." )
@@ -394,6 +404,7 @@ class JobRunner:
         with self._lock:
             return {
                 "paused": self._paused,
+                "pause_reason": self._pause_reason,
                 "current": self._current.as_dict() if self._current else None,
                 "pending": [j.as_dict() for j in self._pending],
                 "history": [j.as_dict() for j in list(self._history)[:12]],
@@ -403,6 +414,25 @@ class JobRunner:
     def busy(self) -> bool:
         with self._lock:
             return self._current is not None or bool(self._pending)
+
+    def paused_by_error(self) -> bool:
+        """Hàng đợi đang TỰ tạm dừng vì một bước trả pause_codes (link nguồn hỏng).
+        power.py: lúc này hàng đợi "rảnh" là rảnh giả — không được đếm ngược tắt máy."""
+        return self._paused and bool(self._pause_reason)
+
+    def _dung_vi_loi(self, job: Job, step: Step, code: int) -> None:
+        """Bước trả pause_codes: đánh dấu việc hỏng + TẠM DỪNG cả hàng đợi, nói rõ vì sao."""
+        with self._lock:
+            con = len(self._pending)
+            self._paused = True
+            self._pause_reason = (
+                f"⛔ {job.title}: tải nguồn KHÔNG được (mã {code}) — link đã xoá/sai mã. "
+                f"Hàng đợi TẠM DỪNG tại đây: {con} việc sau chưa chạy, máy KHÔNG tắt. "
+                "Đổi link cho tập này (hoặc bỏ dòng tập) rồi bấm ▶ Tiếp.")
+            reason = self._pause_reason
+        job.status = "failed"
+        job.message = f"Bước “{step.label}” lỗi nguồn (mã {code}) — hàng đợi tạm dừng."
+        self.note(reason)
 
     def heavy_busy(self) -> bool:
         """busy() nhưng BỎ QUA các việc `light` — nguồn sự thật cho ô ⏻
@@ -456,6 +486,9 @@ class JobRunner:
             if self._skip_current:
                 job.status = "stopped"
                 job.message = f"Đã dừng ở bước “{step.label}”."
+                return
+            if code in step.pause_codes:
+                self._dung_vi_loi(job, step, code)
                 return
             if code in step.continue_codes:
                 self.note(f"⚠️ {job.title}: “{step.label}” chưa xong (mã {code}) — "

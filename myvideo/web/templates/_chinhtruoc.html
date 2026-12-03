@@ -28,7 +28,8 @@
     <b>🎛 Chỉnh trước — {{ m.ten_goc | default(m.ten) }}</b>
     <span class="hint" id="ctLoai" style="flex-basis:auto; margin-left:8px">{%
       if m.loai == 'that' %}đang xem: video ① cả bài (đã làm chậm){% if m.audio_url %} + giọng đọc đã tạo{% endif %}{%
-      elif m.loai == 'thu' %}đang xem: bản thử {{ thu_phut }} phút đầu{% if toc %} ở tốc độ {{ toc }}x{% endif %}{% if m.audio_url %} — đã lồng tiếng{% endif %}{%
+      elif m.loai == 'dung' %}đang xem: bản thử {{ thu_phut }} phút ĐÃ DỰNG ④{% if toc %} ở tốc độ {{ toc }}x{% endif %} — sub chữ, che mờ, phóng, tiếng đúng như video thật sẽ ra (không mô phỏng gì thêm){%
+      elif m.loai == 'thu' %}đang xem: bản thử {{ thu_phut }} phút đầu{% if toc %} ở tốc độ {{ toc }}x{% endif %}{% if m.audio_url %} — video ① + giọng đọc rời (chưa dựng ④){% endif %}{%
       elif m.loai == 'clip' %}đang xem: clip gốc {{ thu_phut }} phút đầu — cắt từ file nguồn, chưa nhận diện / lồng tiếng{% if toc and toc != '1.0' %}; đang phát chậm {{ toc }}x để xem thử nhịp{% endif %}{%
       elif m.loai == 'nguon' %}đang xem: file nguồn gốc — video thật, đủ độ dài{% if toc and toc != '1.0' %}; đang phát chậm {{ toc }}x để xem thử nhịp{% endif %}{% endif %}</span>
     <span class="spacer"></span>
@@ -59,6 +60,12 @@
               {{ 'disabled' if b.dang }}
               title="{{ 'Đang xem bản này' if b.dang else 'Chuyển sang xem bản này (các mức đang kéo dở mà chưa 💾 sẽ về lại số đã lưu)' }}">{{ b.nhan }}</button>
     {% endfor %}
+    {% if m.v_dung %}
+    {# ▶ mở bằng trình phát ngoài (03/12/2026): xem bản đã dựng to, rõ, không vướng khung. #}
+    <button type="button" class="small xemvideo" hx-post="/mo-banthu"
+            hx-vals='{{ {"ten": m.ten_goc | default(m.ten)} | tojson }}' hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+            title="Mở bản thử đã dựng ④ (mới nhất) bằng trình phát video của Windows">▶ Mở ngoài</button>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -87,6 +94,11 @@
             <i class="ct-mep ct-mphai" data-mep="phai"></i>
           </div>
         </div>
+        {# ↕ DÒNG CHỮ MẪU (03/12/2026, user yêu cầu): cho thấy phụ đề Việt sẽ nằm đâu trên
+           hình — kéo lên/xuống là đặt vị trí RIÊNG cho video này. Nằm NGOÀI lớp phóng
+           (bước ④ vẽ chữ sau khi phóng nên chữ không phóng theo). Cỡ chữ theo kiểu
+           đang chọn (sub_dong_pct), đáy chữ cách đáy khung đúng % như cờ --vitri. #}
+        <div class="ct-sub" id="ctSub" title="Dòng chữ mẫu — kéo lên/xuống để đặt vị trí phụ đề cho RIÊNG video này (chỉ là mẫu, video thật vẽ câu dịch)">{% for i in range(subdong | default(2)) %}<span>{{ 'Dòng phụ đề mẫu — kéo lên / xuống' if loop.first else 'để đặt vị trí chữ cho video này' }}</span>{% endfor %}</div>
         <div class="ct-cho" id="ctCho">⏳ Đang nạp video…</div>
       </div>
       <div class="ct-dk">
@@ -95,6 +107,30 @@
         <span class="hint" id="ctGio" style="margin:0; white-space:nowrap">0:00 / 0:00</span>
       </div>
       {% if m.audio_url %}<audio id="ctGiong" src="{{ m.audio_url }}" preload="auto"></audio>{% endif %}
+      {# Nút 💾 / 🧪 + trạng thái nằm NGAY DƯỚI VIDEO (03/12/2026, user: "dưới video có
+         khoảng trắng rỗng nhiều") — lấp chỗ trống, và nhìn video xong là bấm luôn. #}
+      <div class="actions">
+        <button type="button" class="primary" id="ctLuu"
+                title="Ghi các mức đang chỉnh: tốc độ đang chọn, phóng to, bật/tắt che mờ và hai mức âm lượng vào cài đặt chung; dải che ghi riêng cho video này">💾 Áp dụng cho lượt dựng</button>
+        {% if m.src %}
+        <button type="button" id="ctThu"
+                hx-post="/chinhtruoc/thu" hx-vals='{{ {"ct_id": mid, "ct_toc": toc} | tojson }}'
+                hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                title="{% if m.co_thu %}LÀM LẠI TỪ ĐẦU bản thử{% if toc %} {{ toc }}x{% endif %} theo cài đặt đang có trên trang{% else %}Chạy trên chính clip {{ thu_phut }} phút đang xem{% if toc %}, ở tốc độ {{ toc }}x{% endif %}{% endif %}: ① làm chậm + nhận diện → ② dịch → ③ tạo giọng đọc → ④ dựng sub chữ + che mờ + phóng + trộn tiếng theo đúng các mức đã 💾. Xong thì khung này TỰ chuyển sang bản đã dựng. Bản thử của các tốc độ khác vẫn được giữ nguyên">{%
+          if m.co_thu %}🔁 Làm lại bản thử {{ thu_phut }} phút{% if toc %} {{ toc }}x{% endif %} theo cài đặt mới{%
+          else %}🧪 Chạy thử {{ thu_phut }} phút{% if toc %} ở tốc độ {{ toc }}x{% endif %} (nhận diện + dịch + lồng tiếng + dựng sub){% endif %}</button>
+        {% endif %}
+      </div>
+      <p class="hint" id="ctTrangThai">{% if m.loai == 'dung' %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã dựng ④ — đang xem đúng cái video thật sẽ ra. Chưa ưng chỗ nào thì kéo lại thanh đó, bấm 💾 rồi 🔁 dựng lại.{%
+        elif m.loai == 'thu' and m.audio_url %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã lồng tiếng (chưa dựng ④) — chỉnh hai thanh âm lượng rồi bấm 💾.{%
+        elif m.loai == 'that' and m.audio_url %}✅ Video này đã có giọng đọc — chỉnh xong bấm 💾, rồi chạy lại bước ④ ở bảng trên.{%
+        elif not m.src %}Không biết file nguồn của video này nên không chạy thử được — dán lại file gốc vào ô Nguồn rồi mở 🎛 từ hàng đó.{%
+        elif m.loai == 'clip' and not m.co_thu %}✂ {% if toc %}Tốc độ {{ toc }}x chưa có bản thử — đang xem{% else %}Đã cắt sẵn{% endif %} clip gốc {{ thu_phut }} phút đầu, chưa nhận diện hay lồng tiếng gì. Chỉnh hình + tiếng gốc trước, rồi bấm 🧪 để nhận diện và lồng tiếng cho chính clip này{% if toc %} ở {{ toc }}x{% endif %}.{%
+        else %}Chỉnh hình + tiếng gốc trước; muốn nghe cả giọng đọc thì bấm 🧪.{% endif %}</p>
+      <p class="hint">{% if m.co_thu %}🔁 mỗi lần bấm là <b>làm lại bản thử{% if toc %} {{ toc }}x{% endif %} từ đầu</b> theo cài đặt đang có (tiếng gốc, model, giọng đọc, sub, che mờ…),
+        xong thì khung tự chuyển sang bản mới.{% else %}🧪 chạy xong thì khung tự chuyển sang bản đã dựng (có sub chữ, che mờ, tiếng).{% endif %}
+        {% if toc %}Mỗi tốc độ giữ một bản thử riêng — đổi tốc độ không xoá bản đã làm.{% endif %}
+        💾 lưu {% if toc %}tốc độ / {% endif %}phóng to / che mờ / âm lượng vào cài đặt chung (áp cho mọi lượt dựng sau đó), riêng dải che và vị trí chữ lưu theo từng video.</p>
     </div>
 
     <div class="ct-phai">
@@ -157,6 +193,29 @@
            <b>phải</b> = phủ hết bề ngang như cũ. Đã hẹp thì dời sang trái/phải bằng thanh “Vị trí ngang”, hoặc kéo
            thẳng dải vàng trên hình; kéo mép trái/phải của dải cũng đổi được chiều rộng. Phần hình ngoài lớp che giữ nguyên nét.</p>
       </div>
+    </div>
+
+    {# CỘT THỨ BA (03/12/2026, user: "dưới video có khoảng trắng rỗng nhiều"): màn rộng thì
+       ba cột ngang hàng (video · hình · chữ + tiếng + nút) cho khung thấp lại; màn hẹp hơn
+       thì cột này rơi xuống DƯỚI video, lấp đúng khoảng trống đó. #}
+    <div class="ct-phai ct-phai2">
+      {# ↕ VỊ TRÍ CHỮ PHỤ ĐỀ theo TỪNG VIDEO (03/12/2026, user yêu cầu): mặc định chữ Việt
+         ngồi trên dải che mờ; video không có dải che thì trước đây chỉ chỉnh được bằng thanh
+         CHUNG ở khối ④. Số ở đây lưu theo tên video (chinh_truoc.json, khoá vitri), bước ④
+         nhận qua --vitri, chay_doan chuyển xuống từng đoạn → cả video dài cùng một chỗ. #}
+      <div class="ct-o">
+        <div class="ct-nhan"><b>↕ Vị trí chữ phụ đề (riêng video này)</b><span id="ctVitriSo"></span></div>
+        <input type="range" id="ctVitriK" min="0" max="100" step="1" value="{{ m.vitri if m.vitri is not none else 16 }}"
+               title="Kéo PHẢI = chữ lên cao · kéo TRÁI = chữ xuống sát đáy (đáy dòng chữ cách đáy khung bấy nhiêu % chiều cao)">
+        <div class="hint ct-dau"><span>⬇ sát đáy</span><span>giữa</span><span>lên cao ⬆</span></div>
+        <div class="actions" style="margin-top:4px">
+          <button type="button" class="ghost small" id="ctVitriTu"
+                  title="Bỏ số riêng của video này — bước ④ tự đặt như cũ: ngồi trên dải che mờ nếu có che, không che thì lề mặc định (hoặc số chung ở khối ④ nếu có đặt)">↺ Tự đặt (theo dải che)</button>
+        </div>
+        <p class="hint">Dòng chữ vàng trên hình là chỗ phụ đề sẽ nằm — <b>kéo thẳng nó</b> hoặc kéo thanh. Số này lưu
+           <b>riêng cho video này</b> (đè số chung ở khối ④) và áp cho <b>cả bài</b>, video dài thì mọi đoạn cùng một chỗ.
+           Bấm 💾 mới ghi. “Tự đặt” = như trước giờ: có che mờ thì chữ ngồi ngay trên dải che, không che thì cách đáy 16%.</p>
+      </div>
 
       <div class="ct-o">
         <div class="ct-nhan"><b>🔉 Âm lượng tiếng gốc của video</b><span id="ctGocSo"></span></div>
@@ -167,40 +226,24 @@
 
       <div class="ct-o">
         <div class="ct-nhan"><b>🗣 Âm lượng giọng đọc (VieNeu / OmniVoice tạo)</b><span id="ctGiongSo"></span></div>
-        <input type="range" id="ctGiongK" min="-20" max="20" step="1" value="{{ ttsdb }}" {{ 'disabled' if not m.audio_url }}>
-        <p class="hint" id="ctGiongLoi">{% if m.audio_url %}Hai thanh độc lập — <b>kéo là nghe ngay</b> trên video đang xem
+        <input type="range" id="ctGiongK" min="-20" max="20" step="1" value="{{ ttsdb }}" {{ 'disabled' if not (m.audio_url or m.loai == 'dung') }}>
+        <p class="hint" id="ctGiongLoi">{% if m.loai == 'dung' %}Bản đã dựng: tiếng gốc và giọng đọc đã trộn sẵn trong video — hai thanh này chỉ đổi SỐ,
+          muốn nghe thì bấm 💾 rồi 🔁 dựng lại (hoặc chuyển sang bản “🧪 video ① + giọng đọc rời” để kéo là nghe ngay).{%
+          elif m.audio_url %}Hai thanh độc lập — <b>kéo là nghe ngay</b> trên video đang xem
           (đang dừng thì tự phát), không cần bấm 💾. 💾 chỉ để ghi mức này cho lượt dựng thật.{%
           else %}Chưa có giọng đọc cho video này — bấm <b>🧪 Chạy thử {{ thu_phut }} phút</b> bên dưới; xong thì khung này tự báo.{% endif %}</p>
       </div>
 
-      <div class="actions">
-        <button type="button" class="primary" id="ctLuu"
-                title="Ghi các mức đang chỉnh: tốc độ đang chọn, phóng to, bật/tắt che mờ và hai mức âm lượng vào cài đặt chung; dải che ghi riêng cho video này">💾 Áp dụng cho lượt dựng</button>
-        {% if m.src %}
-        <button type="button" id="ctThu"
-                hx-post="/chinhtruoc/thu" hx-vals='{{ {"ct_id": mid, "ct_toc": toc} | tojson }}'
-                hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
-                title="{% if m.co_thu %}LÀM LẠI TỪ ĐẦU bản thử{% if toc %} {{ toc }}x{% endif %} theo cài đặt đang có trên trang{% else %}Chạy trên chính clip {{ thu_phut }} phút đang xem{% if toc %}, ở tốc độ {{ toc }}x{% endif %}{% endif %}: ① làm chậm + nhận diện → ② dịch → ③ tạo giọng đọc (không dựng ④). Xong thì khung này TỰ chuyển sang bản đã lồng tiếng để chỉnh hai mức âm lượng. Bản thử của các tốc độ khác vẫn được giữ nguyên">{%
-          if m.co_thu %}🔁 Làm lại bản thử {{ thu_phut }} phút{% if toc %} {{ toc }}x{% endif %} theo cài đặt mới{%
-          else %}🧪 Chạy thử {{ thu_phut }} phút{% if toc %} ở tốc độ {{ toc }}x{% endif %} (nhận diện + dịch + lồng tiếng){% endif %}</button>
-        {% endif %}
-      </div>
-      <p class="hint" id="ctTrangThai">{% if m.loai == 'thu' and m.audio_url %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã lồng tiếng — chỉnh hai thanh âm lượng rồi bấm 💾.{%
-        elif m.loai == 'that' and m.audio_url %}✅ Video này đã có giọng đọc — chỉnh xong bấm 💾, rồi chạy lại bước ④ ở bảng trên.{%
-        elif not m.src %}Không biết file nguồn của video này nên không chạy thử được — dán lại file gốc vào ô Nguồn rồi mở 🎛 từ hàng đó.{%
-        elif m.loai == 'clip' and not m.co_thu %}✂ {% if toc %}Tốc độ {{ toc }}x chưa có bản thử — đang xem{% else %}Đã cắt sẵn{% endif %} clip gốc {{ thu_phut }} phút đầu, chưa nhận diện hay lồng tiếng gì. Chỉnh hình + tiếng gốc trước, rồi bấm 🧪 để nhận diện và lồng tiếng cho chính clip này{% if toc %} ở {{ toc }}x{% endif %}.{%
-        else %}Chỉnh hình + tiếng gốc trước; muốn nghe cả giọng đọc thì bấm 🧪.{% endif %}</p>
-      <p class="hint">{% if m.co_thu %}🔁 mỗi lần bấm là <b>làm lại bản thử{% if toc %} {{ toc }}x{% endif %} từ đầu</b> theo cài đặt đang có (tiếng gốc, model, giọng đọc…),
-        xong thì khung tự chuyển sang bản mới.{% else %}🧪 chạy xong thì khung tự chuyển sang bản đã lồng tiếng.{% endif %}
-        {% if toc %}Mỗi tốc độ giữ một bản thử riêng — đổi tốc độ không xoá bản đã làm.{% endif %}
-        💾 lưu {% if toc %}tốc độ / {% endif %}phóng to / che mờ / âm lượng vào cài đặt chung (áp cho mọi lượt dựng sau đó), riêng dải che lưu theo từng video.</p>
     </div>
   </div>
   {% endif %}
 </div>
 
 <style>
+  /* Hai cột: video | hình; cột thứ ba (chữ + tiếng + nút) rơi xuống dưới video — lấp
+     khoảng trống. Màn rộng (≥1360px, màn ultra-wide của user) thì ba cột ngang hàng. */
   .ct-luoi { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+  @media (min-width: 1360px) { .ct-luoi { grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr) minmax(280px, 1fr); } }
   @media (max-width: 900px) { .ct-luoi { grid-template-columns: 1fr; } }
   .ct-man { position: relative; width: 100%; margin: 0 auto; overflow: hidden;
             background: #000; border-radius: var(--r-sm); }
@@ -216,6 +259,16 @@
      hai tên đó là hai CỘT của khung (.ct-luoi), trùng là cột bị bóp còn 12px. */
   .ct-mtrai, .ct-mphai { top: 0; bottom: 0; height: auto; width: 12px; cursor: ew-resize; }
   .ct-mtrai { left: -6px; right: auto; } .ct-mphai { right: -6px; left: auto; }
+  /* ↕ dòng chữ mẫu: hộp bo góc nền tối như kiểu "Hộp bo góc", viền vàng đứt để biết kéo
+     được; cỡ chữ (px) do script đặt theo chiều cao khung đang hiển thị; mỗi dòng cao
+     đúng 1 cỡ chữ như libass. */
+  .ct-sub { position: absolute; left: 50%; transform: translateX(-50%); max-width: 92%;
+            padding: .22em .6em; border-radius: .35em; background: rgba(0, 0, 0, .55);
+            color: #fff; font-weight: 700; line-height: 1; text-align: center; white-space: nowrap;
+            text-shadow: 0 0 .08em #000, 0 0 .08em #000; cursor: ns-resize; touch-action: none;
+            outline: 2px dashed #ffd400; outline-offset: 2px; user-select: none; }
+  .ct-sub span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .ct-sub.tat { display: none; }
   .ct-cho { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
             padding: 12px; text-align: center; color: #fff; background: rgba(0, 0, 0, .55); font-size: 13px; }
   .ct-cho.an { display: none; }
@@ -259,6 +312,10 @@
 (() => {
   const MID = {{ mid | tojson }}, TOC = {{ toc | tojson }};
   const H = {{ m.h }}, CO_GIONG = {{ 'true' if m.audio_url else 'false' }};
+  // Bản thử ĐÃ DỰNG ④ (03/12/2026): hình đã che mờ / phóng / có sub, tiếng đã trộn → khung
+  // KHÔNG mô phỏng đè lên nữa (không lớp mờ, không chữ mẫu, không phóng CSS, không Web
+  // Audio); các thanh vẫn đổi số để 💾 rồi 🔁 dựng lại.
+  const DA_DUNG = {{ 'true' if m.loai == 'dung' else 'false' }};
   const BASE_DO = {{ m.base_do | tojson }};
   const panel = document.getElementById("ctPanel");
   const $ = id => document.getElementById(id);
@@ -268,6 +325,12 @@
   // Mép trái/phải của lớp che theo pixel video; (0, W) = phủ hết bề ngang.
   const W = {{ m.w }}, RONG_TOI = {{ [m.w // 20, 16] | max }};
   let x0 = {{ m.x0 | default(0) }}, x1 = {{ m.x1 | default(m.w) }};
+  // ↕ Vị trí chữ: số RIÊNG của video (null = tự đặt) · số CHUNG khối ④ (null = trống)
+  // · cỡ một dòng chữ theo % chiều cao khung · lề mặc định 173/1080 ≈ 16%.
+  let vitriRieng = {{ m.vitri | default(None) | tojson }};
+  const VITRI_CHUNG = {{ subvitri | default(None) | tojson }};
+  const DONG_PCT = {{ sub_dong_pct | default(6.2) }}, VITRI_MD = 16;
+  const subMau = $("ctSub"), man = $("ctMan");
   // Clip gốc / file nguồn CHƯA làm chậm → phát chậm đúng tốc độ đang chọn, thấy ngay nhịp
   // hình + tiếng sẽ ra sao mà chưa phải chạy gì (trình duyệt giữ nguyên cao độ giọng, như
   // atempo của bước ①). Bản thử / video ① đã chậm sẵn trong file thì phát nguyên tốc độ.
@@ -284,7 +347,7 @@
     const z = +$("ctZoomK").value, k = 1 + z / 100;
     $("ctDocK").disabled = !z;
     const p = z ? +$("ctDocK").value : 0;
-    lopZoom.style.transform = `translateY(${-p * (k - 1) / 2}%) scale(${k})`;
+    lopZoom.style.transform = DA_DUNG ? "" : `translateY(${-p * (k - 1) / 2}%) scale(${k})`;
     $("ctZoomSo").textContent = z ? `+${z}%` : "giữ nguyên";
     $("ctDocSo").textContent = !z ? "phóng to trước đã" : !p ? "giữa" : p > 0 ? `lên ${p}%` : `xuống ${-p}%`;
   };
@@ -294,7 +357,7 @@
     che.style.height = (day / H * 100) + "%";
     che.style.left = (x0 / W * 100) + "%";
     che.style.width = (rong / W * 100) + "%";
-    che.classList.toggle("tat", !$("ctCheBat").checked);
+    che.classList.toggle("tat", DA_DUNG || !$("ctCheBat").checked);
     // Độ mờ như bước ④: sigma = dày/4, kẹp 10…30 (px video) → quy ra px màn hình.
     const mo = Math.max(10, Math.min(30, Math.floor(day / 4))) * (lopZoom.offsetHeight || H) / H;
     che.style.backdropFilter = che.style.webkitBackdropFilter = `blur(${Math.max(2, mo).toFixed(1)}px)`;
@@ -311,7 +374,56 @@
     $("ctNgangGiua").disabled = het;
     $("ctNgangSo").textContent = het ? "thu hẹp trước đã" : Math.abs(lech) <= 1 ? "giữa"
       : lech < 0 ? `lệch trái ${-lech}px` : `lệch phải ${lech}px`;
+    veSub();                                        // tự đặt = ngồi trên dải → dải dời là chữ dời
   };
+
+  // ── ↕ Vị trí chữ phụ đề (riêng video) ───────────────────────────────────
+  // Tự đặt = đúng cách bước ④ tính khi không có --vitri: số chung khối ④ nếu có; không
+  // thì có che mờ → đáy chữ cách đáy = (H − y1)/H·1080 + 6px (≥10px) trên khung 1080;
+  // không che → 173px ≈ 16%. Chữ vẽ SAU khi phóng nên tính theo khung, không theo lớp phóng.
+  const vitriTu = () => {
+    if (VITRI_CHUNG !== null) return VITRI_CHUNG;
+    if ($("ctCheBat").checked) return Math.max(10, Math.round(1080 * (H - y1) / H) + 6) / 1080 * 100;
+    return VITRI_MD;
+  };
+  const veSub = () => {
+    if (!subMau) return;
+    subMau.classList.toggle("tat", DA_DUNG);         // bản dựng ④ đã có chữ thật
+    const tu = vitriTu(), pct = vitriRieng !== null ? vitriRieng : tu;
+    const caoMan = man.offsetHeight || 1;
+    subMau.style.fontSize = Math.max(8, caoMan * DONG_PCT / 100).toFixed(1) + "px";
+    subMau.style.bottom = `calc(${pct}% - .22em)`;   // trừ đệm dưới của hộp: đáy CHỮ đúng mốc
+    $("ctVitriK").value = Math.round(pct);
+    $("ctVitriSo").textContent = vitriRieng !== null
+      ? `${vitriRieng}% — riêng video này`
+      : `tự đặt ≈ ${Math.round(tu)}% (${VITRI_CHUNG !== null ? "số chung khối ④"
+         : $("ctCheBat").checked ? "ngồi trên dải che" : "lề mặc định"})`;
+    $("ctVitriTu").disabled = vitriRieng === null;
+  };
+  $("ctVitriK").addEventListener("input", () => {
+    vitriRieng = Math.max(0, Math.min(100, Math.round(+$("ctVitriK").value)));
+    veSub();
+  });
+  $("ctVitriTu").addEventListener("click", () => { vitriRieng = null; veSub(); });
+  // Kéo thẳng dòng chữ mẫu trên hình (dọc): quy chuột ra % chiều cao KHUNG.
+  let keoSub = null;
+  if (subMau) {
+    subMau.addEventListener("pointerdown", e => {
+      keoSub = { y: e.clientY, pct: vitriRieng !== null ? vitriRieng : vitriTu() };
+      subMau.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    subMau.addEventListener("pointermove", e => {
+      if (!keoSub) return;
+      const d = (keoSub.y - e.clientY) / (man.getBoundingClientRect().height || 1) * 100;
+      vitriRieng = Math.max(0, Math.min(100, Math.round(keoSub.pct + d)));
+      veSub();
+    });
+    const thaSub = () => { keoSub = null; };
+    subMau.addEventListener("pointerup", thaSub);
+    subMau.addEventListener("pointercancel", thaSub);
+    window.addEventListener("resize", veSub);
+  }
   $("ctZoomK").addEventListener("input", veZoom);
   $("ctDocK").addEventListener("input", veZoom);
   $("ctDocGiua").addEventListener("click", () => { $("ctDocK").value = 0; veZoom(); });
@@ -415,11 +527,12 @@
     const g = +$("ctGocK").value, t = +$("ctGiongK").value;
     $("ctGocSo").textContent = g <= -21 ? (CO_GIONG ? "tắt (như cũ)" : "nguyên mức (như cũ)")
                                         : (g > 0 ? "+" : "") + g + " dB";
-    $("ctGiongSo").textContent = CO_GIONG ? (t > 0 ? "+" : "") + t + " dB" : "chưa có";
+    $("ctGiongSo").textContent = (CO_GIONG || DA_DUNG) ? (t > 0 ? "+" : "") + t + " dB" : "chưa có";
     if (gGoc) gGoc.gain.value = mucGoc();
     if (gGiong) gGiong.gain.value = heSo(t);
   };
   const moTieng = () => {
+    if (DA_DUNG) { veTieng(); return; }           // tiếng đã trộn trong video: phát nguyên
     if (ac) { if (ac.state === "suspended") ac.resume(); return; }
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -521,6 +634,7 @@
     fd.append("gocdb", $("ctGocK").value);
     fd.append("ttsdb", $("ctGiongK").value);
     fd.append("toc", TOC);
+    fd.append("vitri", vitriRieng !== null ? String(vitriRieng) : "tu");   // "tu" = về tự đặt (ô rỗng thì FastAPI coi là không gửi)
     $("ctLuu").disabled = true;
     try {
       const d = await (await fetch("/chinhtruoc/luu", { method: "POST", body: fd, credentials: "same-origin" })).json();
@@ -538,6 +652,7 @@
           + " · che mờ " + (d.chesub ? "bật" : "tắt")
           + (d.vung ? ` (y ${d.vung.y0}–${d.vung.y1}`
                + (d.vung.x0 !== undefined ? `, ngang ${d.vung.x0}–${d.vung.x1}px` : ", hết bề ngang") + ")" : "")
+          + " · chữ cách đáy " + (d.vitri !== undefined && d.vitri !== null ? d.vitri + "% (riêng video này, cả bài)" : "tự đặt")
           + " · tiếng gốc " + (d.gocdb === "" ? "như cũ" : d.gocdb + " dB")
           + " · giọng đọc " + d.ttsdb + " dB — áp vào lượt dựng kế tiếp", true);
     } catch (_) {
@@ -576,7 +691,7 @@
   let dangCho = false, daMoi = false, daBam = false;
   const napBanMoi = () => {
     bao("Bản thử {{ thu_phut }} phút" + (TOC ? " " + TOC + "x" : "") + " mới đã xong — đã nạp vào khung 🎛 Chỉnh trước.", true);
-    window.moChinhTruoc(MID, "thu", TOC);
+    window.moChinhTruoc(MID, "", TOC);              // "" = server tự chọn: bản dựng ④ nếu có, không thì ① + giọng
   };
   const moiNap = (loi, chuNut, xem) => {
     if (daMoi) return;
@@ -624,7 +739,7 @@
       // Chính khung này vừa bấm 🧪 thì nạp luôn (bản mới lộ ra chậm một nhịp hỏi);
       // còn không thì chỉ mời — user có thể đang kéo dở thanh nào đó.
       if (daBam) napBanMoi();
-      else moiNap("✅ Có bản thử {{ thu_phut }} phút mới hơn bản đang xem —", "▶ Nạp bản thử mới", "thu");
+      else moiNap("✅ Có bản thử {{ thu_phut }} phút mới hơn bản đang xem —", "▶ Nạp bản thử mới", "");
     } else if (!CO_GIONG && d.long_tieng)
       moiNap("✅ Đã có bản lồng tiếng —", "▶ Nạp bản đã lồng tiếng để chỉnh âm lượng", "");
   };

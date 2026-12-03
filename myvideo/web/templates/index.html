@@ -999,13 +999,39 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   let daTick;
   try { daTick = new Set(JSON.parse(sessionStorage.getItem(KHOA_TICK) || "[]")); }
   catch (_) { daTick = new Set(); }
-  const toTick = () => document.querySelectorAll("#bang input.tickv").forEach(
-    o => { o.checked = daTick.has(o.value); });
   document.addEventListener("change", e => {
     const o = e.target.closest ? e.target.closest("#bang input.tickv") : null;
     if (!o) return;
     if (o.checked) daTick.add(o.value); else daTick.delete(o.value);
     sessionStorage.setItem(KHOA_TICK, JSON.stringify([...daTick]));
+  });
+  // ▶ Xem bản thử (đầu bảng, 03/12/2026): sáng khi video đang tick (hàng trên cùng) có bản
+  // thử; data-thu của ô tick = "xong" (đã dựng ④, mở được) · "cu" (bản thử cũ chưa dựng ④,
+  // bấm thì server nhắc phải làm gì) · "" (chưa có). Bảng vẽ lại 5 giây/lần → tính lại sau
+  // mỗi lượt vẽ, cùng lúc tô lại dấu tick.
+  const veNutThu = () => {
+    const n = document.getElementById("nutXemThu");
+    if (!n) return;
+    const o = [...document.querySelectorAll("#bang input.tickv")].find(x => x.checked);
+    const thu = o ? (o.dataset.thu || "") : "";
+    n.disabled = !o || !thu;
+    n.title = !o ? "Tick một video rồi bấm"
+      : !thu ? "Video này chưa có bản thử 3 phút — bấm 🎛 Chỉnh trước rồi 🧪"
+      : thu === "cu" ? "Bản thử này chưa dựng ④ (chưa có sub chữ, che mờ) — bấm để xem cách làm lại"
+      : "Mở bản thử 3 phút đã dựng bằng trình phát video của Windows";
+  };
+  const toTick = () => {
+    document.querySelectorAll("#bang input.tickv").forEach(o => { o.checked = daTick.has(o.value); });
+    veNutThu();
+  };
+  document.addEventListener("change", e => {
+    if (e.target.closest && e.target.closest("#bang input.tickv")) veNutThu();
+  });
+  document.addEventListener("click", e => {
+    if (!e.target.closest("#nutXemThu")) return;
+    const o = [...document.querySelectorAll("#bang input.tickv")].find(x => x.checked);
+    if (!o) { nhan("Tick ô vuông ở đầu hàng của video rồi bấm lại ▶ Xem bản thử."); return; }
+    htmx.ajax("POST", "/mo-banthu", { target: "#queue", swap: "innerHTML", values: { ten: o.dataset.ten || "" } });
   });
   toTick();
   document.body.addEventListener("htmx:afterSwap", toTick);
@@ -1332,9 +1358,12 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
     let vitriHen = null, cochuHen = null;
     // Ô trống = TỰ ĐẶT: bước ④ hạ chữ xuống ngồi ngay trên dải che sub gốc (nếu
     // có che), không che thì dùng lề mặc định của kiểu.
+    // Số ở đây là CHUNG cho mọi video; khung 🎛 Chỉnh trước có thanh riêng cho từng
+    // video (lưu theo tên video) — có số riêng thì bước ④ dùng số riêng, bỏ qua số này.
     const veVitriNhan = () => {
       vitriSo.textContent = (vitriGT.value || VITRI_MD) + "%" +
-        (vitriGT.value ? "" : " (tự đặt theo dải che)");
+        (vitriGT.value ? " (chung mọi video — 🎛 Chỉnh trước đặt riêng được từng video)"
+                       : " (tự đặt theo dải che)");
     };
     const capNhatViTri = () => {
       const url = "/kieusub-xemtruoc?khung=ngang&kieu=" +

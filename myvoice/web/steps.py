@@ -36,6 +36,10 @@ STOP_CODE = 77
 # chưa xong nhưng KHÔNG chặn cả tập — chuỗi có bước dựng video phía sau thì đi tiếp
 # (giọng + video ngang vẫn làm, chỉ không tự đăng); việc chỉ có SEO thì dừng ⛔.
 SEO_SOFT_CODE = 78
+# Mã "link nguồn hỏng" của runner (LINK_HONG trong run_episode.py, 03/12/2026): video
+# nguồn đã xoá/sai mã → hàng đợi TẠM DỪNG ngay ở tập này thay vì chạy tiếp các tập sau
+# (cũng hỏng y vậy) rồi ⏻ tắt máy như "xong hết".
+LINK_HONG_CODE = 76
 
 # Bước hiện trên giao diện → (nhãn, danh sách bước của runner)
 STEP_CHOICES = [
@@ -301,6 +305,7 @@ def build_steps(step_keys: list[str], source: str = "", episode: str = "",
                           # đoạn): kết quả hợp lệ của một chốt an toàn, không phải sự cố.
                           soft_fail_codes=(STOP_CODE,) if go_on else (STOP_CODE, SEO_SOFT_CODE),
                           continue_codes=(SEO_SOFT_CODE,) if go_on else (),
+                          pause_codes=(LINK_HONG_CODE,),
                           on_success=on_success))
     return steps, ""
 
@@ -342,6 +347,7 @@ def resume_step(missing: list[str], source: str, episode: str,
     # mới trả STOP_CODE (có dựng video) hoặc SEO_SOFT_CODE (chỉ SEO/thumbnail).
     return Step(label=label, argv=argv, cwd=str(core.SCRIPTS_DIR),
                 env=core.subprocess_env(), soft_fail_codes=(STOP_CODE, SEO_SOFT_CODE),
+                pause_codes=(LINK_HONG_CODE,),
                 continue_on_fail=continue_on_fail, on_success=on_success), ""
 
 

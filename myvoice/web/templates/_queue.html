@@ -37,7 +37,7 @@
   {% endif %}
 </form>
 
-{% if q.paused %}<p class="warn">⏸ Hàng đợi đang tạm dừng — bấm “▶ Tiếp” để chạy tiếp.</p>{% endif %}
+{% if q.paused %}<p class="warn">{% if q.pause_reason %}{{ q.pause_reason }}{% else %}⏸ Hàng đợi đang tạm dừng — bấm “▶ Tiếp” để chạy tiếp.{% endif %}</p>{% endif %}
 
 {% if q.current %}
   <div class="job">

@@ -432,13 +432,22 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                     "--max-chars", str(s.get("subchars", "50")),
                     "--dong", str(s.get("subdong") or "2"),
                     "--kieu", s.get("kieusub") or "hopbo"]
-            # Font · màu chữ · màu viền · cỡ chữ · vị trí: chỉ gửi ô nào có
-            # đặt — bỏ trống là giữ đúng của kiểu (và vị trí tự đặt theo dải che).
+            # Font · màu chữ · màu viền · cỡ chữ: chỉ gửi ô nào có đặt — bỏ trống
+            # là giữ đúng của kiểu.
             for co, ten in (("subfont", "--font"), ("submau", "--mau"),
-                            ("submauvien", "--mau-vien"), ("subcochu", "--cochu"),
-                            ("subvitri", "--vitri")):
+                            ("submauvien", "--mau-vien"), ("subcochu", "--cochu")):
                 if s.get(co):
                     argv += [ten, str(s[co])]
+            # ↕ Vị trí chữ: số RIÊNG của video này (khung 🎛 Chỉnh trước, 03/12/2026)
+            # đè số chung của khối ④ (subvitri); cả hai trống = tự đặt theo dải che.
+            # chay_doan chuyển nguyên cờ xuống từng đoạn → video dài cùng một vị trí.
+            from . import chinhtruoc as ct
+            khoa_ct = tenchinh(base.name).replace(ct.THU_DUOI, "")
+            vitri_video = ct.vitri(khoa_ct)
+            if vitri_video is not None:
+                argv += ["--vitri", str(vitri_video)]
+            elif s.get("subvitri"):
+                argv += ["--vitri", str(s["subvitri"])]
             # Phóng to video nền: 0/rỗng = giữ nguyên, khỏi gửi cờ.
             if str(s.get("zoom") or "").strip() not in ("", "0"):
                 argv += ["--zoom", str(s["zoom"])]
@@ -493,8 +502,7 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                 # 🎛 Chỉnh trước / trang 🫥 đã kéo tay dải che cho video này → gửi
                 # thẳng --vung (theo pixel; chay_doan chuyển nguyên cờ xuống từng
                 # đoạn của video dài). Chưa chỉnh thì để script tự dò như cũ.
-                from . import chinhtruoc as ct
-                vt = ct.vung(tenchinh(base.name).replace(ct.THU_DUOI, ""))
+                vt = ct.vung(khoa_ct)
                 if vt:
                     # Lớp che hẹp hơn bề ngang → thêm mép trái:phải (y0:y1:x0:x1).
                     ng = ct.ngang(vt)
@@ -605,11 +613,13 @@ def build(start: str, src: str, s: dict) -> tuple[str, list[Step], str]:
         return "", [], ("⬇ Chỉ tải về chỉ nhận LINK Bilibili — dòng này không phải "
                         f"link: {src or '(trống)'}")
     if start == "thu3p":
-        # 🎛 CHỈNH TRƯỚC — chạy thử 3 PHÚT ĐẦU: cắt rồi chạy ① chậm + SRT → ② dịch
-        # → ③ giọng, KHÔNG dựng ④: khung chỉnh trước phát video ① kèm audio giọng
-        # đọc ngay trên trang (hai kênh âm lượng kéo độc lập, nghe tức thì) nên
-        # khỏi tốn một lượt dựng hình chỉ để nghe thử. Tên clip <tên>_thu3p.mp4
-        # do chinhtruoc.py định — server tìm lại kết quả theo đúng tên đó.
+        # 🎛 CHỈNH TRƯỚC — chạy thử 3 PHÚT ĐẦU: cắt rồi chạy TRỌN ① chậm + SRT → ②
+        # dịch → ③ giọng → ④ dựng (sub chữ + che mờ + phóng + trộn tiếng). Trước
+        # 03/12/2026 bỏ ④ (khung mô phỏng che/phóng/âm lượng bằng CSS + Web Audio),
+        # user: "video 3p không có sub text, không được áp dụng các chức năng đã
+        # chỉnh" → dựng thật để xem đúng cái sẽ ra; khung mở bản _sub.mp4 và tắt
+        # mô phỏng. Tên clip <tên>_thu3p.mp4 do chinhtruoc.py định — server tìm
+        # lại kết quả theo đúng tên đó.
         if not src or (not buoc_tai and not os.path.isfile(src)):
             return "", [], f"Không thấy file nguồn: {src or '(trống)'}"
         from . import chinhtruoc as ct
@@ -621,11 +631,11 @@ def build(start: str, src: str, s: dict) -> tuple[str, list[Step], str]:
         cut = ([] if (not buoc_tai and ct.clip_con_dung(Path(src), clip)) else
                [Step(label=f"✂ Cắt {ct.THU_GIAY // 60} phút đầu", argv=ct.lenh_cat(src, clip),
                      cwd=str(REPO_ROOT), env=_env())])
-        steps = buoc_tai + cut + _steps_for(ORDER[:3], str(clip), base, s)
+        steps = buoc_tai + cut + _steps_for(ORDER, str(clip), base, s)
         # Tiêu đề ghi cả TỐC ĐỘ (×0.7): mỗi tốc độ một bản thử riêng, khung chỉnh trước
         # dò việc đang chạy theo đúng tốc độ nó đang xem (server._ct_muc: viec_thu).
         return (f"{Path(src).name} — 🧪 thử {ct.THU_GIAY // 60} phút "
-                f"×{float(s['speed']):g} ①②③"), steps, ""
+                f"×{float(s['speed']):g} ①②③④"), steps, ""
     if start == "thu60":
         # 🧪 BẢN NHÁP: cắt 60 giây rồi chạy TRỌN 4 bước (bỏ qua các ô ⛓) —
         # duyệt giọng/kiểu sub/vùng che trước khi tốn nửa tiếng cho cả bài.

@@ -78,6 +78,7 @@ class PowerWhenDone:
         self._saw_busy = False
         self._due = 0.0            # 0 = chưa đếm ngược (mốc time.monotonic)
         self._warn_due = False     # vừa bắt đầu đếm → soát tập chưa đăng (ngoài lock)
+        self._giu_vi_loi = False   # đã báo "hàng đợi dừng vì lỗi → không tắt" chưa
         self._lock = threading.Lock()
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -188,6 +189,19 @@ class PowerWhenDone:
             mode = self._mode
             if not mode:
                 return ""
+            # Hàng đợi TỰ tạm dừng vì link nguồn hỏng (jobs.py pause_codes, 03/12/2026):
+            # rảnh lúc này là rảnh GIẢ — việc sau còn chờ, người dùng cần sửa link. Không
+            # đếm ngược, đang đếm thì huỷ; chỉ báo một lần. Bấm ▶ Tiếp là canh lại như thường.
+            if runner.paused_by_error():
+                if self._due:
+                    self._due = 0.0
+                    self._warn_due = False
+                if not self._giu_vi_loi:
+                    self._giu_vi_loi = True
+                    log(f"{ICON[mode]} Hàng đợi tạm dừng vì lỗi nguồn → KHÔNG {LABEL[mode]}. "
+                        f"Sửa link rồi bấm ▶ Tiếp; xong hết thật mới {LABEL[mode]}.")
+                return ""
+            self._giu_vi_loi = False
             # heavy_busy: việc "light" (xem kế hoạch Facebook…) không được tính —
             # bấm nút xem trước xong mà máy đếm ngược tắt/ngủ thì vô lý. Hàng đợi
             # Facebook phải có mặt: đang tải video lên Page mà tắt máy là hỏng.

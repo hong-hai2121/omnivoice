@@ -159,6 +159,49 @@ class BangBanThuTests(unittest.TestCase):
         self.assertNotIn("Phim C", self._bang())
         self.assertEqual(json.loads(r.headers["HX-Trigger"]), {"mvid:daxoa": {"khoa": "phim c"}})
 
+    def test_nut_xem_ban_thu_mo_bang_trinh_phat_ngoai(self):
+        """03/12/2026 — user: xem bản thử trong 🎛 bị lớp che / chữ mẫu đè lên, "tách ra, có nút
+        xem bên ngoài". Hàng nào có bản thử cũng có nút ▶ Xem bản thử: đã dựng ④ (_sub.mp4) thì
+        mở bằng trình phát Windows; bản thử cũ chưa dựng ④ thì nút ghi rõ và bấm là được chỉ
+        việc phải làm."""
+        _tao(self.out / "Phim B_thu3p" / "Phim B_thu3p_x0.7_sub.mp4")
+        _tao(self.out / "Phim C_thu3p" / "Phim C_thu3p_x0.8_sub.mp4")
+        bang = self._bang()
+        # Nút nằm ở THANH TRÊN bảng (03/12/2026, user: "đưa ra ngoài, tick rồi nút sáng lên, đừng
+        # để trong hàng nhìn phức tạp"): mặc định mờ; index.html bật theo data-thu của ô tick.
+        self.assertRegex(bang, r'<button type="button" class="xemvideo" id="nutXemThu" disabled')
+        self.assertNotIn("/mo-banthu", bang)                                 # không còn nút trong hàng
+        tick = dict(re.findall(r'class="tickv" value="([^"]*)"\s+data-ten="([^"]*)" data-thu', bang))
+        thu = dict(re.findall(r'data-ten="([^"]*)" data-thu="([^"]*)"', bang))
+        self.assertEqual(tick[f"src:{self.src_b}"], "Phim B")
+        self.assertEqual((thu["Phim B"], thu["Phim C"], thu["Phim A"], thu["Phim G"]), ("xong", "xong", "cu", ""))
+        mo = []
+        with patch.object(sv.os, "startfile", lambda p: mo.append(Path(p))):
+            r = self.c.post("/mo-banthu", data={"ten": "Phim B"}, headers=HX)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(mo, [self.out / "Phim B_thu3p" / "Phim B_thu3p_x0.7_sub.mp4"])
+            self.assertIn("Đã mở bản thử 3 phút", r.text)
+            r = self.c.post("/mo-banthu", data={"ten": "Phim A"}, headers=HX)
+            self.assertIn("chưa dựng ④", r.text)
+            self.assertIn("🔁 Làm lại bản thử", r.text)
+            r = self.c.post("/mo-banthu", data={"ten": "Phim G"}, headers=HX)
+            self.assertIn("chưa có bản thử 3 phút", r.text)
+            for ten in ("../Phim B", "Phim B/x", ""):
+                self.assertIn("không hợp lệ", self.c.post("/mo-banthu", data={"ten": ten}, headers=HX).text)
+            self.assertEqual(len(mo), 1)                                     # chỉ B mở được
+            # Đang chạy thử video B → từ chối (file đang ghi).
+            viec = {"id": 1, "title": "Phim B.mp4 — 🧪 thử 3 phút ×0.7 ①②③④", "status": "running",
+                    "step_index": 3, "step_total": 4, "step_label": "④", "steps": ["①", "②", "③", "④"]}
+            with patch.object(sv.q, "state", lambda: {"current": viec, "pending": [], "history": []}):
+                self.assertIn("đang chạy thử", self.c.post("/mo-banthu", data={"ten": "Phim B"}, headers=HX).text)
+            self.assertEqual(len(mo), 1)
+        # Bản thử hai tốc độ: mở bản MỚI nhất.
+        import os
+        p7 = _tao(self.out / "Phim C_thu3p" / "Phim C_thu3p_x0.7_sub.mp4")
+        t = (self.out / "Phim C_thu3p" / "Phim C_thu3p_x0.8_sub.mp4").stat().st_mtime
+        os.utime(p7, (t + 100, t + 100))
+        self.assertEqual(sv._ban_thu_xong("Phim C"), p7)
+
     def test_clip_3_phut_mo_coi_van_co_hang_de_xoa(self):
         """Mở khung 🎛 là cắt ngay output/<tên>_thu3p.mp4; video không còn hàng nào khác thì clip
         này vẫn phải hiện — không thì nằm lại output mà không có chỗ bấm xoá."""

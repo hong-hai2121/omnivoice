@@ -582,6 +582,55 @@ def _tep_thu(base: str) -> list[Path]:
     return _tep_thu_ten(Path(base).name[:len(_ct_khoa(base))])   # giữ nguyên hoa/thường
 
 
+# ── ▶ XEM BẢN THỬ 3 PHÚT bằng trình phát ngoài (03/12/2026) ────────────────────
+# User: xem bản thử trong khung 🎛 thì lớp che mờ / chữ mẫu mô phỏng đè lên video đã
+# dựng, rối; "tách ra, không cần ấn vào chỉnh trước, có nút xem bên ngoài". Bản thử
+# giờ chạy trọn ①②③④ nên có file <tên>_thu3p/<tên>_thu3p_x<tốc độ>_sub.mp4 — nút ở bảng
+# (và ở khung) mở thẳng file đó bằng trình phát của Windows, như ▶ Xem video của cột ④.
+def _ban_thu_xong(ten: str) -> Path | None:
+    """Bản thử 3 phút ĐÃ DỰNG ④ mới nhất của video tên `ten` (tên trần, mọi tốc độ)."""
+    if not ten or ten != Path(ten).name:
+        return None
+    try:
+        ds = [p for p in (OUTPUT_DIR / f"{ten}{ct.THU_DUOI}").glob("*_sub.mp4") if p.is_file()]
+        return max(ds, key=lambda p: p.stat().st_mtime, default=None)
+    except OSError:
+        return None
+
+
+def _dang_thu(ten: str, tt: dict) -> bool:
+    """Việc 🧪 chạy thử 3 phút của video `ten` đang chạy (file bản thử có thể đang ghi dở)."""
+    cur = tt.get("current")
+    if not cur or "🧪 thử" not in cur["title"]:
+        return False
+    return Path(cur["title"].split(" — ", 1)[0]).stem.lower() == ten.lower()
+
+
+@app.post("/mo-banthu")
+async def mo_banthu(request: Request, ten: str = Form("")):
+    """▶ Xem bản thử 3 phút: mở <tên>_thu3p_x…_sub.mp4 mới nhất bằng trình phát của
+    Windows. Chưa dựng ④ (bản thử cũ chỉ có ①②③) hay chưa có bản thử thì nói rõ phải
+    bấm gì; đang chạy thử thì từ chối (file đang ghi)."""
+    ten = (ten or "").strip().strip('"')
+    if not ten or ten != Path(ten).name:
+        return _tra(request, f"Tên không hợp lệ: {ten}")
+    if _dang_thu(ten, q.state()):
+        return _tra(request, f"{ten}: đang chạy thử 3 phút, bản thử đang được ghi — chờ xong "
+                             "(xem tab ⏱ Hàng đợi) rồi hãy mở.")
+    f = _ban_thu_xong(ten)
+    if f is None:
+        if _tep_thu_ten(ten):
+            return _tra(request, f"{ten}: bản thử 3 phút này làm từ bản cũ, chưa dựng ④ (chưa có sub chữ, "
+                                 "che mờ) — tick video, bấm 🎛 Chỉnh trước rồi 🔁 Làm lại bản thử; "
+                                 "xong là nút này mở được.")
+        return _tra(request, f"{ten}: chưa có bản thử 3 phút — tick video, bấm 🎛 Chỉnh trước rồi 🧪.")
+    try:
+        os.startfile(str(f))                   # noqa: S606 — máy cục bộ, cố ý
+    except Exception as e:
+        return _tra(request, f"Không mở được {f.name}: {e}")
+    return _tra(request, ok=f"▶ Đã mở bản thử 3 phút {f.name} bằng trình phát video của Windows")
+
+
 # ── 🗑 XOÁ Ở BẢNG = DỌN SẠCH video đó khỏi output (24/11/2026) ────────────────
 # User: "khi xoá ở đây là xoá tệp khỏi output luôn và cái chỉnh trước cũng mất video
 # liên quan đi hết". Bấm xoá một hàng thì KHÔNG còn gì của video đó trong output, và
@@ -669,15 +718,25 @@ def _bang_ctx() -> dict:
         r["thu60"] = loai == _THU60
         r["dung"] = _dang_dung(r["base"], tt)  # "chay" | "cho" | "" — cột ④ (xem trên)
         rows.append(r)
+    # ▶ Xem bản thử 3 phút (nút ở bảng, xem _ban_thu_xong): hàng nào cũng mang tên trần
+    # của video (ten_goc) + bản thử đã dựng ④ chưa (thu_xong).
+    for r in rows:
+        k = st.tenchinh(Path(r["base"]).name)
+        r["ten_goc"] = Path(r["base"]).name[:len(k)]
+        r["co_thu"] = k in thu
+        r["thu_xong"] = bool(r["co_thu"] and _ban_thu_xong(r["ten_goc"]))
     cho = _hang_cho(rows, s)
     for c in cho:
         c["co_thu"] = c["khoa"] in thu
+        c["ten_goc"] = _tep_nguon(c["src"]).stem
+        c["thu_xong"] = bool(c["co_thu"] and _ban_thu_xong(c["ten_goc"]))
         # ✕ của hàng chờ sẽ đưa những thứ này vào Thùng rác (clip đã cắt / thư mục thử)
         # → nút phải hỏi lại; chưa có gì trong output thì ✕ chỉ bỏ dòng, khỏi hỏi.
-        c["tep_thu"] = bool(_tep_thu_ten(_tep_nguon(c["src"]).stem))
+        c["tep_thu"] = bool(_tep_thu_ten(c["ten_goc"]))
     da_co = ({st.tenchinh(Path(r["base"]).name) for r in rows}
              | {c["khoa"] for c in cho})
-    chi_thu = [{"id": "base:" + r["base"], "ten": Path(r["base"]).name[:len(k)], "clip": False}
+    chi_thu = [{"id": "base:" + r["base"], "ten": Path(r["base"]).name[:len(k)], "clip": False,
+                "thu_xong": bool(_ban_thu_xong(Path(r["base"]).name[:len(k)]))}
                for k, r in thu.items() if k not in da_co]
     # Clip 3 phút đã cắt (output/<tên>_thu3p.mp4 — cắt ngay lúc mở khung 🎛) mà video
     # không còn hàng nào: cũng phải hiện, kẻo nằm lại output mà không có chỗ bấm xoá.
@@ -1411,10 +1470,15 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
 
     v_that, a_that = _co(that, ".mp4"), _co(that, "_vi_audio.wav")
     v_thu, a_thu = _co(thu, ".mp4"), _co(thu, "_vi_audio.wav")
+    # 03/12/2026: 🧪 chạy trọn ①②③④ → bản thử ĐÃ DỰNG <thu>_sub.mp4 (sub chữ + che mờ +
+    # phóng + tiếng đã trộn) — khung mở bản này mặc định, tắt mô phỏng CSS/Web Audio.
+    v_dung = _co(thu, "_sub.mp4")
     # Hàng nút tốc độ: các nấc của khối ① + mọi tốc độ ĐÃ có bản thử + tốc độ đang chọn.
+    # co_giong = tốc độ đó đã có bản thử xem được (giọng đọc hoặc bản dựng ④).
     cac_toc = [{"toc": t, "nhan": f"{t}x", "dang": t == toc,
                 "co_thu": bool(t in cac_thu and _co(OUTPUT_DIR / cac_thu[t]["base"], ".mp4")),
-                "co_giong": bool(t in cac_thu and _co(OUTPUT_DIR / cac_thu[t]["base"], "_vi_audio.wav"))}
+                "co_giong": bool(t in cac_thu and (_co(OUTPUT_DIR / cac_thu[t]["base"], "_vi_audio.wav")
+                                                   or _co(OUTPUT_DIR / cac_thu[t]["base"], "_sub.mp4")))}
                for t in sorted({*ct.TOC_DO, *(t for t in cac_thu if t), toc}, key=float)]
     # CLIP GỐC 3 PHÚT (20/11/2026, user chốt luồng): chọn video để chỉnh trước là
     # cắt ngay 3 phút đầu của file nguồn ra output/<tên>_thu3p.mp4 — xem được liền,
@@ -1432,9 +1496,11 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
     ban = {}
     if v_clip:
         ban["clip"] = (v_clip, None, f"✂ Clip gốc {phut} phút (chưa xử lý)")
+    if v_dung:
+        ban["dung"] = (v_dung, None, f"🎬 Bản thử {phut} phút {toc}x ĐÃ DỰNG ④ (sub + che mờ + tiếng)")
     if v_thu:
         ban["thu"] = (v_thu, a_thu, f"🧪 Bản thử {phut} phút {toc}x"
-                                    + (" đã lồng tiếng" if a_thu else " (chưa có giọng)"))
+                                    + (" video ① + giọng đọc rời" if a_thu else " (chưa có giọng)"))
     if v_that:
         toc_that = _toc_cua(that.name)
         ban["that"] = (v_that, a_that, "🐢 Video ① cả bài" + (f" {toc_that}x" if toc_that else "")
@@ -1443,6 +1509,8 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
         ban["nguon"] = (tep, None, "🎬 File nguồn gốc cả bài")
     if xem in ban:
         loai = xem
+    elif "dung" in ban:
+        loai = "dung"
     elif "thu" in ban and ban["thu"][1]:
         loai = "thu"
     else:
@@ -1455,9 +1523,9 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
         return ("/chinhtruoc/tep?f=" + quote(p.relative_to(OUTPUT_DIR).as_posix())
                 + f"&v={int(p.stat().st_mtime)}")
 
-    # Dấu của bản thử hiện có (giờ ghi audio giọng đọc; 0 = chưa có) — khung so dấu
-    # này trước/sau một lượt 🧪 để biết bản thử MỚI đã ra.
-    ban_thu = int(a_thu.stat().st_mtime) if a_thu else 0
+    # Dấu của bản thử hiện có (giờ ghi audio giọng đọc / bản dựng ④, cái mới hơn; 0 = chưa
+    # có) — khung so dấu này trước/sau một lượt 🧪 để biết bản thử MỚI đã ra.
+    ban_thu = max([int(p.stat().st_mtime) for p in (a_thu, v_dung) if p is not None] or [0])
 
     w = h = 0
     ly_do = ""
@@ -1517,7 +1585,8 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
         # lùi về bản xem trước thu nhỏ 3 phút đầu (H.264 540p do server dựng).
         "du_phong_url": ("/chinhtruoc/xem?src=" + quote(str(video))
                          if (loai in ("nguon", "clip") and video is not None and h) else ""),
-        "co_thu": bool(a_thu),            # đã có bản thử lồng tiếng → nút 🧪 thành "làm lại"
+        "co_thu": bool(a_thu or v_dung),  # đã có bản thử (giọng / bản dựng ④) → nút 🧪 thành "làm lại"
+        "v_dung": v_dung,
         "cac_ban": [{"key": k, "nhan": v[2], "dang": k == loai} for k, v in ban.items()],
         "ban_thu": ban_thu,
         # đầu tiêu đề của VIỆC chạy thử trong hàng đợi (steps.build đặt) — để dò việc đang chạy/đợi.
@@ -1527,11 +1596,16 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
         "viec_thu_chung": (f"{_tep_nguon(src).name} — 🧪 thử {phut} phút ×" if src else ""),
         "audio_url": _url(audio) if audio else "",
         # gốc (tương đối) của video ① đang xem — cho nút ↺ dò tự động (/vungsub/dola)
-        "base_do": (video.relative_to(OUTPUT_DIR).with_suffix("").as_posix()
-                    if video is not None and loai in ("that", "thu") else ""),
+        # (bản dựng ④ _sub.mp4 không phải gốc → dò trên video ① của bản thử)
+        "base_do": ((v_thu if loai == "dung" else video).relative_to(OUTPUT_DIR).with_suffix("").as_posix()
+                    if (v_thu if loai == "dung" else video) is not None and loai in ("that", "thu", "dung")
+                    else ""),
         "w": w, "h": h, "ly_do": ly_do, "co_vung": co_vung,
         "y0": max(0, min(h, int(vg["y0"]))), "y1": max(0, min(h, int(vg["y1"]))),
         "x0": cx0, "x1": cx1,             # (0, w) = lớp che phủ hết bề ngang
+        # ↕ Vị trí chữ RIÊNG của video này (% chiều cao từ đáy; None = tự đặt theo
+        # dải che / số chung của khối ④) — khung 🎛 có thanh kéo + chữ mẫu trên hình.
+        "vitri": ct.vitri(khoa),
     }
 
 
@@ -1593,7 +1667,24 @@ def partial_chinhtruoc(request: Request, id: str = "", xem: str = "", toc: str =
         "gocdb": ct.doc_db(s.get("gocdb"), -20, 20, -21) if str(s.get("gocdb") or "").strip() else -21,
         "ttsdb": ct.doc_db(s.get("ttsdb"), -20, 20, 0),
         "thu_phut": ct.THU_GIAY // 60,
+        # ↕ Vị trí chữ: số CHUNG của khối ④ (rỗng = tự đặt) + cỡ một dòng chữ của kiểu
+        # đang chọn tính theo % chiều cao khung 1080 (vẽ dòng chữ mẫu đúng cỡ trên hình)
+        # + số dòng mỗi lần hiện.
+        "subvitri": ct.doc_vitri(s.get("subvitri")),
+        "sub_dong_pct": _sub_dong_pct(s),
+        "subdong": 1 if str(s.get("subdong")) == "1" else 2,
     })
+
+
+def _sub_dong_pct(s: dict) -> float:
+    """Chiều cao MỘT dòng chữ của kiểu phụ đề đang chọn (có nhân % cỡ chữ) theo % chiều
+    cao khung 1080 — libass vẽ mỗi dòng cao đúng Fontsize. Lỗi gì → cỡ mặc định ~6%."""
+    try:
+        size = float(kieusub.lay(s.get("kieusub") or "hopbo").get("size") or 67)
+        ti = float(str(s.get("subcochu") or "100").strip()) / 100
+        return round(size * max(0.5, min(2.0, ti)) / kieusub.ASS_PLAY_H * 100, 2)
+    except Exception:
+        return 6.2
 
 
 @app.get("/chinhtruoc/tep")
@@ -1675,12 +1766,17 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
                    y0: str = Form(""), y1: str = Form(""),
                    gocdb: str = Form("-21"), ttsdb: str = Form("0"),
                    zoom_y: str = Form("0"), toc: str = Form(""),
-                   x0: str = Form(""), x1: str = Form("")):
+                   x0: str = Form(""), x1: str = Form(""),
+                   vitri: str = Form(None)):
     """💾 Áp dụng: phóng to / bật che mờ / hai mức âm lượng ghi vào cài đặt CHUNG
     (đúng các khoá khối ④ và tab 🔊 đang dùng); dải che ghi theo TỪNG VIDEO. Tốc độ
     đang chọn ở khung (toc) ghi vào khoá speed của khối ① — lượt chạy thật dùng đúng nó.
     x0/x1 = mép trái/phải của lớp che (pixel video) khi nó hẹp hơn bề ngang; không gửi
-    (hoặc hẹp dưới 16px) thì giữ khoảng ngang đang lưu."""
+    (hoặc hẹp dưới 16px) thì giữ khoảng ngang đang lưu.
+    vitri = ↕ vị trí chữ RIÊNG của video (% chiều cao từ đáy): số → ghi theo video; chữ
+    "tu" (hay bất kỳ gì không phải số 0–100) → về tự đặt (xoá số riêng); không gửi (khung
+    bản cũ) → không đụng. Không dùng chuỗi rỗng làm "tự đặt": FastAPI coi ô form rỗng là
+    không gửi."""
     toc = ct.chuan_toc(toc, "")
     m = _ct_muc(id, toc=toc)
     if m is None:
@@ -1712,20 +1808,27 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
             for v in (m["v_that"], m["v_thu"]):      # video ① đã có → trang 🫥 thấy cùng số
                 if v is not None:
                     ct.ghi_cache_vung(v, vung, "chỉnh ở khung 🎛 Chỉnh trước; xoá file để dò lại tự động")
+    # ↕ Vị trí chữ riêng của video: lưu SAU dải che (luu_vung giữ vitri cũ, luu_vitri
+    # giữ dải che) — rỗng = về tự đặt.
+    vt = ct.vitri(m["khoa"])
+    if vitri is not None:
+        vt = ct.luu_vitri(m["khoa"], vitri)
     tail.add(f"🎛 {m['ten']}: đã lưu chỉnh trước — " + (f"tốc độ {toc}x · " if toc else "") + f"phóng {z}%"
              + (f" (dọc {int(cai['zoom_y']):+d})" if cai["zoom_y"] != "0" else "") + " · che mờ "
              f"{'bật' if cai['chesub'] else 'tắt'}"
              + (f" (y {vung['y0']}–{vung['y1']}"
                 + (f", ngang {vung['x0']}–{vung['x1']}/{vung['w']}px" if "x0" in vung else "") + ")"
                 if vung else "")
+             + f" · chữ cách đáy {f'{vt}% (riêng video này)' if vt is not None else 'tự đặt'}"
              + f" · tiếng gốc {cai['gocdb'] or 'như cũ'}{' dB' if cai['gocdb'] else ''}"
              f" · giọng đọc {int(cai['ttsdb']):+d} dB.")
-    return JSONResponse({"ok": True, **cai, "vung": vung})
+    return JSONResponse({"ok": True, **cai, "vung": vung, "vitri": vt})
 
 
 @app.post("/chinhtruoc/thu")
 async def chinhtruoc_thu(request: Request):
-    """🧪 Chạy thử 3 phút đầu: cắt → ① chậm + SRT → ② dịch → ③ giọng (không ④)."""
+    """🧪 Chạy thử 3 phút đầu: cắt → ① chậm + SRT → ② dịch → ③ giọng → ④ dựng (từ 03/12/2026
+    có ④: bản thử là đúng cái video thật sẽ ra — sub chữ, che mờ, phóng, tiếng đã trộn)."""
     form = await request.form()
     # ct_toc = tốc độ khung đang xem (nút 🧪 gửi kèm): bản thử chạy ở ĐÚNG tốc độ đó,
     # ra file riêng mang tag _x<tốc độ> — bản thử của tốc độ khác vẫn nằm nguyên.
@@ -1756,8 +1859,9 @@ async def chinhtruoc_thu(request: Request):
         return _tra(request, err)
     q.enqueue(title, job_steps)
     remember_sources([m["src"]])
-    return _tra(request, ok=f"Đã xếp chạy thử {ct.THU_GIAY // 60} phút đầu (①②③) — xong thì khung "
-                            "🎛 Chỉnh trước tự báo để nghe bản lồng tiếng", luu=True, chay=True)
+    return _tra(request, ok=f"Đã xếp chạy thử {ct.THU_GIAY // 60} phút đầu (①②③④: nhận diện, dịch, giọng, "
+                            "dựng sub + che mờ + tiếng) — xong thì khung 🎛 Chỉnh trước tự mở bản đã dựng",
+                luu=True, chay=True)
 
 
 # ── Chạy việc ────────────────────────────────────────────────────────────────

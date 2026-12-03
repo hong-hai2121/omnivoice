@@ -53,6 +53,12 @@ ERROR = 2
 # đi tiếp; tạo giọng + video ngang vẫn làm, video dọc/TikTok/Short (in tiêu đề SEO)
 # để dành tới khi có SEO, và KHÔNG tự đăng. Khớp SEO_SOFT_CODE trong web/steps.py.
 SEO_SOFT = 78
+# LINK NGUỒN HỎNG (03/12/2026): đêm 02→03/12 sáu tập 216–221 cùng báo "啥都木有" (video đã
+# xoá / sai mã BV), mỗi tập 1 giây là lỗi → hàng đợi coi là "xong hết" rồi ⏻ tắt máy lúc
+# 07:13. Tải nguồn hỏng là lỗi của LINK, không phải của máy: trả mã này để hàng đợi web
+# TẠM DỪNG ngay ở link đầu tiên hỏng (các tập sau chờ, máy KHÔNG tắt) cho người dùng đổi
+# link rồi bấm ▶ Tiếp. Khớp LINK_HONG_CODE trong web/steps.py.
+LINK_HONG = 76
 
 # "tai" (17/10/2026): CHỈ tải video/audio của nguồn về máy — ⏩ xếp đợt tải cho mọi
 # tập trước, rồi mới nhận diện hàng loạt; "recognize" chạy sau thấy file có sẵn thì
@@ -291,7 +297,7 @@ def step_tai(folder: Path, episode: str, source: str, force: bool,
     media, ly_do = _fetch_media(source, episode, bili_quality)
     if not media:
         logging.error(f"❌ {ly_do}")
-        return ERROR
+        return LINK_HONG          # lỗi của nguồn → hàng đợi web tạm dừng tại tập này
     logging.info(f"✅ Sẵn sàng cho đợt nhận diện: {media}")
     return 0
 
@@ -308,7 +314,7 @@ def step_recognize(app, folder: Path, episode: str, source: str,
     media, ly_do = _fetch_media(source, episode, bili_quality)
     if not media:
         logging.error(f"❌ {ly_do}")
-        return ERROR
+        return LINK_HONG          # lỗi của nguồn → hàng đợi web tạm dừng tại tập này
 
     try:
         transcript = recog.transcribe_chinese(

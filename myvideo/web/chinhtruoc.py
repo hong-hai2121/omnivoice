@@ -18,7 +18,8 @@ Ba thứ module này giữ:
    cạnh video ①), và video dài chia đoạn thì mỗi đoạn một cache riêng. Bước ④
    nhận vùng này qua cờ --vung (steps._steps_for), chay_doan chuyển nguyên cờ
    xuống từng đoạn. Trang 🫥 /vungsub lưu/xoá thì cập nhật luôn kho này, kẻo ④
-   lấy số cũ đè lên số vừa sửa.
+   lấy số cũ đè lên số vừa sửa. Cùng bản ghi còn khoá "vitri" (03/12/2026): ↕ vị
+   trí chữ phụ đề RIÊNG của video, % chiều cao từ đáy → cờ --vitri (xem luu_vitri).
 
 3. BẢN XEM TRƯỚC của file nguồn (web/xemtruoc/<mã>.mp4): 3 phút đầu, cao 540px,
    H.264 + AAC. Nguồn tải về hay là HEVC/AV1/mkv mà trình duyệt không phát được,
@@ -92,7 +93,7 @@ def vung(ten: str) -> dict | None:
     """Vùng che đã chỉnh tay cho video `ten` (tên gốc viết thường) → {"y0","y1","w","h"}."""
     v = _doc().get((ten or "").lower())
     if isinstance(v, dict) and all(isinstance(v.get(k), int) for k in ("y0", "y1")):
-        return v
+        return {k: x for k, x in v.items() if k != VITRI_KHOA}   # vitri là chuyện khác (xem vitri())
     return None
 
 
@@ -120,16 +121,75 @@ def luu_vung(ten: str, y0: int, y1: int, w: int, h: int, x0=None, x1=None) -> di
             v["x0"], v["x1"] = ng
     with _KHOA:
         d = _doc()
-        d[(ten or "").lower()] = v
+        cu = d.get((ten or "").lower())
+        # Vị trí chữ của video này (khoá vitri, xem luu_vitri) sống chung bản ghi — lưu
+        # dải che không được xoá mất nó (bản ghi mang theo, giá trị trả về thì không).
+        ghi = dict(v)
+        if isinstance(cu, dict) and cu.get(VITRI_KHOA) is not None:
+            ghi[VITRI_KHOA] = cu[VITRI_KHOA]
+        d[(ten or "").lower()] = ghi
         _ghi(d)
     return v
 
 
 def bo_vung(ten: str) -> None:
+    """Quên dải che đã kéo tay của video `ten` (lượt dựng sau tự dò lại). Vị trí chữ
+    riêng của video (vitri) không phải dải che → giữ nguyên."""
     with _KHOA:
         d = _doc()
-        if d.pop((ten or "").lower(), None) is not None:
-            _ghi(d)
+        k = (ten or "").lower()
+        cu = d.get(k)
+        if cu is None:
+            return
+        if isinstance(cu, dict) and cu.get(VITRI_KHOA) is not None:
+            d[k] = {VITRI_KHOA: cu[VITRI_KHOA]}
+        else:
+            d.pop(k, None)
+        _ghi(d)
+
+
+# ── Vị trí chữ phụ đề theo từng video (03/12/2026) ───────────────────────────
+# User: chữ Việt mặc định ngồi trên dải che mờ; video KHÔNG có dải che thì không
+# có chỗ nào chỉnh cho riêng nó (thanh "↕ Chữ cách đáy" ở khối ④ là cài đặt chung).
+# Khung 🎛 Chỉnh trước có thanh kéo + dòng chữ mẫu trên hình, lưu ở đây theo tên
+# video (% chiều cao tính từ đáy, như cờ --vitri của bước ④). steps._steps_for
+# gửi số này thành --vitri (đè số chung); chay_doan chuyển nguyên cờ xuống từng
+# đoạn nên cả video dài cùng một vị trí. None = tự đặt (theo dải che / số chung).
+VITRI_KHOA = "vitri"
+
+
+def doc_vitri(v) -> int | None:
+    """Chuỗi/số thanh kéo → % nguyên 0–100; rỗng / sai / ngoài khoảng → None (tự đặt)."""
+    try:
+        x = int(round(float(str(v).strip().replace(",", "."))))
+    except (TypeError, ValueError):
+        return None
+    return x if 0 <= x <= 100 else None
+
+
+def vitri(ten: str) -> int | None:
+    """Vị trí chữ đã chỉnh riêng cho video `ten` (% chiều cao từ đáy); None = tự đặt."""
+    v = _doc().get((ten or "").lower())
+    return doc_vitri(v.get(VITRI_KHOA)) if isinstance(v, dict) else None
+
+
+def luu_vitri(ten: str, pct) -> int | None:
+    """Ghi (pct = 0–100) hoặc xoá (pct = None/rỗng → tự đặt) vị trí chữ của video `ten`.
+    Dải che đang lưu (nếu có) giữ nguyên. Trả về số đã ghi (None = đã về tự đặt)."""
+    x = doc_vitri(pct)
+    with _KHOA:
+        d = _doc()
+        k = (ten or "").lower()
+        cu = d.get(k) if isinstance(d.get(k), dict) else {}
+        moi = {kk: vv for kk, vv in cu.items() if kk != VITRI_KHOA}
+        if x is not None:
+            moi[VITRI_KHOA] = x
+        if moi:
+            d[k] = moi
+        else:
+            d.pop(k, None)
+        _ghi(d)
+    return x
 
 
 def ghi_cache_vung(video: Path, v: dict, ghi_chu: str) -> bool:

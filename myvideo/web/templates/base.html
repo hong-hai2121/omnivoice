@@ -6,6 +6,13 @@
   <title>{% block title %}myvideo — bảng điều khiển{% endblock %}</title>
   {# ?v=… là mtime của app.css: sửa css xong là URL đổi, cache không dính bản cũ. #}
   <link rel="stylesheet" href="/static/app.css?v={{ asset_v() }}">
+  {# attributesToSettle = [] (03/12/2026): htmx 2 mặc định "settle" — sau khi swap, phần tử
+     MỚI có cùng id với phần tử CŨ bị chép lại class/style của bản cũ rồi 20 ms sau mới trả
+     về (để chạy CSS transition). Script trong khung 🎛 Chỉnh trước đặt style/class ngay lúc
+     swap (vị trí dải che, phóng, tắt "⏳ Đang nạp") nên bị xoá sạch mỗi lần khung nạp lại
+     (đổi bản xem, đổi tốc độ, sau 🧪) → user thấy "hiệu ứng không hiện". App không dùng
+     transition theo settle nên tắt hẳn. #}
+  <meta name="htmx-config" content='{"attributesToSettle": []}'>
   <script src="/static/htmx.min.js" defer></script>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🎬</text></svg>">
 </head>
