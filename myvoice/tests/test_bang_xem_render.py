@@ -109,18 +109,21 @@ class BangXemRenderTests(unittest.TestCase):
     # ── bảng ─────────────────────────────────────────────────────────────────
     def test_hai_nut_chi_hien_o_hang_da_co_video_hoan_thanh(self):
         a, b = self._hang("Phim A_x0.8"), self._hang("Phim B_x0.8")
-        self.assertRegex(a, r'(?s)hx-post="/mo-video"[^>]*>▶ Xem video</button>')
-        self.assertRegex(a, r'(?s)hx-post="/render-lai"[^>]*>🔁 Render lại</button>')
+        # 04/12/2026: nút rút gọn thành "▶ Xem" / "🔁 Render" (class mini), lời đầy đủ ở tooltip.
+        self.assertRegex(a, r'(?s)hx-post="/mo-video"[^>]*>▶ Xem</button>')
+        self.assertRegex(a, r'(?s)hx-post="/render-lai"[^>]*>🔁 Render</button>')
         # gửi đúng gốc của hàng; nút render có hỏi lại vì ghi đè video cũ
-        self.assertEqual(len(re.findall(r"""hx-vals='\{"base": "Phim A/Phim A_x0.8"\}'""", a)), 4)
+        # 📂 · ▶ Xem · 🔁 Render · 📑 Viết SEO (04/12) · 🗑 — năm nút gửi đúng gốc (🖼 Thumb mở popup qua
+        # hx-get; hàng A của bài này không có ảnh nên không có 👁 Xem)
+        self.assertEqual(len(re.findall(r"""hx-vals='\{"base": "Phim A/Phim A_x0.8"\}'""", a)), 5)
         self.assertRegex(a, r'(?s)hx-post="/render-lai".*?hx-confirm="[^"]*GHI ĐÈ')
         self.assertNotRegex(a, r'(?s)hx-post="/mo-video"[^>]*hx-confirm')
-        for nut in ("/mo-video", "/render-lai", "Xem video", "Render lại"):
+        for nut in ("/mo-video", "/render-lai", ">▶ Xem</button>", ">🔁 Render</button>"):
             self.assertNotIn(nut, b)
         bang = self.c.get("/partials/bang").text
         self.assertNotIn("<form", bang)                        # khối nằm trong form chính
-        self.assertIn("<b>▶ Xem video</b>", bang)              # dòng chú thích dưới bảng
-        self.assertIn("<b>🔁 Render lại</b>", bang)
+        self.assertIn("<b>▶ Xem</b>", bang)                    # dòng chú thích dưới bảng
+        self.assertIn("<b>🔁 Render</b>", bang)
 
     # ── ▶ Xem video ──────────────────────────────────────────────────────────
     def test_xem_video_mo_dung_file_hoan_thanh(self):

@@ -1,0 +1,27 @@
+{# Ô ⏱ Trạng thái của một hàng ở bảng Kết quả (04/12/2026) — cần `tt` (server._trangthai_hang):
+   kind chay/cho/loi/dung/xong/"". Được _bang.html include cho hàng video lẫn hàng nguồn chờ. #}
+{% if tt.kind == 'chay' %}
+<td class="ttcell chay" title="{{ tt.viec }} — bước {{ tt.i }}/{{ tt.n }} {{ tt.buoc }} · bắt đầu {{ tt.tu }}">
+  <span class="ttnhan chay">🔄 Đang chạy</span> bước <b>{{ tt.i }}/{{ tt.n }}</b> {{ tt.buoc }} · từ {{ tt.tu }}{%
+  if tt.pct is not none %} <span class="ttbar"><i style="width:{{ tt.pct }}%"></i></span> <b>{{ tt.pct }}%</b>{% endif %}
+  {% if tt.dong %}<br><span class="ttdong" title="Dòng cuối tiến trình đang in">{{ tt.dong }}</span>{% endif %}
+</td>
+{% elif tt.kind == 'cho' %}
+<td class="ttcell cho" title="{{ tt.viec }}">
+  <span class="ttnhan cho">⏳ Chờ lượt</span> thứ <b>{{ tt.vitri }}</b> trong hàng đợi{% if tt.truoc %} · sau «{{ tt.truoc }}»{% endif %}
+</td>
+{% elif tt.kind == 'loi' %}
+<td class="ttcell loi" title="{{ tt.message }}">
+  <span class="ttnhan loi">❌ LỖI</span> lúc <b>{{ tt.luc }}</b> ở bước <b>{{ tt.buoc }}</b> — đã dừng, không chạy tiếp
+  {% if tt.loi %}<br><span class="ttdong" title="Dòng lỗi cuối của tiến trình">{{ tt.loi }}</span>{% endif %}
+</td>
+{% elif tt.kind == 'dung' %}
+<td class="ttcell dung" title="{{ tt.message }}">
+  <span class="ttnhan dung">⏹ Đã dừng</span> lúc <b>{{ tt.luc }}</b> ở bước {{ tt.buoc }}
+  {% if tt.loi %}<br><span class="ttdong">{{ tt.loi }}</span>{% endif %}
+</td>
+{% elif tt.kind == 'xong' %}
+<td class="ttcell xong" title="{{ tt.viec }}"><span class="ttnhan xong">✅ Xong</span> lúc <b>{{ tt.luc }}</b></td>
+{% else %}
+<td class="ttcell no" title="Không có việc nào của video này trong hàng đợi">—</td>
+{% endif %}

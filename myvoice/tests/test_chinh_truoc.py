@@ -95,7 +95,7 @@ class ChinhTruocTests(unittest.TestCase):
     def test_3_khung_xem_truoc_nguon_chua_chay(self):
         """Luồng user chốt 20/11/2026: chọn video để chỉnh trước là CẮT NGAY clip gốc 3 phút và cho
         xem clip đó — chưa nhận diện / lồng tiếng gì; bấm 🧪 mới chạy."""
-        clip = self.out / "Tap Moi_thu3p.mp4"
+        clip = self.out / "Tap Moi" / "thu3p" / "Tap Moi_thu3p.mp4"   # 05/12/2026: trong thư mục video
         # Hỏi trạng thái / lưu chỉnh KHÔNG được tự cắt clip — chỉ lúc MỞ khung mới cắt.
         self.assertEqual(sv._ct_muc(self.mid)["loai"], "nguon")
         self.assertFalse(clip.exists())
@@ -108,7 +108,7 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertEqual((m["loai"], m["w"], m["h"], m["co_thu"]), ("clip", 320, 180, False))
         self.assertFalse(m["co_vung"])
         self.assertEqual([(b["key"], b["dang"]) for b in m["cac_ban"]], [("clip", True), ("nguon", False)])
-        self.assertTrue(m["video_url"].startswith("/chinhtruoc/tep?f=Tap%20Moi_thu3p.mp4"))
+        self.assertTrue(m["video_url"].startswith("/chinhtruoc/tep?f=Tap%20Moi/thu3p/Tap%20Moi_thu3p.mp4"))
         r = self.c.get(m["video_url"], headers={"Range": "bytes=0-99"})
         self.assertEqual(r.status_code, 206)                    # có Range → tua được
         # Mở lại khung không cắt lại (clip còn mới hơn file nguồn).
@@ -167,7 +167,9 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertIn("--zoom-y=-40", argv)                      # viết liền: số âm không bị đọc thành cờ
         self.assertEqual(argv[argv.index("--goc-db") + 1], "-12")
         self.assertEqual(argv[argv.index("--tts-db") + 1], "4")
-        self.assertFalse(base.parent.exists())                   # không tạo thư mục output sớm
+        # Không tạo file/thư mục của bản cả bài sớm (thư mục video đã có vì clip thử nằm trong đó).
+        self.assertEqual(list(base.parent.glob(base.name + "*")), [])
+        self.assertFalse((base.parent / "DONE").exists())
         # Nấc tận trái của tiếng gốc = "như cũ" (khoá rỗng); tắt che mờ thì không gửi cờ che nào;
         # không phóng thì vị trí dọc về giữa (không có phần dôi nào để dời).
         self.c.post("/chinhtruoc/luu", data={"id": self.mid, "zoom": "0", "chesub": "", "y0": "120",
@@ -310,7 +312,7 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertEqual(len(self.xep), 1)
         ten, buoc = self.xep[0]
         self.assertIn("thử 3 phút", ten)
-        clip = self.out / "Tap Moi_thu3p.mp4"
+        clip = self.out / "Tap Moi" / "thu3p" / "Tap Moi_thu3p.mp4"   # 05/12/2026: trong thư mục video
         # Clip gốc đã cắt lúc mở khung (test_3) → việc chạy thử DÙNG LẠI, không có bước cắt đè
         # (khung có thể đang phát chính clip đó).
         lenh = [" ".join(b.argv) for b in buoc]
@@ -361,7 +363,7 @@ class ChinhTruocTests(unittest.TestCase):
 
         # Giả lập bản thử chạy xong: video ① + audio giọng đọc của clip thử.
         tb = st.base_for(str(clip), "0.7")
-        tb.parent.mkdir(parents=True)
+        tb.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(self.src, f"{tb}.mp4")
         _ffmpeg("-f", "lavfi", "-i", "sine=frequency=300:duration=2", f"{tb}_vi_audio.wav")
         self.c.post("/chinhtruoc/luu", data={"id": self.mid, "zoom": "0", "chesub": "1", "y0": "100",
@@ -395,7 +397,7 @@ class ChinhTruocTests(unittest.TestCase):
         # …và mặc định phát bản thử đã lồng tiếng, kể cả khi video ① cả bài cũng đã có giọng đọc
         # (khung chỉnh trước đi theo luồng 3 phút; video cả bài là bản xem thêm qua nút "Xem bản").
         that = st.base_for(str(self.src), "0.7")
-        that.parent.mkdir(parents=True)
+        that.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(self.src, f"{that}.mp4")
         _ffmpeg("-f", "lavfi", "-i", "sine=frequency=200:duration=2", f"{that}_vi_audio.wav")
         self.assertEqual(sv._ct_muc("base:" + tb.relative_to(self.out).as_posix())["loai"], "thu")
@@ -403,7 +405,8 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertEqual(sv._ct_muc(id_that)["loai"], "thu")
         self.assertEqual(sv._ct_muc(id_that, "that")["loai"], "that")
         self.assertEqual([b["key"] for b in sv._ct_muc(id_that)["cac_ban"]], ["clip", "thu", "that", "nguon"])
-        shutil.rmtree(that.parent)
+        for f in that.parent.glob(that.name + "*"):      # bỏ bản cả bài; thu3p/ trong cùng thư mục giữ lại
+            f.unlink()
         # ④ của bản thử xong → <thu>_sub.mp4: khung mở BẢN ĐÃ DỰNG mặc định, không kèm giọng rời,
         # tắt mô phỏng (DA_DUNG), dấu ban_thu theo file mới hơn; vẫn chọn lại được bản ① + giọng.
         import os
@@ -495,7 +498,7 @@ class ChinhTruocTests(unittest.TestCase):
         """User yêu cầu 20/11/2026: tốc độ sau khi làm chậm cũng chỉnh thử được trên 3 phút đầu —
         thử 0.7 rồi thử 0.8, chọn lại 0.7 là CÓ SẴN bản đã làm (không xếp việc, không đụng file)."""
         import os
-        clip = self.out / "Tap Moi_thu3p.mp4"
+        clip = self.out / "Tap Moi" / "thu3p" / "Tap Moi_thu3p.mp4"   # 05/12/2026: trong thư mục video
         tb7, tb8 = st.base_for(str(clip), "0.7"), st.base_for(str(clip), "0.8")
         self.assertTrue(Path(f"{tb7}_vi_audio.wav").is_file())   # bản thử 0.7 do test_6 để lại
         m7 = sv._ct_muc(self.mid)

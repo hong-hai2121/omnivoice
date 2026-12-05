@@ -99,7 +99,10 @@ def main() -> int:
     cac = doan.cac_doan(base)
     if not cac:
         # Video không chia → chạy y nguyên, trong suốt với hàng đợi.
-        return subprocess.run(argv).returncode
+        rc = subprocess.run(argv).returncode
+        if rc == 0 and a.buoc == "gan":      # 05/12/2026: thành phẩm vào DONE/ (doan.py)
+            doan.don_vao_done(base, "_doc.mp4" if _la_doc(argv) else "_sub.mp4")
+        return rc
 
     doc = _la_doc(argv)
     # Gốc cả bài có thể xuất hiện trong lệnh với dấu \\ hay / (web dùng \\, gọi
@@ -129,7 +132,11 @@ def main() -> int:
     if thieu:
         print(f"❌ Chạy xong mà thiếu kết quả ở: {', '.join(thieu)} — không ghép.")
         return 1
-    return 0 if ghep(base, a.buoc, doc) else 1
+    if not ghep(base, a.buoc, doc):
+        return 1
+    if a.buoc == "gan":                      # 05/12/2026: thành phẩm vào DONE/ (doan.py)
+        doan.don_vao_done(base, "_doc.mp4" if doc else "_sub.mp4")
+    return 0
 
 
 if __name__ == "__main__":

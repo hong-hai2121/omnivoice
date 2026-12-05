@@ -32,6 +32,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]              # …/OmniVoice
 VENV_PY = ROOT / "venv" / "Scripts" / "python.exe"
 OUTPUT_DIR = ROOT / "myvideo" / "output"
+if str(ROOT / "myvideo") not in sys.path:
+    sys.path.insert(0, str(ROOT / "myvideo"))
+import doan  # noqa: E402  (video_xong: thành phẩm nằm DONE/, 05/12/2026)
 FONT_TITLE = ROOT / "myvoice" / "YOUTUBE" / "fonts" / "Merriweather.ttf"
 
 CANVAS_W, CANVAS_H = 1280, 720          # cỡ khuyến nghị của YouTube, nhẹ dưới 2MB
@@ -62,13 +65,23 @@ def _ffprobe_duration(video: Path) -> float:
         return 0.0
 
 
-def _grab_frame(video: Path, giay: float, out_png: Path) -> bool:
-    """ffmpeg bắt một khung hình tại `giay` → PNG tạm."""
+def _grab_frame(video: Path, giay: float, out_png: Path, vf: str = "") -> bool:
+    """ffmpeg bắt một khung hình tại `giay` → PNG tạm. `vf` = chuỗi filter (phóng to như ④)."""
     r = subprocess.run(
         ["ffmpeg", "-y", "-v", "error", "-ss", f"{giay:.2f}", "-i", str(video),
-         "-frames:v", "1", "-q:v", "2", str(out_png)],
+         *(["-vf", vf] if vf else []), "-frames:v", "1", "-q:v", "2", str(out_png)],
         capture_output=True, text=True, timeout=120)
     return r.returncode == 0 and out_png.is_file()
+
+
+def _loc_phong(video: Path, zoom: int, zoom_y: int) -> str:
+    """Filter PHÓNG TO đúng công thức bước ④ (video_gansub_cung.loc_zoom) — khung hình lấy ra
+    trùng với cái user thấy ở popup chọn khung (05/12/2026). zoom 0 → không filter."""
+    if not zoom:
+        return ""
+    import video_gansub_cung as vg
+    w, h, sar = vg.khung_goc(video)
+    return vg.loc_zoom(zoom, zoom_y, w, h, sar)
 
 
 def _title_font(size: int):
@@ -103,7 +116,7 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str] | None:
     return lines if len(lines) <= 3 else None
 
 
-def ve_thumbnail(base: str, giay: float | None, force: bool) -> int:
+def ve_thumbnail(base: str, giay: float | None, force: bool, zoom: int = 0, zoom_y: int = 0) -> int:
     from PIL import Image, ImageDraw
 
     out = OUTPUT_DIR / f"{base}_thumb.jpg"
@@ -115,7 +128,7 @@ def ve_thumbnail(base: str, giay: float | None, force: bool) -> int:
     # thì đành lấy video thành phẩm.
     video = OUTPUT_DIR / f"{base}.mp4"
     if not video.is_file():
-        video = OUTPUT_DIR / f"{base}_sub.mp4"
+        video = doan.video_xong(OUTPUT_DIR / base) or video
     if not video.is_file():
         print(f"⛔ Không thấy video nào của {ten_hienthi(base)} trong output.")
         return 2
@@ -125,7 +138,14 @@ def ve_thumbnail(base: str, giay: float | None, force: bool) -> int:
         giay = max(3.0, dur * 0.25)    # 1/4 thời lượng — qua đoạn mở đầu tĩnh
 
     tmp = OUTPUT_DIR / f"{base}_thumb_khung.png"
-    if not _grab_frame(video, giay, tmp):
+    try:
+        vf = _loc_phong(video, zoom, zoom_y)
+    except Exception as e:                       # không đo được khung → lấy nguyên hình
+        print(f"⚠️ Không phóng to được khung hình ({e}) — lấy nguyên hình.")
+        vf = ""
+    print(f"📸 Khung hình ở giây {giay:.1f}" + (f" · phóng to {zoom}%"
+          + (f", dọc {zoom_y:+d}" if zoom_y else "") if zoom else ""))
+    if not _grab_frame(video, giay, tmp, vf):
         print(f"⛔ ffmpeg không bắt được khung hình ở giây {giay:.0f}.")
         return 2
 
@@ -133,8 +153,10 @@ def ve_thumbnail(base: str, giay: float | None, force: bool) -> int:
         seo_file = OUTPUT_DIR / f"{base}_seo.json"
         title = ""
         try:
-            title = (json.loads(seo_file.read_text(encoding="utf-8"))
-                     .get("title") or "").strip()
+            # 05/12/2026: đè tiêu đề NGẮN (không tên kênh) — bộ SEO cũ chưa có khoá
+            # title_ngan thì lấy title.
+            d_seo = json.loads(seo_file.read_text(encoding="utf-8"))
+            title = (d_seo.get("title_ngan") or d_seo.get("title") or "").strip()
         except (OSError, ValueError):
             pass
         title = title or ten_hienthi(base)
@@ -194,13 +216,16 @@ def main() -> int:
     ap.add_argument("--giay", type=float, default=None,
                     help="bắt khung hình ở giây này (mặc định 1/4 thời lượng)")
     ap.add_argument("--force", action="store_true", help="làm lại cả video đã có thumbnail")
+    ap.add_argument("--zoom", type=int, default=0,
+                    help="phóng to khung hình bấy nhiêu %% rồi cắt về khung cũ — đúng như --zoom của bước ④")
+    ap.add_argument("--zoom-y", type=int, default=0, help="dời dọc trong phần dôi ra do phóng (−100…100), như bước ④")
     args = ap.parse_args()
     if not args.base:
         print("⛔ Thiếu --base.")
         return 2
     xau = 0
     for base in args.base:
-        if ve_thumbnail(base, args.giay, args.force) != 0:
+        if ve_thumbnail(base, args.giay, args.force, zoom=args.zoom, zoom_y=args.zoom_y) != 0:
             xau += 1
     return 0 if xau == 0 else 2
 

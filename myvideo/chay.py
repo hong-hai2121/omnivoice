@@ -543,13 +543,20 @@ def _run_launcher(port: int) -> int:
         if dang_chay and _server_cu(port):
             # Bản đang chạy sẵn là code CŨ → tắt và bật lại bản mới, NHƯNG chỉ khi hàng
             # đợi của nó đang rảnh: đang chạy / đang chờ việc thì để yên, kẻo mất việc.
-            # Lời hẹn ⏻/🌙 đang có thì mang sang server mới (xem _ready).
+            # Lời hẹn ⏻/🌙 ĐANG TICK thì mang sang server mới (xem _ready); không tick
+            # thì không mang gì — tuyệt đối không tự bật.
             hen = ""
             try:
                 tt = _http("/api/trangthai")
                 ban = not isinstance(tt, dict) or bool(tt.get("busy") or tt.get("pending"))
                 if isinstance(tt, dict):
-                    hen = str((tt.get("power") or {}).get("mode") or "")
+                    # CHỈ mang sang khi ô đang TICK (armed). power.mode của server luôn
+                    # có giá trị ("ngu" mặc định, hoặc "tat" từ lần tick trước) kể cả
+                    # khi không tick — lấy mode không kèm armed là tự bật ngủ/tắt máy
+                    # mỗi lần khởi động lại server (máy tự ngủ/tắt 05/12/2026).
+                    pw_cu = tt.get("power") or {}
+                    if isinstance(pw_cu, dict) and pw_cu.get("armed"):
+                        hen = str(pw_cu.get("mode") or "")
             except Exception:
                 ban = True                       # không hỏi được thì coi như đang bận
             if ban:
@@ -672,7 +679,8 @@ def _run_launcher(port: int) -> int:
             for lan in (1, 2):
                 try:
                     _http("/hangdoi/power",
-                          {"on": "1", "mode": mode} if mode else {"mode": ""})
+                          {"on": "1", "mode": mode, "nguon": "cua-so"} if mode
+                          else {"mode": "", "nguon": "cua-so"})
                     err = None
                     break
                 except Exception as e:

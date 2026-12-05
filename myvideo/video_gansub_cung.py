@@ -134,7 +134,7 @@ LUUY_LE = 0.03                   # lề trái/trên = 3% cạnh ngắn; có khun
 LUUY_LE_KHUNG = 0.06             # lùi vào 6% cho khỏi đè lên dải viền
 
 
-def write_ass_luuy(dong, ass_path, play_w, play_h, co_khung=False):
+def write_ass_luuy(dong, ass_path, play_w, play_h, co_khung=False, goc=None):
     """Ghi file .ass chỉ chứa DÒNG LƯU Ý (list các dòng chữ) ở góc trái trên.
 
     Chữ trắng, không đậm; viền đen mờ 1px + bóng nhẹ chỉ để còn đọc được trên
@@ -143,6 +143,10 @@ def write_ass_luuy(dong, ass_path, play_w, play_h, co_khung=False):
     canh = min(play_w, play_h)
     co = max(12, round(canh * LUUY_CO))
     le = round(canh * (LUUY_LE_KHUNG if co_khung else LUUY_LE))
+    # goc=(x, y): neo chữ vào đúng điểm này thay vì góc khung — khung DỌC đặt dòng lưu ý
+    # vào góc trái trên CỦA DẢI VIDEO (user 05/12/2026: "chữ nhỏ và logo ở trên cùng phải
+    # mang xuống vào trong video").
+    gx, gy = (int(goc[0]), int(goc[1])) if goc else (le, le)
     # { } mở thẻ ghi đè của ASS, \ là ký tự điều khiển — gỡ khỏi chữ người dùng gõ.
     sach = [re.sub(r"[{}\\]", "", d).strip() for d in dong]
     text = r"\N".join(d for d in sach if d)
@@ -162,9 +166,122 @@ Style: LuuY,{LUUY_FONT},{co},&H00FFFFFF,&H00FFFFFF,&H64000000,&H96000000,\
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 5,0:00:00.00,9:59:59.00,LuuY,,0,0,0,,{{\\an7\\pos({le},{le})}}{text}
+Dialogue: 5,0:00:00.00,9:59:59.00,LuuY,,0,0,0,,{{\\an7\\pos({gx},{gy})}}{text}
 """, encoding="utf-8")
     return ass_path
+
+
+# 📣 CHỮ QUANH DẢI VIDEO ở khung DỌC (bản Short / bản <1h cho TikTok, Facebook —
+# user chốt 05/12/2026, lần 2):
+#   TRÊN dải:  TIÊU ĐỀ SEO — to, rõ, vàng viền đen (Segoe UI Black), canh giữa, đáy chữ
+#              cách đỉnh dải TD_CACH px; để người xem tìm được bản trọn bộ.
+#   DƯỚI dải:  chữ --cta, "dòng đậm / dòng nhỏ" ngăn bằng " / " (Short: "YTB @kênh / Link
+#              full ở bình luận"; <1h: "Full tại YTB: @kênh"), đỉnh cách đáy dải CTA_CACH.
+#   Dòng lưu ý + logo kênh nằm TRONG dải video (hai góc trên), không ở góc khung nữa.
+TD_FONT = "Segoe UI Black"
+TD_CO = 0.062                    # cỡ chữ tiêu đề = 6,2% bề ngang khung (1080 → 67px)
+TD_CACH = 26                     # đáy tiêu đề cách đỉnh dải video (px)
+TD_MAU = "&H0050E0FF"            # vàng #FFE050 (ASS ghi BGR)
+CTA_FONT = "Segoe UI Semibold"
+CTA_CO = 0.040                   # dòng đậm dưới dải = 4% bề ngang (1080 → 43px)
+CTA_CO_PHU = 0.80                # dòng nhỏ = 80% dòng đậm
+CTA_CACH = 18                    # đỉnh khối chữ dưới dải cách đáy dải (px)
+DOC_LE_TRONG = 0.03              # lề của lưu ý/logo tính từ mép dải video (3% bề ngang)
+# 📱 DẢI VIDEO khung dọc: 16:9 vừa bề ngang 1080 → cao 608 = PHÓNG 100% (không cắt gì);
+# --doc-phong 115 → cao 700, cắt hai mép; tối đa ~178% = dải VUÔNG 1080×1080 (như bản
+# dọc myvoice). User 05/12/2026 chốt mặc định 115%.
+DOC_W, DOC_H = 1080, 1920
+DOC_BAND_MIN, DOC_BAND_MAX = 608, 1080
+DOC_PHONG_MIN = 100
+DOC_PHONG_MAX = round(DOC_BAND_MAX / DOC_BAND_MIN * 100)        # 178
+
+
+def doc_band_cao(phong) -> int:
+    """Chiều cao (px, chẵn) của dải video trong khung dọc theo % PHÓNG (100 = vừa bề
+    ngang, không cắt; 178 = dải vuông). Giá trị rỗng/0/dưới 100 → 100."""
+    try:
+        p = float(phong or 0)
+    except (TypeError, ValueError):
+        p = 0.0
+    p = max(DOC_PHONG_MIN, min(DOC_PHONG_MAX, p)) if p > 0 else DOC_PHONG_MIN
+    return max(DOC_BAND_MIN, min(DOC_BAND_MAX, round(DOC_BAND_MIN * p / 100 / 2) * 2))
+
+
+def doc_dai_vi_tri(doc_phong) -> tuple[int, int]:
+    """(đỉnh, đáy) px của dải video trong khung dọc 1080×1920 (đặt giữa)."""
+    cao = doc_band_cao(doc_phong)
+    return (DOC_H - cao) // 2, (DOC_H + cao) // 2
+
+
+def write_ass_cta(text, ass_path, play_w, play_h, tieude="", dinh_dai=None, day_dai=None):
+    """Ghi .ass chữ quanh dải video khung dọc: `tieude` TRÊN dải (đáy chữ ở dinh_dai −
+    TD_CACH), `text` DƯỚI dải (đỉnh ở day_dai + CTA_CACH; "đậm / nhỏ" ngăn bằng " / ").
+    Phần nào rỗng thì bỏ phần đó."""
+    sach = lambda t: re.sub(r"[{}\\]", "", str(t or "")).strip()   # noqa: E731
+    co_td = max(12, round(play_w * TD_CO))
+    co = max(12, round(play_w * CTA_CO))
+    co_phu = max(12, round(co * CTA_CO_PHU))
+    dinh_dai = int(dinh_dai if dinh_dai is not None else play_h * 0.3)
+    day_dai = int(day_dai if day_dai is not None else play_h * 0.7)
+    le_td = max(0, play_h - dinh_dai + TD_CACH)          # \an2: MarginV tính từ đáy
+    le_cta = max(0, day_dai + CTA_CACH)                  # \an8: MarginV tính từ đỉnh
+    events = []
+    td = sach(tieude)
+    if td:
+        events.append(f"Dialogue: 5,0:00:00.00,9:59:59.00,TieuDe,,0,0,0,,{td}")
+    dong = [sach(d) for d in str(text or "").split(" / ")]
+    dong = [d for d in dong if d]
+    if dong:
+        phan = [dong[0]]
+        for d in dong[1:]:
+            # Dòng nhỏ hơn, không đậm, trắng ngà — cùng một event để xếp chồng đúng
+            # dù dòng đậm phải ngắt làm hai.
+            phan.append(("{\\fs%d\\b0\\c&H00E8E8E8&}" % co_phu) + d)
+        events.append("Dialogue: 5,0:00:00.00,9:59:59.00,CTA,,0,0,0,," + "\\N".join(phan))
+    Path(ass_path).write_text(f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {play_w}
+PlayResY: {play_h}
+ScaledBorderAndShadow: yes
+WrapStyle: 0
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, \
+BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, \
+BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: TieuDe,{TD_FONT},{co_td},{TD_MAU},{TD_MAU},&H00000000,&H80000000,\
+-1,0,0,0,100,100,0,0,1,4,2,2,36,36,{le_td},1
+Style: CTA,{CTA_FONT},{co},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,\
+-1,0,0,0,100,100,0,0,1,3,1,8,36,36,{le_cta},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+""" + "\n".join(events) + "\n", encoding="utf-8")
+    return ass_path
+
+
+def tieude_tu_seo(seo_json) -> str:
+    """Tiêu đề ngắn trong <B>_seo.json (title_ngan, không kèm '| tên kênh'); rỗng nếu chưa
+    có SEO — bản dọc vẫn dựng, dòng 1 chỉ còn tên kênh."""
+    if not seo_json:
+        return ""
+    try:
+        d = json.loads(Path(seo_json).read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    t = str(d.get("title_ngan") or "").strip()
+    if not t:
+        t = str(d.get("title") or "").split("|")[0].strip()
+    return t
+
+
+def diem_cat_cuoi_cau(cues, den, pad=0.25):
+    """Mốc cắt (giây) cho --den: CUỐI CÂU cuối cùng kết thúc trước mốc `den`, cộng
+    thêm `pad` giây nghỉ (không vượt `den`). Không câu nào → cắt cứng tại `den`."""
+    ket = [e for _s, e, _t in cues if e <= den]
+    if not ket:
+        return float(den)
+    return min(float(den), max(ket) + pad)
 
 
 def khung_goc(video):
@@ -237,6 +354,21 @@ def loc_zoom(zoom, zoom_y=0, w=0, h=0, sar=""):
     return loc
 
 
+def y_sau_zoom(y, h, zoom, zoom_y=0):
+    """Toạ độ dọc `y` (pixel gốc, khung cao h) nằm ở đâu SAU bước loc_zoom (phóng rồi cắt
+    về khung cũ, dời theo zoom_y). Không phóng thì trả nguyên. Dùng để đặt sub Việt đúng
+    lên dải mờ che sub gốc — dải ấy được vẽ TRƯỚC khi phóng nên cũng trôi theo."""
+    z = max(0, int(zoom or 0))
+    if not z or not h:
+        return float(y)
+    pt = 100 + z
+    sh = -(-int(h) * pt // 100)
+    sh += sh % 2
+    k = max(-100, min(100, int(zoom_y or 0))) / 100
+    yoff = round((sh - int(h)) / 2 * (1 + k))
+    return float(y) * sh / int(h) - yoff
+
+
 def doc_vung(chuoi, w, h):
     """Cờ --vung → dict vùng che. 'y0:y1' = dải phủ HẾT bề ngang (như trước giờ);
     'y0:y1:x0:x1' = thêm mép trái/phải (20/11/2026 — lớp che hẹp hơn bề ngang, chỉnh ở
@@ -274,8 +406,13 @@ def loc_che(vung, bat=""):
 def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
          zoom=0, doc=False, nhac=None, nhac_db=-18.0, logo=None, khung_vien=None,
          goc_db=None, goc_norm=False, tts_db=0.0, che_khoang=None, luuy_ass=None,
-         zoom_y=0):
+         zoom_y=0, den=None, doc_phong=0, cta_ass=None):
     """Dựng video kết quả. Các phần đều tuỳ chọn, bỏ hết cũng chạy:
+
+    `den` → chỉ dựng `den` giây ĐẦU (ffmpeg -t; bản Short / bản <1h), None = trọn.
+    `doc_phong` (% phóng, chỉ khung dọc) → PHÓNG dải video: 100 = vừa bề ngang, không cắt;
+    115 mặc định; 178 = dải vuông 1080×1080 cắt hai mép (như bản dọc myvoice) — xem doc_band_cao.
+    `cta_ass` → file .ass KHỐI CHỮ tiêu đề + kêu gọi dưới dải (write_ass_cta), vẽ sau dòng lưu ý.
 
     `ass_path` → vẽ cứng phụ đề (None = không vẽ chữ nào).
     `vung` (dict y0/y1 của timvungsub) → LÀM MỜ dải đó suốt video để che sub
@@ -355,16 +492,22 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
         parts.append(loc_zoom(zoom, zoom_y, kw, kh, sar_goc))
     if doc:
         # Khung DỌC 1080×1920: nền = chính video phóng phủ kín + gblur, video
-        # thật scale ngang 1080 đặt GIỮA. Không cắt mất nội dung nào của hình.
+        # thật đặt GIỮA. Phóng 100%: scale ngang 1080, không cắt mất gì; hơn 100%: phóng
+        # tới chiều cao dải (doc_band_cao) rồi cắt 1080 px GIỮA — hai mép mất bớt, hình
+        # to hơn trên màn điện thoại (user chốt 05/12/2026: 115%).
+        cao = doc_band_cao(doc_phong)
+        fg = (f"[chinh]scale=-2:{cao}:flags=lanczos,crop=w='min(iw,{DOC_W})':h={cao}[fg];"
+              if cao > DOC_BAND_MIN else f"[chinh]scale={DOC_W}:-2:flags=lanczos[fg];")
         parts.append(
             "split[nen][chinh];"
-            "[nen]scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,gblur=sigma=28[bg];"
-            "[chinh]scale=1080:-2:flags=lanczos[fg];"
+            f"[nen]scale={DOC_W}:{DOC_H}:force_original_aspect_ratio=increase,"
+            f"crop={DOC_W}:{DOC_H},gblur=sigma=28[bg];"
+            + fg +
             "[bg][fg]overlay=(W-w)/2:(H-h)/2")
     pre_vf = ",".join(parts)            # che mờ → zoom → dọc (TRƯỚC khung viền + chữ)
     luuy_vf = f"subtitles={Path(luuy_ass).name}" if luuy_ass else ""
-    vf = ",".join(parts + [f for f in (sub_vf, luuy_vf) if f])
+    cta_vf = f"subtitles={Path(cta_ass).name}" if cta_ass else ""
+    vf = ",".join(parts + [f for f in (sub_vf, luuy_vf, cta_vf) if f])
 
     # Logo / khung viền cần cỡ khung THÀNH PHẨM: dọc = 1080×1920 cố định, còn
     # lại là cỡ gốc (phóng to cắt về đúng khung gốc nên không đổi cỡ).
@@ -485,9 +628,19 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
             if luuy_vf:
                 fc.append(f"{cur}{luuy_vf}[v2b]")
                 cur = "[v2b]"
+            if cta_vf:
+                fc.append(f"{cur}{cta_vf}[v2c]")
+                cur = "[v2c]"
             if vi_logo is not None:
+                # Khung dọc: logo vào góc phải trên CỦA DẢI VIDEO (không có viền ở đó
+                # nên lề 3% bề ngang), khung ngang: góc phải trên khung như cũ.
+                if doc:
+                    le_tr = round(DOC_W * DOC_LE_TRONG)
+                    lx, ly = le_tr, doc_dai_vi_tri(doc_phong)[0] + le_tr
+                else:
+                    lx = ly = pad
                 fc += [f"[{vi_logo}:v]scale={logo_w}:-1[lg]",
-                       f"{cur}[lg]overlay=W-w-{pad}:{pad}[v3]"]
+                       f"{cur}[lg]overlay=W-w-{lx}:{ly}[v3]"]
                 cur = "[v3]"
             fc.append(f"{cur}null[vout]")
             maps = ["-map", "[vout]"] + maps
@@ -511,6 +664,10 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
         cmd += maps + out_v + out_a
         if ai_tts is not None:
             cmd += ["-shortest"]
+        if den:
+            # Chỉ dựng `den` giây đầu (Short ≤2:50 / bản <1h) — -t là tuỳ chọn ĐẦU RA
+            # nên hình, tiếng, nhạc lặp đều dừng đúng một mốc.
+            cmd += ["-t", f"{float(den):.3f}"]
         cmd += ["-movflags", "+faststart", "-stats", "-loglevel", "warning",
                 str(Path(out_path).resolve())]
         return cmd
@@ -727,6 +884,26 @@ def main():
                              "KHÔNG che, hình giữ nguyên nét — cảnh võ thuật / "
                              "không thoại thường không có hardsub (mặc định 1). "
                              "0 = che suốt video như cũ.")
+    # 05/12/2026 — bản Short / bản <1h cho TikTok, Facebook (web/steps.py xếp sau bước ④):
+    parser.add_argument("--den", type=float, default=0.0, metavar="GIÂY",
+                        help="chỉ dựng tới mốc này, cắt ở CUỐI CÂU (câu cuối của --srt "
+                             "kết thúc trước mốc, +0,25s nghỉ); video ngắn hơn mốc thì "
+                             "dựng trọn. 0 = trọn video. Vd 170 (Short ≤2:50), 3300 (<1h).")
+    parser.add_argument("--doc-phong", type=int, default=0, metavar="%",
+                        help="khung dọc: PHÓNG dải video theo %% — 100 (hoặc 0) = vừa bề ngang "
+                             "1080 (dải 1080×608, không cắt), 115 = cao 699 cắt hai mép, tối đa "
+                             "178 = dải vuông 1080×1080 (như bản dọc myvoice).")
+    parser.add_argument("--cta", default="", metavar="CHỮ",
+                        help="chữ DƯỚI dải video (chỉ khung dọc): 'dòng đậm / dòng nhỏ' ngăn bằng "
+                             "' / ', vd 'YTB @HaiCauVietSubx / Link full ở bình luận' (rỗng = không vẽ).")
+    # --kenh: cờ của bản steps.py trung gian chiều 05/12/2026 (server chưa khởi động lại
+    # vẫn gửi) — nhận rồi bỏ qua, kẻo bước dựng bản dọc đổ vì "unrecognized arguments".
+    parser.add_argument("--kenh", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--seo-json", default="", metavar="FILE",
+                        help="<B>_seo.json để lấy tiêu đề ngắn in TO TRÊN dải video (thiếu = không in).")
+    parser.add_argument("--vao-done", action="store_true",
+                        help="dựng xong đưa file ra vào DONE/ cùng thư mục (doan.don_vao_done) "
+                             "— cho các bước không đi qua chay_doan.py.")
     parser.add_argument("--cpu", action="store_true",
                         help="Ép encode CPU — dùng khi GPU đang bận việc khác.")
     args = parser.parse_args()
@@ -734,12 +911,17 @@ def main():
     video = Path(args.video)
     ve_sub = bool(args.srt)              # bỏ --srt = không vẽ chữ nào
     doc = args.khung == "doc"
+    doc_phong = (args.doc_phong or 0) if doc else 0
     if doc:
-        print("📱 Khung DỌC 9:16 (1080×1920) — video giữa, nền chính nó làm mờ.")
+        cao = doc_band_cao(doc_phong)
+        print(f"📱 Khung DỌC 9:16 (1080×1920) — video giữa, nền chính nó làm mờ"
+              + (f"; dải video phóng {doc_phong}% → 1080×{cao}, cắt hai mép"
+                 if cao > DOC_BAND_MIN else "; dải video vừa bề ngang (1080×608)") + ".")
     if not video.is_file():
         print(f"❌ Không thấy video: {video}")
         sys.exit(1)
     cues = cue_times = kieu = None
+    cues_raw = []
     if ve_sub:
         srt = Path(args.srt)
         if not srt.is_file():
@@ -749,6 +931,24 @@ def main():
         if not cues_raw:
             print("❌ SRT không có câu nào.")
             sys.exit(1)
+    # ✂ --den: mốc cắt ở CUỐI CÂU trước mốc (bản Short / <1h). Video đã ngắn hơn mốc
+    # thì không cắt — vẫn dựng (bản dọc cho TikTok cần có dù phim chỉ 40 phút).
+    den = None
+    if args.den and args.den > 0:
+        try:
+            _dai = float(timvungsub._probe(video)[2])
+        except Exception:
+            _dai = 0.0
+        if _dai and _dai <= args.den:
+            print(f"✂ Mốc {args.den / 60:.1f} phút: video chỉ dài {_dai / 60:.1f} phút → dựng trọn, không cắt.")
+        else:
+            den = diem_cat_cuoi_cau(cues_raw, args.den)
+            m, s0 = divmod(den, 60)
+            print(f"✂ Chỉ dựng tới {int(m)}:{s0:05.2f} (mốc {args.den / 60:.1f} phút, "
+                  + ("cắt ở cuối câu" if cues_raw and den < args.den else "cắt cứng") + ").")
+            if cues_raw:
+                cues_raw = [c for c in cues_raw if c[0] < den]
+    if ve_sub:
         # Font / màu chữ / màu viền / cỡ chữ do người dùng đè lên kiểu (rỗng =
         # giữ của kiểu). Thứ tự bọc y hệt myvoice: font → màu chữ → màu viền →
         # cỡ chữ; ap_cochu phải đứng CUỐI vì nó còn rút trần ký tự/dòng theo
@@ -814,21 +1014,44 @@ def main():
             else:
                 print(f"⚠️ {srt_tieng.name} không có câu nào — che mờ suốt video.")
 
+    # Phóng nền tính TRƯỚC khối phụ đề: vị trí sub phải biết dải che trôi tới đâu (y_sau_zoom).
+    zoom = max(0, min(100, args.zoom or 0))
+    zoom_y = max(-100, min(100, args.zoom_y or 0)) if zoom else 0
+    if zoom:
+        print(f"🔎 Phóng to video nền: +{zoom}% ("
+              + ("cắt giữa" if not zoom_y else
+                 f"hình dịch {'LÊN' if zoom_y > 0 else 'XUỐNG'} {abs(zoom_y)}% phần dôi")
+              + ", khung giữ nguyên)")
+
     out_path = Path(args.out) if args.out else video.with_name(
         video.stem + ("_doc.mp4" if doc else "_sub.mp4"))
     ass_path = None
     if ve_sub:
-        # Khung dọc: .ass soạn theo 1080×1920 (chữ vẽ SAU khi đổi khung). Lề
-        # đáy mặc định ~22% để chữ ngồi trên dải mờ DƯỚI video giữa khung —
-        # đúng chỗ TikTok/Shorts hay đặt; dải che sub gốc không dùng làm mốc
-        # (toạ độ của nó là trên hình gốc, sau khi ghép dọc đã trôi chỗ khác).
+        # Khung dọc: .ass soạn theo 1080×1920 (chữ vẽ SAU khi đổi khung).
         pw, ph = (1080, 1920) if doc else (kieusub.ASS_PLAY_W, kieusub.ASS_PLAY_H)
-        margin_v = round(ph * 0.22) if doc else kieusub.SUB_MARGIN_V
+        margin_v = kieusub.SUB_MARGIN_V
         # Có dải che thì hạ sub Việt xuống NGỒI TRÊN dải mờ (đáy chữ chạm gần đáy
         # dải); không thì dùng lề mặc định của kho kiểu.
+        # Dải che vẽ TRƯỚC bước phóng nền (--zoom/--zoom-y) nên đáy của nó trôi theo —
+        # quy đổi bằng y_sau_zoom (05/12/2026: trước đó sub nằm hụt trên dải mờ ~40px
+        # khi phóng 15% dịch lên 35%).
+        y1_che = y_sau_zoom(vung["y1"], vung["h"], zoom, zoom_y) if vung else 0.0
         if vung and not doc:
-            margin_v = max(10, round(ph * (vung["h"] - vung["y1"])
-                                     / vung["h"]) + 6)
+            margin_v = max(10, round(ph * (vung["h"] - y1_che) / vung["h"]) + 6)
+        if doc:
+            # Khung dọc (05/12/2026, user: "sub phải đè lên phần làm mờ ở video dọc"):
+            # dải video cao `cao`, đặt giữa khung → đáy dải ở (ph + cao)/2. Dải che sub
+            # gốc (toạ độ pixel gốc, chỉ co giãn theo chiều cao vì cắt hai mép không
+            # đụng chiều dọc) đổi sang khung dọc: đáy dải che = đỉnh dải + y1 × cao/h.
+            # Sub Việt ngồi trên đó như khung ngang. Không có dải che thì ngồi sát đáy
+            # dải video. Khối tiêu đề + kêu gọi nằm DƯỚI dải (write_ass_cta), không đụng.
+            cao = doc_band_cao(doc_phong)
+            dinh_dai, day_dai = (ph - cao) // 2, (ph + cao) // 2
+            if vung:
+                day_che = dinh_dai + y1_che * cao / vung["h"]
+                margin_v = max(10, ph - round(day_che) + 6)
+            else:
+                margin_v = ph - day_dai + 12
         # --vitri (% chiều cao từ đáy) ĐÈ cả hai mức trên: người dùng đã kéo
         # thanh vị trí trên web thì chữ nằm đúng chỗ đã ngắm, kể cả khi có dải che.
         if args.vitri:
@@ -845,14 +1068,6 @@ def main():
             print(f"❌ Không thấy audio: {audio}")
             sys.exit(1)
         print(f"🔊 Thay tiếng bằng: {Path(audio).name}")
-
-    zoom = max(0, min(100, args.zoom or 0))
-    zoom_y = max(-100, min(100, args.zoom_y or 0)) if zoom else 0
-    if zoom:
-        print(f"🔎 Phóng to video nền: +{zoom}% ("
-              + ("cắt giữa" if not zoom_y else
-                 f"hình dịch {'LÊN' if zoom_y > 0 else 'XUỐNG'} {abs(zoom_y)}% phần dôi")
-              + ", khung giữ nguyên)")
 
     # Nhạc nền / logo / outro: file chỉ định mà không có thật thì BÁO rồi bỏ
     # qua phần đó — đừng vì thiếu cái phụ mà hỏng cả video chính.
@@ -922,22 +1137,42 @@ def main():
     luuy_ass = None
     if luuy:
         lw, lh = (1080, 1920) if doc else (kieusub.ASS_PLAY_W, kieusub.ASS_PLAY_H)
+        goc_luuy = None
+        if doc:                     # vào góc trái trên của dải video
+            le_tr = round(DOC_W * DOC_LE_TRONG)
+            goc_luuy = (le_tr, doc_dai_vi_tri(doc_phong)[0] + le_tr)
         luuy_ass = write_ass_luuy(
             luuy, out_path.with_name(f"~luuy_{os.getpid()}.ass"), lw, lh,
-            co_khung=bool(khung_vien))
+            co_khung=bool(khung_vien), goc=goc_luuy)
+    # 📣 Chữ quanh dải video — chỉ khung dọc (khung ngang là bản YouTube chính):
+    # TIÊU ĐỀ SEO to rõ TRÊN dải, chữ --cta ("đậm / nhỏ") DƯỚI dải.
+    cta_ass = None
+    cta = (args.cta or "").strip()
+    if doc and (cta or args.seo_json):
+        tieude = tieude_tu_seo(args.seo_json)
+        if not tieude and args.seo_json:
+            print(f"ℹ️ Chưa có tiêu đề SEO ({Path(args.seo_json).name}) — không có tiêu đề trên dải.")
+        if tieude or cta:
+            dinh_dai, day_dai = doc_dai_vi_tri(doc_phong)
+            cta_ass = write_ass_cta(cta, out_path.with_name(f"~cta_{os.getpid()}.ass"),
+                                    DOC_W, DOC_H, tieude=tieude, dinh_dai=dinh_dai, day_dai=day_dai)
+            print(f"📣 Trên dải: «{tieude or '—'}» · dưới dải: {cta or '—'}")
+    elif cta:
+        print("ℹ️ --cta chỉ vẽ trên khung dọc — bỏ qua.")
     try:
         ok = burn(video, out_path, ass_path=ass_path, audio=audio,
                   force_cpu=args.cpu, vung=vung, zoom=zoom, doc=doc,
                   nhac=nhac, nhac_db=args.nhac_db, logo=logo, khung_vien=khung_vien,
                   goc_db=goc_db, goc_norm=goc_norm,
                   tts_db=tts_db, che_khoang=che_khoang, luuy_ass=luuy_ass,
-                  zoom_y=zoom_y)
+                  zoom_y=zoom_y, den=den, doc_phong=doc_phong, cta_ass=cta_ass)
     finally:
-        if luuy_ass is not None:
-            try:
-                luuy_ass.unlink()
-            except OSError:
-                pass
+        for _p in (luuy_ass, cta_ass):
+            if _p is not None:
+                try:
+                    _p.unlink()
+                except OSError:
+                    pass
     if not ok:
         print("❌ ffmpeg lỗi khi vẽ phụ đề.")
         sys.exit(1)
@@ -945,6 +1180,13 @@ def main():
         ghep_outro(out_path, outro)
     size = out_path.stat().st_size / 1024 / 1024
     print(f"\n✅ Xong: {out_path}  ({size:.1f} MB)")
+    if args.vao_done:
+        # Tên ra "<gốc>_short.mp4" / "<gốc>_1h.mp4" → DONE/ cạnh _sub.mp4 (bản thử để nguyên).
+        if out_path.name.startswith(video.stem) and out_path.parent == video.parent:
+            import doan  # noqa: E402  (cùng thư mục myvideo/)
+            doan.don_vao_done(str(video.with_suffix("")), out_path.name[len(video.stem):])
+        else:
+            print(f"ℹ️ --vao-done: {out_path.name} không cùng gốc với {video.name} — để nguyên chỗ.")
 
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ SETTINGS_FILE = ROOT / "myvideo" / "web" / "web_settings.json"
 sys.path.insert(0, str(ROOT / "myvideo" / "YOUTUBE"))
 sys.path.insert(0, str(ROOT / "myvideo"))
 import dang_video_youtube as yt  # noqa: E402
+import doan  # noqa: E402  (video_xong: thành phẩm nằm DONE/, 05/12/2026)
 import kenh_hoso  # noqa: E402
 
 # Console Windows hay là cp1252 — ép UTF-8 trước khi in tiếng Việt/emoji.
@@ -132,9 +133,9 @@ def dang_mot_video(base: str, kenh: str) -> int:
               f"({cu.get('url') or 'video ' + str(cu.get('video_id', '?'))}) — bỏ qua.")
         return 77
 
-    video = OUTPUT_DIR / f"{base}_sub.mp4"
-    if not video.is_file():
-        print(f"⛔ Chưa có video thành phẩm: {video}")
+    video = doan.video_xong(OUTPUT_DIR / base)
+    if video is None:
+        print(f"⛔ Chưa có video thành phẩm: {OUTPUT_DIR / base}_sub.mp4 (hay trong DONE/)")
         return 2
 
     # Đăng nhập bằng token sẵn có, KHÔNG mở trình duyệt — đây là lượt chạy nền.

@@ -159,6 +159,62 @@ class BangBanThuTests(unittest.TestCase):
         self.assertNotIn("Phim C", self._bang())
         self.assertEqual(json.loads(r.headers["HX-Trigger"]), {"mvid:daxoa": {"khoa": "phim c"}})
 
+    def test_nut_chay_tam_dung_dung_o_thanh_bang_va_them_vao_danh_sach(self):
+        """04/12/2026 — user: "chọn video rồi mà không có nút chạy". Thanh trên bảng có ▶ Chạy
+        (sáng theo tick, chạy trọn ①②③④ cho các hàng tick), ⏸ Tạm dừng / ▶ Tiếp, ⏹ Dừng; nút
+        ▶ Chạy tất cả ở khối Nguồn thành ➕ Thêm vào danh sách."""
+        bang = self._bang()
+        # Hàng đợi rảnh: ▶ Chạy mờ (JS bật theo tick), ⏸ và ⏹ mờ; không có ▶ Tiếp.
+        self.assertRegex(bang, r'id="nutChay" disabled')
+        self.assertRegex(bang, r'id="nutTamDung" disabled')
+        self.assertRegex(bang, r'id="nutDung" disabled')
+        self.assertNotIn('id="nutTiep"', bang)
+        viec = {"id": 1, "title": "Phim A_x0.7 — ▶ ①②③④", "status": "running", "step_index": 0,
+                "step_total": 4, "step_label": "①", "steps": ["①", "②", "③", "④"]}
+        with patch.object(sv.q, "state", lambda: {"current": viec, "pending": [], "history": [], "paused": False}):
+            bang = self._bang()
+            self.assertRegex(bang, r'id="nutTamDung"\s+hx-post="/hangdoi/pause"')
+            self.assertRegex(bang, r'id="nutDung"\s+hx-post="/hangdoi/stop"')
+        with patch.object(sv.q, "state", lambda: {"current": None, "pending": [viec], "history": [], "paused": True}):
+            bang = self._bang()
+            self.assertIn('id="nutTiep"', bang)
+            self.assertNotIn('id="nutTamDung"', bang)
+        # ▶ Chạy: hàng chờ (src:) lẫn hàng đã có kết quả (base:) → mỗi video một việc ①②③④;
+        # cùng video tick hai hàng chỉ xếp một; hàng không rõ nguồn → báo, không xếp gì.
+        xep = []
+        with patch.object(sv.q, "enqueue", lambda title, steps, **k: xep.append(title)):
+            ids = "\n".join([f"src:{self.src_b}", "base:Phim A/Phim A_x0.7", f"src:{self.src_b}"])
+            r = self.c.post("/chay-tick", data={"ids": ids}, headers=HX)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("Đã xếp 2 video", r.text)
+            self.assertEqual([t.split(" — ")[0] for t in xep], ["Phim B_x0.7", "Phim A_x0.7"])
+            self.assertTrue(all("▶ ①②③④" in t for t in xep))
+            r = self.c.post("/chay-tick", data={"ids": "base:Phim C_thu3p/Phim C_thu3p_x0.7"}, headers=HX)
+            self.assertIn("không biết file nguồn", r.text)
+            self.assertIn("Tick ô vuông", self.c.post("/chay-tick", data={"ids": ""}, headers=HX).text)
+            self.assertIn("Không hiểu hàng", self.c.post("/chay-tick", data={"ids": "x:y"}, headers=HX).text)
+            self.assertEqual(len(xep), 2)
+        # ➕ Thêm vào danh sách: dòng tốt vào cho_chinh (lên đầu), dòng hỏng báo tên; ô Nguồn
+        # trống thì báo. Không xếp việc nào.
+        src_h = _tao(self.tmp / "nguon" / "Phim H.mp4")
+        with patch.object(sv.q, "enqueue", lambda *a, **k: xep.append("KHÔNG ĐƯỢC")):
+            dong = "\n".join([str(src_h), str(self.src_a), str(self.tmp / "khong" / "co.mp4")])
+            r = self.c.post("/nguon/them", data={"sources": dong}, headers=HX)
+            self.assertIn("1 dòng không phải file video", r.text)
+            self.assertIn("co.mp4", r.text)
+            r = self.c.post("/nguon/them", data={"sources": str(src_h)}, headers=HX)
+            self.assertIn("đã có trong danh sách", r.text)
+            self.assertIn("Ô Nguồn đang trống", self.c.post("/nguon/them", data={"sources": " "}, headers=HX).text)
+        self.assertEqual(len(xep), 2)
+        cho = json.loads(self.caidat.read_text(encoding="utf-8"))["cho_chinh"]
+        self.assertEqual(cho[:2], [str(src_h), str(self.src_a)])
+        self.assertIn(f'value="src:{src_h}"', self._bang())
+        # Trang chính: nút ở khối Nguồn đổi tên, không còn ▶ Chạy tất cả.
+        trang = self.c.get("/").text
+        self.assertIn("➕ Thêm vào danh sách", trang)
+        self.assertIn('hx-post="/nguon/them"', trang)
+        self.assertNotIn("▶ Chạy tất cả ①②③④", trang)
+
     def test_nut_xem_ban_thu_mo_bang_trinh_phat_ngoai(self):
         """03/12/2026 — user: xem bản thử trong 🎛 bị lớp che / chữ mẫu đè lên, "tách ra, có nút
         xem bên ngoài". Hàng nào có bản thử cũng có nút ▶ Xem bản thử: đã dựng ④ (_sub.mp4) thì

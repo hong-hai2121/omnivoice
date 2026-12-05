@@ -269,6 +269,10 @@ def slow_video(src, dst, speed=0.7, tu=None, dai=None):
     khuc = f" khúc {tu / 60:.1f}→{(tu + dai) / 60:.1f} phút gốc" if tu is not None else ""
     print(f"🎬 Đang render video chậm {speed:g}x{khuc} (dài ~{1/speed:.2f} lần)...")
     cat = ["-ss", f"{tu:.3f}", "-t", f"{dai:.3f}"] if tu is not None else []
+    # 04/12/2026: ghi ra file tạm "~<tên>" rồi mới đổi tên — ⏹ Dừng hàng đợi / tắt máy
+    # giữa lúc render từng để lại <đoạn>.mp4 cụt (không moov atom), lần sau thấy
+    # "đã có" nên bỏ qua, tới lúc nối mới lỗi "Impossible to open".
+    tmp = os.path.join(os.path.dirname(dst) or ".", "~" + os.path.basename(dst))
     cmd = [
         FFMPEG_PATH, "-y", *cat, "-i", src,
         "-filter_complex", f"[0:v]setpts=PTS/{speed}[v];[0:a]atempo={speed}[a]",
@@ -277,15 +281,22 @@ def slow_video(src, dst, speed=0.7, tu=None, dai=None):
         "-c:a", "aac", "-b:a", "192k",
         "-movflags", "+faststart",
         "-stats", "-loglevel", "warning",
-        dst,
+        tmp,
     ]
     try:
         subprocess.run(cmd, check=True)
+        os.replace(tmp, dst)
         print(f"✅ Video đã làm chậm: {dst}")
         return dst
     except subprocess.CalledProcessError as e:
         print(f"❌ Lỗi render video: {e}")
         return None
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
 
 
 # ---------------- Chia đoạn video dài (xem doan.py) ----------------
@@ -363,11 +374,14 @@ def render_doan(media, doan_tg, ten_doan_ds, out_dir, speed, out_video):
         dst = os.path.join(out_dir, ten + ".mp4")
         parts.append(dst)
         if os.path.isfile(dst):
-            print(f"♻ Đã có {ten}.mp4 — bỏ qua render.")
-            continue
+            if doan.thoi_luong(dst) > 0:
+                print(f"♻ Đã có {ten}.mp4 — bỏ qua render.")
+                continue
+            print(f"⚠️ {ten}.mp4 có sẵn nhưng HỎNG (ffprobe không đọc được — lần trước bị dừng "
+                  "giữa lúc render?) → render lại đoạn này.")
         if not slow_video(media, dst, speed=speed, tu=tu * speed, dai=(den - tu) * speed):
             return False
-    if os.path.isfile(out_video):
+    if os.path.isfile(out_video) and doan.thoi_luong(out_video) > 0:
         print(f"♻ Đã có {os.path.basename(out_video)} — bỏ qua nối.")
         return True
     return doan.noi_video(parts, out_video)
@@ -1443,7 +1457,7 @@ def main():
                                args.speed, out_video):
                 sys.exit(1)
         elif not args.no_video:
-            if os.path.isfile(out_video):
+            if os.path.isfile(out_video) and doan.thoi_luong(out_video) > 0:
                 print(f"♻ Đã có {os.path.basename(out_video)} — bỏ qua render "
                       "(xoá file đó nếu muốn dựng lại).")
             elif not slow_video(args.media, out_video, speed=args.speed):

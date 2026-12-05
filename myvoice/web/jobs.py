@@ -286,6 +286,10 @@ class Job:
     started: str = ""
     finished: str = ""
     message: str = ""
+    # 04/12/2026: DÒNG LỖI CUỐI của bước hỏng/dừng (vd "❌ ffmpeg nối video lỗi." hay
+    # "Error writing trailer: No space left on device") — bảng Kết quả của myvideo in
+    # thẳng vào cột ⏱ Trạng thái, khỏi phải mò nhật ký mới biết vì sao đỏ.
+    chi_tiet: str = ""
 
     def as_dict(self) -> dict:
         return {
@@ -296,6 +300,7 @@ class Job:
             "steps": [s.label for s in self.steps],
             "created": self.created, "started": self.started,
             "finished": self.finished, "message": self.message,
+            "chi_tiet": self.chi_tiet,
         }
 
 
@@ -409,6 +414,9 @@ class JobRunner:
                 "pending": [j.as_dict() for j in self._pending],
                 "history": [j.as_dict() for j in list(self._history)[:12]],
                 "busy": self._current is not None,
+                # Vài dòng cuối của BƯỚC ĐANG CHẠY (04/12/2026): bảng Kết quả hiện
+                # "đang làm gì" + đọc % tiến độ từ đó.
+                "tail": list(self._step_tail)[-4:],
             }
 
     def busy(self) -> bool:
@@ -433,6 +441,17 @@ class JobRunner:
         job.status = "failed"
         job.message = f"Bước “{step.label}” lỗi nguồn (mã {code}) — hàng đợi tạm dừng."
         self.note(reason)
+
+    _DAU_LOI = ("❌", "⛔", "⚠", "Error", "error", "Lỗi", "lỗi", "Traceback", "No space")
+
+    def _dong_loi(self) -> str:
+        """Dòng đáng xem nhất trong vài dòng cuối của bước vừa hỏng (04/12/2026)."""
+        dong = [d.strip() for d in self._step_tail if d.strip()]
+        if not dong:
+            return ""
+        xau = [d for d in dong if any(k in d for k in self._DAU_LOI)]
+        chon = (xau or dong)[-1]
+        return chon if len(chon) <= 220 else chon[:217] + "…"
 
     def heavy_busy(self) -> bool:
         """busy() nhưng BỎ QUA các việc `light` — nguồn sự thật cho ô ⏻
@@ -486,6 +505,7 @@ class JobRunner:
             if self._skip_current:
                 job.status = "stopped"
                 job.message = f"Đã dừng ở bước “{step.label}”."
+                job.chi_tiet = "Bạn bấm ⏹ Dừng / ⏭ Bỏ việc — tiến trình bị tắt giữa chừng."
                 return
             if code in step.pause_codes:
                 self._dung_vi_loi(job, step, code)
@@ -502,11 +522,13 @@ class JobRunner:
                 continue
             if code in step.soft_fail_codes:
                 job.status = "stopped"
+                job.chi_tiet = self._dong_loi()
                 job.message = f"Dừng ở bước “{step.label}” (mã {code}) — xem nhật ký."
                 self.note(f"⛔ {job.title}: dừng ở “{step.label}” (mã {code}).")
                 return
             if code != 0:
                 job.status = "failed"
+                job.chi_tiet = self._dong_loi()
                 job.message = f"Bước “{step.label}” lỗi (mã {code})."
                 self.note(f"❌ {job.title}: bước “{step.label}” lỗi (mã {code}).")
                 return

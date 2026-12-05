@@ -1,0 +1,126 @@
+{# 🖼 Chọn cảnh tải về (05/12/2026 — user: "ấn vào hiện popup có video gốc đã phóng to dựa vào
+   cài đặt, chạy xem, dừng ở chỗ nào thì chọn khung hình đó" → rồi "không vẽ nữa, ấn chọn cảnh
+   thì tải cảnh đó xuống Downloads"). Nạp vào #socau (ngoài #bang nên bảng vẽ lại 5 giây/lần
+   không làm mất). Cần (server.partial_thumb): base, ten, ten_tai (tên file ảnh tải về, không
+   mốc giây), video_url (video ① qua /chinhtruoc/tep, có Range), la_sub, zoom/zoom_y/k (cài đặt
+   khối ④ — mô phỏng bằng CSS đúng công thức khung 🎛: translateY(−p·(k−1)/2 %) scale(k)),
+   title (SEO ngắn, để copy ghép thumbnail ngoài), thumb_url (ảnh _thumb.jpg nếu có); `loi` nếu
+   không mở được. ⬇ fetch GET /thumb/khung?base&giay → blob → <a download> (ảnh JPG cỡ gốc,
+   phóng như ④, KHÔNG đè chữ) → trình duyệt lưu vào Downloads; popup giữ mở để lấy thêm cảnh.
+   Không dùng controls mặc định của <video> vì nó nằm trong lớp phóng to — nút riêng bên dưới. #}
+<div class="modal">
+  <div class="modal-card thumb-card">
+    <div class="modal-head">
+      <b>🖼 Chọn cảnh tải về Downloads</b>
+      <span class="hint socau-ten" title="{{ base }}">{{ ten }}</span>
+      <span class="spacer"></span>
+      <button type="button" class="small modal-x">✕</button>
+    </div>
+    <div class="modal-body">
+      {% if loi %}
+        <p class="warn">⚠️ {{ loi }}</p>
+      {% else %}
+      <div class="th-hai">
+        <div class="th-trai">
+          <div class="th-khung" id="thKhung">
+            <div class="th-zoom" id="thZoom" style="transform: translateY({{ '%.3f' % (-zoom_y * (k - 1) / 2) }}%) scale({{ '%.3f' % k }})">
+              <video id="thVid" src="{{ video_url }}" preload="metadata" playsinline muted></video>
+            </div>
+            <div class="th-nhan">{% if zoom %}🔍 phóng to {{ zoom }}%{% if zoom_y %}, dọc {{ '%+d' % zoom_y }}{% endif %} (cài đặt khối ④){% else %}giữ nguyên hình (khối ④ không phóng){% endif %}{% if la_sub %} · ⚠️ chưa có video ①, đang phát video thành phẩm{% endif %}</div>
+          </div>
+          <div class="th-dk">
+            <button type="button" class="small" id="thPlay" title="Phát / dừng (phím Space)">▶ Phát</button>
+            <button type="button" class="ghost small" data-nhay="-5" title="Lùi 5 giây (phím ←)">⏪ 5s</button>
+            <button type="button" class="ghost small" data-nhay="-0.04" title="Lùi 1 khung hình">◀ 1 khung</button>
+            <button type="button" class="ghost small" data-nhay="0.04" title="Tới 1 khung hình">1 khung ▶</button>
+            <button type="button" class="ghost small" data-nhay="5" title="Tới 5 giây (phím →)">5s ⏩</button>
+            <input type="range" id="thTua" min="0" max="100" step="0.04" value="0" title="Kéo để tua">
+            <span class="th-gio" id="thGio">0:00.0 / 0:00</span>
+          </div>
+          <p class="hint">Phát rồi dừng đúng cảnh muốn lấy (lùi/tới từng khung cho chuẩn), bấm <b>⬇ Tải cảnh này</b>:
+            ảnh JPG cỡ gốc, đúng khung đang thấy (đã phóng to theo cài đặt ④), <b>không đè chữ</b>, lưu vào thư mục
+            Downloads. Popup giữ mở — lấy thêm cảnh khác được.</p>
+        </div>
+        <div class="th-phai">
+          <div class="seo-nhan"><span>Tiêu đề SEO (để ghép vào thumbnail)</span>
+            {% if title %}<button type="button" class="mini copylink" data-copy="{{ title }}" data-nhan="Đã copy tiêu đề">📋 Copy</button>{% endif %}</div>
+          {% if title %}<p class="th-tieude">{{ title }}</p>
+          {% else %}<p class="warn">Chưa có bộ SEO — bấm 📑 Viết SEO ở bảng nếu cần tiêu đề.</p>{% endif %}
+          <div class="seo-nhan"><span>Đã tải trong lần mở này</span></div>
+          <ul class="th-datai" id="thDaTai"><li class="hint">Chưa tải cảnh nào.</li></ul>
+          {% if thumb_url %}
+          <div class="seo-nhan"><span>Thumbnail đang có ({{ ten }}_thumb.jpg)</span></div>
+          <img class="th-cu" src="{{ thumb_url }}" alt="thumbnail hiện có">
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      <span class="hint">{% if not loi %}Mốc đang chọn: <b id="thMoc">giây 0.0</b>{% endif %}</span>
+      <span class="spacer"></span>
+      {% if not loi %}
+      <button type="button" class="primary" id="thLay" data-base="{{ base }}" data-ten="{{ ten_tai }}"
+              title="Tải khung hình đang dừng (JPG cỡ gốc, phóng theo cài đặt ④, không đè chữ) về thư mục Downloads">⬇ Tải cảnh này về Downloads</button>
+      {% endif %}
+      <button type="button" class="small modal-x">Đóng</button>
+    </div>
+  </div>
+</div>
+{% if not loi %}
+<script>
+(() => {
+  const v = document.getElementById("thVid"), tua = document.getElementById("thTua"),
+        gio = document.getElementById("thGio"), moc = document.getElementById("thMoc"),
+        play = document.getElementById("thPlay"), lay = document.getElementById("thLay"),
+        daTai = document.getElementById("thDaTai");
+  const fmt = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+  const ve = () => {
+    const t = v.currentTime || 0, d = v.duration || 0;
+    gio.textContent = `${fmt(t)} / ${fmt(d).replace(/\.\d$/, "")}`;
+    moc.textContent = `giây ${t.toFixed(1)}`;
+    if (!tua.matches(":active")) tua.value = t;
+    play.textContent = v.paused ? "▶ Phát" : "⏸ Dừng";
+  };
+  v.addEventListener("loadedmetadata", () => { tua.max = v.duration || 100; v.currentTime = Math.max(3, (v.duration || 0) * 0.25); ve(); });
+  v.addEventListener("timeupdate", ve); v.addEventListener("seeked", ve);
+  v.addEventListener("play", ve); v.addEventListener("pause", ve);
+  play.onclick = () => (v.paused ? v.play() : v.pause());
+  v.onclick = play.onclick;
+  tua.oninput = () => { v.pause(); v.currentTime = +tua.value; };
+  document.querySelectorAll("#thKhung ~ .th-dk [data-nhay]").forEach(b => b.onclick = () => {
+    v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 1e9, v.currentTime + +b.dataset.nhay));
+  });
+  // ⬇ Tải cảnh: fetch → blob → <a download> (lỗi thì hiện lời ngay trong popup, không chuyển trang).
+  lay.onclick = async () => {
+    v.pause();
+    const t = v.currentTime || 0, ten = `${lay.dataset.ten}_${t.toFixed(1)}s.jpg`;
+    const nhan = lay.textContent; lay.disabled = true; lay.textContent = "⏳ Đang lấy khung hình…";
+    try {
+      const r = await fetch(`/thumb/khung?base=${encodeURIComponent(lay.dataset.base)}&giay=${t.toFixed(2)}`);
+      if (!r.ok) throw new Error(await r.text());
+      const url = URL.createObjectURL(await r.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: ten });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      if (daTai.firstElementChild && daTai.firstElementChild.classList.contains("hint")) daTai.innerHTML = "";
+      daTai.insertAdjacentHTML("beforeend", `<li>⬇ <code>${ten.replace(/</g, "&lt;")}</code> → Downloads</li>`);
+    } catch (e) {
+      daTai.insertAdjacentHTML("beforeend", `<li class="warn">⚠️ giây ${t.toFixed(1)}: ${String(e.message || e).replace(/</g, "&lt;")}</li>`);
+    } finally { lay.disabled = false; lay.textContent = nhan; }
+  };
+  const phim = e => {
+    if (!document.getElementById("thVid") || e.target.tagName === "INPUT") return;
+    if (e.code === "Space") { e.preventDefault(); play.onclick(); }
+    else if (e.key === "ArrowLeft") { v.pause(); v.currentTime = Math.max(0, v.currentTime - (e.shiftKey ? 0.04 : 5)); }
+    else if (e.key === "ArrowRight") { v.pause(); v.currentTime += e.shiftKey ? 0.04 : 5; }
+    else if (e.key === "Enter") { lay.onclick(); }
+    else return;
+    e.preventDefault();
+  };
+  document.addEventListener("keydown", phim);
+  new MutationObserver(() => { if (!document.getElementById("thVid")) document.removeEventListener("keydown", phim); })
+    .observe(document.getElementById("socau"), { childList: true });
+})();
+</script>
+{% endif %}

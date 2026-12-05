@@ -60,6 +60,7 @@ VENV_PY = ROOT / "venv" / "Scripts" / "python.exe"
 if str(ROOT / "myvideo") not in sys.path:
     sys.path.insert(0, str(ROOT / "myvideo"))
 import kenh_hoso  # noqa: E402  (hồ sơ kênh — nhiều tài khoản, xem docstring)
+import doan  # noqa: E402  (video_xong: thành phẩm nằm DONE/, 05/12/2026)
 
 GRAPH = "https://graph.facebook.com/v21.0"
 GRAPH_VIDEO = "https://graph-video.facebook.com/v21.0"
@@ -952,7 +953,8 @@ def pending_videos(led: dict) -> tuple[list[dict], list[str]]:
         if marker_alive(receipt_path(r["base"])):
             continue
         out.append({"base": r["base"],
-                    "video": OUTPUT_DIR / f"{r['base']}_sub.mp4"})
+                    "video": (doan.video_xong(OUTPUT_DIR / r["base"])
+                              or OUTPUT_DIR / f"{r['base']}_sub.mp4")})
     for it, n in zip(out, next_numbers(led, len(out))):
         it["n"], it["ep"] = n, str(n)
         it["title"], it["desc"] = caption_for(it["base"], n)

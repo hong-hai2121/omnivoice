@@ -1,0 +1,63 @@
+{# 📑 Xem SEO (04/12/2026 — user: "viết SEO xong ấn vào sẽ hiện lên popup có 3 ô tiêu đề,
+   mô tả có hashtag và từ khoá dưới 450 ký tự, bên cạnh có nút copy"). Nút 📑 Xem SEO ở
+   cột 📑 của bảng Kết quả htmx nạp khối này vào #socau (chung chỗ với bảng so giờ — nằm
+   ngoài #bang nên bảng tự vẽ lại 5 giây/lần không làm mất). Cần _seo_popup_ctx() trong
+   server.py: base, ten, title, desc (đã kèm hashtag ở cuối), tags (≤ tag_max ký tự),
+   tags_len, goc / goc_vi (tên gốc tiếng Trung + bản dịch sát để so với tiêu đề), made_at;
+   `loi` nếu chưa có SEO / tên sai. Mỗi ô một nút 📋 Copy (data-copy — JS chung ở
+   index.html). Đóng: ✕ / Xong / bấm ra nền / Esc; ↻ Viết lại gửi xong thì tự đóng. #}
+<div class="modal">
+  <div class="modal-card seo-card">
+    <div class="modal-head">
+      <b>📑 SEO</b>
+      <span class="hint socau-ten" title="{{ base }}">{{ ten }}</span>
+      <span class="spacer"></span>
+      <button type="button" class="small modal-x">✕</button>
+    </div>
+    <div class="modal-body">
+      {% if loi %}
+        <p class="warn">⚠️ {{ loi }}</p>
+      {% else %}
+        {% if goc %}
+        <p class="seo-goc">🈶 Tên gốc (thư mục / file nguồn): <b>{{ goc }}</b>{% if goc_vi %}<br>↔ Dịch sát nghĩa: <b>{{ goc_vi }}</b>{% endif %}<br>
+          So với tiêu đề bên dưới — khác xa quá thì bấm ↻ Viết lại.</p>
+        {% endif %}
+        <div class="seo-o">
+          <div class="seo-nhan"><span>Tiêu đề</span>
+            <span class="hint {{ 'qua' if title | length > 100 }}">{{ title | length }} ký tự{{ ' — YouTube cắt sau 100' if title | length > 100 else ' (ngắn + tên kênh)' }}{% if title_ngan %} · in thumbnail: «{{ title_ngan }}»{% endif %}</span>
+            <span class="spacer"></span>
+            <button type="button" class="mini copylink" data-copy="{{ title }}" data-nhan="Đã copy tiêu đề">📋 Copy</button></div>
+          <textarea readonly rows="2" spellcheck="false">{{ title }}</textarea>
+        </div>
+        <div class="seo-o">
+          <div class="seo-nhan"><span>Mô tả kèm hashtag</span>
+            <span class="hint">{{ desc | length }} ký tự</span>
+            <span class="spacer"></span>
+            <button type="button" class="mini copylink" data-copy="{{ desc }}" data-nhan="Đã copy mô tả kèm hashtag">📋 Copy</button></div>
+          <textarea readonly rows="9" spellcheck="false">{{ desc }}</textarea>
+        </div>
+        <div class="seo-o">
+          <div class="seo-nhan"><span>Từ khoá (thẻ tag)</span>
+            <span class="hint {{ 'qua' if tags_len > tag_max }}">{{ tags_len }}/{{ tag_max }} ký tự — dán vào ô Thẻ tag của YouTube</span>
+            <span class="spacer"></span>
+            <button type="button" class="mini copylink" data-copy="{{ tags }}" data-nhan="Đã copy từ khoá ({{ tags_len }} ký tự)">📋 Copy</button></div>
+          <textarea readonly rows="4" spellcheck="false">{{ tags }}</textarea>
+        </div>
+      {% endif %}
+    </div>
+    <div class="modal-foot">
+      {% if not loi %}
+      <span class="hint">Viết lúc {{ made_at }} · {{ ten }}_seo.json · đăng YouTube/Facebook sẽ dùng bộ này làm caption</span>
+      {% endif %}
+      <span class="spacer"></span>
+      {% if not loi %}
+      <button type="button" class="ghost small dong-sau" hx-post="/seo"
+              hx-vals='{{ {"base": base, "force": "1"} | tojson }}'
+              hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+              hx-confirm="Viết lại bộ SEO của “{{ ten }}”? Bộ hiện có («{{ title }}») sẽ bị thay khi lượt mới xong."
+              title="Nhờ Gemini/GPT (cách dịch đang chọn ở khối ②) viết bộ SEO mới — xếp vào hàng đợi chính, xong thì mở lại 📑 Xem SEO">↻ Viết lại</button>
+      {% endif %}
+      <button type="button" class="small modal-x">Xong</button>
+    </div>
+  </div>
+</div>

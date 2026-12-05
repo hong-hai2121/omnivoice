@@ -33,6 +33,31 @@
    video cũ còn nguyên nên vẫn xem được, nút render thay bằng nhãn "đã xếp" (khỏi xếp
    trùng). Lý do khoá viết thành CHỮ trong ô, không giấu trong tooltip của nút mờ.
 
+   04/12/2026 — user: "làm thêm chức năng dựa vào nội dung viết tiêu đề, mô tả kèm hashtag
+   cho video chuẩn SEO… 📑 SEO ở này được tick xanh; 2 nút render lại và xem video làm cho
+   nhỏ lại; thêm 1 nút copy link của video done".
+     Cột 📑 SEO: hàng đã có ② → nút "📑 Viết SEO" (/seo với base, seo_video.py đi theo cách
+     dịch đang chọn — đang là ✨ Gemini CLI); đang viết / đã xếp → nhãn ⏳ (r.seo_dung, như
+     r.dung của cột ④); xong → ✔ xanh + "📑 Xem SEO" (cùng ngày, chiều): popup _seo.html
+     nạp vào #socau — 3 ô tiêu đề · mô tả kèm hashtag · từ khoá ≤450 ký tự, mỗi ô một nút
+     📋 Copy, kèm tên gốc tiếng Trung + bản dịch sát để so, và ↻ Viết lại (/seo force).
+     Cột ④: ba nút MINI (class mini, chữ ngắn "▶ Xem · 🔁 Render · 📋 Link", lời đầy đủ ở
+     tooltip). 📋 Link = copy ĐƯỜNG DẪN file video hoàn thành (r.sub_path) vào clipboard —
+     dán vào hộp Open của tool đăng bài / trình phát. Nút copy mang data-copy + data-nhan,
+     JS ở index.html bắt click ở cấp trang (bảng vẽ lại 5 giây/lần).
+
+   04/12/2026 (tối) — user: "cột trạng thái khó xem nó làm tới đâu quá, tôi đợi mà chả biết
+   lúc nào đang làm, lúc nào bị lỗi và dừng rồi". Thêm:
+     • THANH TÌNH HÌNH (hd, server._hd_ctx) ngay dưới hàng nút: 🔄 đang chạy việc gì, bước
+       mấy/mấy, từ giờ nào, % + dòng cuối đang in; ⏸ tạm dừng vì sao; ❌/⏹ việc gần nhất
+       hỏng/dừng lúc nào, dòng lỗi cuối. Rảnh và không có gì hỏng thì không hiện.
+     • CỘT ⏱ TRẠNG THÁI (r.tt, server._trangthai_hang) sau cột Video: 🔄 đang chạy bước
+       i/n + % + dòng cuối · ⏳ chờ (thứ mấy trong hàng) · ❌ LỖI lúc … ở bước … + dòng lỗi
+       cuối (nền đỏ) · ⏹ đã dừng · ✅ xong lúc …; hàng nguồn chờ cũng có (khớp theo tên).
+       Ô bước ①②③ đang chạy hiện "⏳ đang làm" thay dấu "—".
+     jobs.py (dùng chung myvoice) giữ thêm chi_tiet (dòng lỗi cuối của bước hỏng) và
+     state()["tail"] (vài dòng cuối của bước đang chạy) để bảng có cái mà in.
+
    24/11/2026 — user: "sao video thử lại có ở trong này". BẢN THỬ 3 phút của 🎛
    Chỉnh trước KHÔNG còn là một hàng (server._bang_ctx lọc): nó thuộc về video của
    nó — hàng nguồn chờ ghi thêm "đã có bản thử", video chỉ mới có bản thử thì hiện
@@ -49,9 +74,52 @@
        ô tick; để ngoài hàng cho bảng đỡ rối (user yêu cầu). #}
     <button type="button" class="xemvideo" id="nutXemThu" disabled
       title="Tick một video có bản thử 3 phút rồi bấm">▶ Xem bản thử</button>
+    {# ▶ Chạy · ⏸ Tạm dừng/▶ Tiếp · ⏹ Dừng (04/12/2026, user: "chọn video rồi mà không có nút
+       chạy"): ▶ Chạy sáng khi có hàng tick (index.html), bấm là chạy trọn ①②③④ cho các video
+       đó (/chay-tick). ⏸/⏹ là của cả hàng đợi (như tab ⏱), mờ khi không có việc nào. #}
+    <button type="button" class="primary" id="nutChay" disabled
+      title="Tick video rồi bấm — chạy trọn ①②③④ cho các video đang tick">▶ Chạy</button>
+    {% if hd.paused %}
+    <button type="button" class="ghost" id="nutTiep"
+      hx-post="/hangdoi/resume" hx-target="#queue" hx-swap="innerHTML"
+      title="Hàng đợi đang tạm dừng — bấm để chạy tiếp">▶ Tiếp</button>
+    {% else %}
+    <button type="button" class="ghost" id="nutTamDung"{{ '' if hd.ban else ' disabled' }}
+      hx-post="/hangdoi/pause" hx-target="#queue" hx-swap="innerHTML"
+      title="Việc đang chạy làm xong bước này rồi nghỉ; các việc chờ không chạy tới khi bấm ▶ Tiếp">⏸ Tạm dừng</button>
+    {% endif %}
+    <button type="button" class="ghost danger" id="nutDung"{{ '' if hd.ban else ' disabled' }}
+      hx-post="/hangdoi/stop" hx-target="#queue" hx-swap="innerHTML"
+      hx-confirm="Dừng hết: tắt việc đang chạy và xoá các việc đang chờ?"
+      title="Tắt việc đang chạy và xoá các việc đang chờ">⏹ Dừng</button>
     <button type="button" class="ghost"
       hx-post="/mo-thumuc" hx-target="#queue" hx-swap="innerHTML">📂 Mở thư mục</button>
   </div>
+  {# Thanh tình hình hàng đợi (04/12/2026 — xem chú thích đầu file). #}
+  {% if hd.cur %}
+  <div class="hdbar chay">
+    <span class="hdnhan">🔄 ĐANG CHẠY</span>
+    <b>{{ hd.cur.viec }}</b> — bước {{ hd.cur.i }}/{{ hd.cur.n }} <b>{{ hd.cur.buoc }}</b> · từ {{ hd.cur.tu }}{%
+    if hd.cho %} · còn {{ hd.cho }} việc chờ{% endif %}{%
+    if hd.cur.pct is not none %} <span class="ttbar" title="{{ hd.cur.pct }}%"><i style="width:{{ hd.cur.pct }}%"></i></span> {{ hd.cur.pct }}%{% endif %}
+    {% if hd.cur.dong %}<span class="ttdong" title="Dòng cuối tiến trình đang in — chi tiết ở tab ⏱ Hàng đợi">{{ hd.cur.dong }}</span>{% endif %}
+    <a class="ghost small" href="/hangdoi">⏱ Xem hàng đợi</a>
+  </div>
+  {% elif hd.paused %}
+  <div class="hdbar warn">
+    <span class="hdnhan">⏸ TẠM DỪNG</span>
+    {% if hd.pause_reason %}{{ hd.pause_reason }}{% else %}Hàng đợi đang tạm dừng — {{ hd.cho }} việc chờ, bấm <b>▶ Tiếp</b> để chạy tiếp.{% endif %}
+  </div>
+  {% elif hd.loi %}
+  <div class="hdbar loi">
+    <span class="hdnhan">{{ '⏹ ĐÃ DỪNG' if hd.loi.dung else '❌ LỖI' }}</span>
+    lúc <b>{{ hd.loi.luc }}</b>: <b>{{ hd.loi.viec }}</b>{% if hd.loi.buoc %} — ở bước <b>{{ hd.loi.buoc }}</b>{% endif %}.
+    {% if hd.loi.loi %}<span class="ttdong" title="Dòng lỗi cuối của tiến trình">{{ hd.loi.loi }}</span>{% endif %}
+    Máy đang RẢNH, không chạy gì nữa — sửa rồi tick video và bấm <b>▶ Chạy</b>. <a class="ghost small" href="/hangdoi">⏱ Xem hàng đợi</a>
+  </div>
+  {% elif hd.cho %}
+  <div class="hdbar warn"><span class="hdnhan">⏳ CHỜ</span> {{ hd.cho }} việc đang chờ tới lượt.</div>
+  {% endif %}
   {% if rows or cho or chi_thu %}
   <div class="tablewrap">
     <table class="grid">
@@ -59,12 +127,14 @@
         <tr>
           <th title="Tick video muốn 🎛 Chỉnh trước">☑</th>
           <th style="text-align:left">Video</th>
+          <th style="text-align:left" title="Việc của video này trong hàng đợi: đang chạy bước nào, chờ, lỗi lúc nào vì sao, hay đã dừng">⏱ Trạng thái</th>
           <th>① Chậm + SRT</th>
           <th>② SRT Việt</th>
           <th>③ Giọng + xếp</th>
           <th>④ Video sub</th>
+          <th title="Hai bản DỌC 9:16 dẫn xuất từ bản ④ (05/12/2026): 📱 Short ≤2:50 cho YouTube Shorts · 📲 bản dưới 1 giờ cho TikTok/Facebook — mỗi dòng một bản: Làm / ⏳ / ▶ Xem 📋 🔁">📱 Bản dọc</th>
           <th title="Tiêu đề + mô tả + tag sinh bằng Gemini — nguồn caption khi đăng">📑 SEO</th>
-          <th title="Ảnh bìa từ khung hình video + tiêu đề SEO">🖼 Thumb</th>
+          <th title="🖼 Chọn cảnh: tải khung hình video về Downloads để làm thumbnail (không đè chữ)">🖼 Thumb</th>
           <th title="Soát tự động: câu còn sót chữ Hán trong bản dịch · câu bị xếp lệch mốc quá 3 giây">🚨 Soát</th>
           <th>Xoá</th>
         </tr>
@@ -76,12 +146,13 @@
                      data-ten="{{ c.ten_goc }}" data-thu="{{ 'xong' if c.thu_xong else ('cu' if c.co_thu else '') }}"
                      title="Tick rồi bấm 🎛 Chỉnh trước / ▶ Xem bản thử"></td>
           <td class="left clip tencell" title="{{ c.src }}">{{ c.ten }}</td>
-          <td class="no" colspan="7" style="text-align:left">{%
+          {% with tt = c.tt if c.tt is defined else {"kind": ""} %}{% include "_trangthai.html" %}{% endwith %}
+          <td class="no" colspan="8" style="text-align:left">{%
             if c.co_thu %}⏳ chưa chạy cả bài · <span class="nhanthu">🧪 đã có bản thử 3 phút</span>{%
             else %}⏳ mới nạp, chưa chạy bước nào{% endif %}{%
             if c.link and not c.co_tep %} · link chưa tải về máy{%
             elif not c.co_tep %} · ⚠️ không thấy file{% endif %}
-            — tick rồi bấm <b>🎛 Chỉnh trước</b>{% if c.co_thu %} để xem lại bản thử{% endif %}, hoặc để dòng này trong ô Nguồn và bấm ▶ Chạy tất cả</td>
+            — tick rồi bấm <b>▶ Chạy</b> (cả bài) hoặc <b>🎛 Chỉnh trước</b>{% if c.co_thu %} để xem lại bản thử{% endif %}</td>
           <td>
             {# 24/11/2026 — xoá ở bảng = dọn sạch: nguồn đã có clip cắt sẵn / bản thử
                trong output thì ✕ đưa luôn chúng vào Thùng rác (có hỏi lại). File nguồn
@@ -106,7 +177,8 @@
                      data-ten="{{ t.ten }}" data-thu="{{ 'xong' if t.thu_xong else 'cu' }}"
                      title="Tick rồi bấm 🎛 Chỉnh trước / ▶ Xem bản thử">{% endif %}</td>
           <td class="left clip tencell" title="{{ t.ten }}">{{ t.ten }}</td>
-          <td class="no" colspan="7" style="text-align:left">{% if t.clip
+          <td class="ttcell no">—</td>
+          <td class="no" colspan="8" style="text-align:left">{% if t.clip
             %}<span class="nhanthu">✂ chỉ còn clip 3 phút đã cắt</span>
             của 🎛 Chỉnh trước, video này không còn gì khác trong output — bấm 🗑 để dọn{% else
             %}<span class="nhanthu">🧪 chỉ có bản thử 3 phút</span>
@@ -142,7 +214,7 @@
             <button type="button" class="ghost small" hx-post="/mo-thumuc"
                     hx-vals='{{ {"base": r.base} | tojson }}'
                     hx-target="#queue" hx-swap="innerHTML"
-                    title="Mở thư mục của video này trong Explorer — video thành phẩm (_sub.mp4) được chọn sẵn, bấm đúp là xem">📂</button>
+                    title="Mở thư mục của video này trong Explorer — video thành phẩm (DONE/…_sub.mp4) được chọn sẵn, bấm đúp là xem">📂</button>
             <button type="button" class="small sogio"
                     hx-get="/partials/socau?base={{ r.base | urlencode }}"
                     hx-target="#socau" hx-swap="innerHTML"
@@ -152,16 +224,23 @@
                hx-target="#socau" hx-swap="innerHTML"
                title="{{ r.base }}{% if r.doan %} — video dài đã chia {{ r.doan }} đoạn, các bước chạy từng đoạn rồi ghép; cờ bên phải tính theo bản ghép cả bài{% endif %}
 Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ r.base }}</a>{% if r.doan %} <span class="hint">✂{{ r.doan }}</span>{% endif %}</td>
+          {# ⏱ Trạng thái (04/12/2026 — xem chú thích đầu file). #}
+          {% set tt = r.tt if r.tt is defined else {"kind": ""} %}
+          {% include "_trangthai.html" %}
           {# Video dài chỉ còn sót file TỪNG ĐOẠN (bản ghép cả bài đã bị xoá): một ô nói
              rõ thay cho sáu dấu "—" — nhìn là biết đây là đồ sót, bấm 🗑 để dọn. #}
           {% if r.chi_doan %}
-          <td class="no" colspan="7" style="text-align:left"><span class="nhanthu">✂ chỉ còn file từng đoạn</span>
+          <td class="no" colspan="8" style="text-align:left"><span class="nhanthu">✂ chỉ còn file từng đoạn</span>
             bản ghép cả bài không còn — bấm 🗑 để dọn hết khỏi output, hoặc chạy lại bước ① từ file nguồn</td>
           {% else %}
-          <td class="{{ 'okc' if r.video and r.srt else 'no' }}">{{
-            '✔' if r.video and r.srt else ('chỉ SRT' if r.srt else ('chỉ video' if r.video else '—')) }}</td>
-          <td class="{{ 'okc' if r.vi else 'no' }}">{{ '✔' if r.vi else '—' }}</td>
-          <td class="{{ 'okc' if r.audio else 'no' }}">{{ '✔' if r.audio else '—' }}{%
+          {% set dang = tt.buoc[:1] if tt.kind == 'chay' else '' %}
+          <td class="{{ 'okc' if r.video and r.srt else 'no' }}">{% if r.video and r.srt %}✔{%
+            elif dang == '①' %}<span class="nhanthu dangdung">⏳ đang làm</span>{%
+            else %}{{ 'chỉ SRT' if r.srt else ('chỉ video' if r.video else '—') }}{% endif %}</td>
+          <td class="{{ 'okc' if r.vi else 'no' }}">{% if r.vi %}✔{%
+            elif dang == '②' %}<span class="nhanthu dangdung">⏳ đang làm</span>{% else %}—{% endif %}</td>
+          <td class="{{ 'okc' if r.audio else 'no' }}">{% if r.audio %}✔{%
+            elif dang == '③' %}<span class="nhanthu dangdung">⏳ đang làm</span>{% else %}—{% endif %}{%
             if r.audio %} <a class="ghost small" target="_blank"
                href="/nghe/ketqua?base={{ r.base | urlencode }}"
                title="Nghe audio tiếng Việt đã xếp — duyệt giọng TRƯỚC khi dựng bước ④">🔊</a>{% endif %}</td>
@@ -171,27 +250,86 @@ Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ 
             title="Bước ④ đang dựng video này và ghi đè file _sub.mp4 — mở lúc này là file dở. Tiến độ: tab ⏱ Hàng đợi">⏳ đang render — xong mới xem được</span></td>
           {% elif r.sub %}
           <td class="okc o4">✔
-            <button type="button" class="small xemvideo" hx-post="/mo-video"
+            <button type="button" class="mini xemvideo" hx-post="/mo-video"
                     hx-vals='{{ {"base": r.base} | tojson }}'
                     hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
-                    title="Mở video hoàn thành ({{ r.base.split('/')[-1] }}_sub.mp4) bằng trình phát video của Windows{% if r.dung == 'cho' %} — đây vẫn là bản CŨ, lượt render lại chưa tới{% endif %}">▶ Xem video</button>
+                    title="▶ Xem video: mở video hoàn thành (DONE/{{ r.base.split('/')[-1] }}_sub.mp4) bằng trình phát video của Windows{% if r.dung == 'cho' %} — đây vẫn là bản CŨ, lượt render lại chưa tới{% endif %}">▶ Xem</button>
             {% if r.dung == 'cho' %}
             <span class="nhanthu dangdung"
               title="Bước ④ của video này đã nằm trong hàng đợi, chưa tới lượt — video đang có vẫn là bản cũ. Tiến độ: tab ⏱ Hàng đợi">⏳ đã xếp render lại</span>
             {% else %}
-            <button type="button" class="small renderlai" hx-post="/render-lai"
+            <button type="button" class="mini renderlai" hx-post="/render-lai"
                     hx-vals='{{ {"base": r.base} | tojson }}'
                     hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
                     hx-confirm="Render lại “{{ r.base.split('/')[-1] }}” theo cài đặt ĐANG CÓ trên trang (các ô vừa chỉnh sẽ được lưu luôn)?&#10;&#10;Chỉ dựng lại bước ④. Video hoàn thành cũ sẽ bị GHI ĐÈ, không vào Thùng rác."
-                    title="Dựng lại bước ④ cho video này theo cài đặt ĐANG CÓ trên trang — kiểu sub, cỡ/vị trí chữ, phóng to, che mờ, logo, khung viền, dòng lưu ý, nhạc nền, âm lượng… Các ô vừa chỉnh được lưu luôn (như nút 🎬 Chạy bước ④).
-Chỉ làm lại bước ④: muốn đổi GIỌNG ĐỌC thì chạy bước ③ trước. Video hoàn thành cũ bị ghi đè.">🔁 Render lại</button>
+                    title="🔁 Render lại: dựng lại bước ④ cho video này theo cài đặt ĐANG CÓ trên trang — kiểu sub, cỡ/vị trí chữ, phóng to, che mờ, logo, khung viền, dòng lưu ý, nhạc nền, âm lượng… Các ô vừa chỉnh được lưu luôn (như nút 🎬 Chạy bước ④).
+Chỉ làm lại bước ④: muốn đổi GIỌNG ĐỌC thì chạy bước ③ trước. Video hoàn thành cũ bị ghi đè.">🔁 Render</button>
             {% endif %}
+            {# 📋 Link (04/12/2026): copy ĐƯỜNG DẪN file video hoàn thành — xem chú thích đầu file. #}
+            <button type="button" class="mini copylink" data-copy="{{ r.sub_path }}"
+                    data-nhan="Đã copy đường dẫn video: {{ r.sub_path }}"
+                    title="📋 Copy link: chép đường dẫn file video hoàn thành vào clipboard&#10;{{ r.sub_path }}&#10;Dán (Ctrl+V) vào hộp Open của tool đăng bài, trình phát, hay ô nhập file.">📋 Link</button>
           </td>
           {% else %}
           <td class="no o4">—</td>
           {% endif %}
-          <td class="{{ 'okc' if r.seo else 'no' }}">{{ '✔' if r.seo else '—' }}</td>
-          <td class="{{ 'okc' if r.thumb else 'no' }}">{{ '✔' if r.thumb else '—' }}</td>
+          {# 📱 Bản dọc (05/12/2026 — user: để chung trong ô ④ thì "rối lại một cục"): CỘT RIÊNG,
+             hai dòng thẳng hàng, mỗi dòng một bản — xem _bandoc.html. #}
+          {% include "_bandoc.html" %}
+          {# 📑 SEO (04/12/2026 — xem chú thích đầu file): nút CÓ CHỮ ngay trong cột. #}
+          {% if r.seo %}
+          <td class="okc oseo" title="«{{ r.seo_tt }}»">✔
+            <button type="button" class="mini seobtn" hx-get="/partials/seo?base={{ r.base | urlencode }}"
+                    hx-target="#socau" hx-swap="innerHTML"
+                    title="📑 Xem SEO «{{ r.seo_tt }}»: mở popup 3 ô — tiêu đề · mô tả kèm hashtag · từ khoá (≤450 ký tự) — mỗi ô có nút 📋 Copy; có tên gốc tiếng Trung để so; muốn bộ khác thì ↻ Viết lại trong popup">📑 Xem SEO</button>
+          </td>
+          {% elif r.seo_dung == 'chay' %}
+          <td class="no oseo"><span class="nhanthu dangdung"
+            title="seo_video.py đang gửi nội dung cho Gemini/GPT — xong thì ô này thành ✔. Tiến độ: tab ⏱ Hàng đợi">⏳ đang viết</span></td>
+          {% elif r.seo_dung == 'cho' %}
+          <td class="no oseo"><span class="nhanthu dangdung"
+            title="Việc viết SEO của video này đã nằm trong hàng đợi, chưa tới lượt. Tiến độ: tab ⏱ Hàng đợi">⏳ đã xếp</span></td>
+          {% elif r.vi %}
+          <td class="no oseo">
+            <button type="button" class="mini seobtn" hx-post="/seo"
+                    hx-vals='{{ {"base": r.base} | tojson }}'
+                    hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                    title="📑 Viết SEO: dựa vào nội dung phụ đề tiếng Việt (bước ②), nhờ Gemini/GPT (cách dịch đang chọn ở khối ②) viết TIÊU ĐỀ + MÔ TẢ kèm HASHTAG + thẻ tag chuẩn SEO → {{ r.base.split('/')[-1] }}_seo.json. Xong thì ô này ✔ xanh và có nút 📋 Copy; khi đăng YouTube/Facebook sẽ dùng bộ này làm caption. Chạy ở hàng đợi chính.">📑 Viết SEO</button>
+          </td>
+          {% else %}
+          <td class="no oseo" title="Chưa có phụ đề tiếng Việt — chạy bước ② trước thì mới viết SEO được">— <span class="hint">cần ②</span></td>
+          {% endif %}
+          {# 🖼 Thumb (05/12/2026 — user: "chỗ thumbnail đã có nút tạo đâu" → "không vẽ nữa, ấn chọn
+             cảnh thì tải cảnh đó xuống Downloads"): nút CÓ CHỮ 🖼 Chọn cảnh → POPUP _thumb.html
+             (/partials/thumb vào #socau): phát video ① đã phóng to theo cài đặt khối ④, dừng ở cảnh
+             muốn lấy → ⬇ tải JPG khung đó (GET /thumb/khung) về Downloads, KHÔNG đè chữ, không vẽ.
+             r.thumb_dung = đang vẽ / đã xếp (chỉ còn từ nút 🖼 Vẽ thumbnail ở khối ⑤ — thumbnail_video.py);
+             có ảnh _thumb.jpg → ✔ + 👁 Xem (/mo-thumb). #}
+          {% if r.thumb_dung == 'chay' %}
+          <td class="no othumb"><span class="nhanthu dangdung"
+            title="thumbnail_video.py đang bắt khung hình + đè tiêu đề — xong thì ô này ✔. Tiến độ: cột ⏱ Trạng thái">⏳ đang vẽ</span></td>
+          {% elif r.thumb_dung == 'cho' %}
+          <td class="no othumb"><span class="nhanthu dangdung"
+            title="Việc vẽ thumbnail của video này đã nằm trong hàng đợi, chưa tới lượt">⏳ đã xếp</span></td>
+          {% elif r.thumb %}
+          <td class="okc othumb" title="{{ r.thumb_path }}">✔
+            <button type="button" class="mini xemthumb" hx-post="/mo-thumb"
+                    hx-vals='{{ {"base": r.base} | tojson }}'
+                    hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                    title="👁 Xem thumbnail: mở {{ r.base.split('/')[-1] }}_thumb.jpg bằng trình xem ảnh của Windows">👁 Xem</button>
+            <button type="button" class="mini thumbbtn"
+                    hx-get="/partials/thumb?base={{ r.base | urlencode }}" hx-target="#socau" hx-swap="innerHTML"
+                    title="🖼 Chọn cảnh: mở popup phát video, dừng ở cảnh muốn lấy rồi ⬇ tải khung hình đó về Downloads (không đè chữ)">🖼 Chọn cảnh</button>
+          </td>
+          {% elif r.video or r.sub %}
+          <td class="no othumb">
+            <button type="button" class="mini thumbbtn"
+                    hx-get="/partials/thumb?base={{ r.base | urlencode }}" hx-target="#socau" hx-swap="innerHTML"
+                    title="🖼 Chọn cảnh: mở popup phát video ① (đã phóng to theo cài đặt khối ④), dừng ở cảnh muốn lấy rồi bấm ⬇ — khung hình đó (JPG cỡ gốc, không đè chữ) tải về thư mục Downloads để làm thumbnail.">🖼 Chọn cảnh</button>
+          </td>
+          {% else %}
+          <td class="no othumb">— <span class="hint">cần ①</span></td>
+          {% endif %}
           {# 🚨 Soát HAI BẬC: sót Hán / lệch >10s → ⚠️ đỏ; lệch 3-10s → ghi chú
              mờ (bộ xếp chống đè lệch vài giây là thường). Bấm được thì mở
              timeline xếp audio để xem đúng chỗ. #}
@@ -221,12 +359,21 @@ Chỉ làm lại bước ④: muốn đổi GIỌNG ĐỌC thì chạy bước �
       </tbody>
     </table>
   </div>
-  <p class="hint"><b>☑ + 🎛 Chỉnh trước</b> = tick một video rồi bấm nút 🎛 ở đầu khối:
+  <p class="hint"><b>⏱ Trạng thái</b> = việc của video đó trong hàng đợi: 🔄 đang chạy bước nào (kèm % và dòng cuối đang in),
+     ⏳ chờ thứ mấy, <span class="ttloi">❌ LỖI</span> lúc nào ở bước nào kèm dòng lỗi cuối, ⏹ đã dừng, ✅ xong lúc nào.
+     Thanh trên đầu bảng nói tình hình cả hàng đợi — không có thanh = máy rảnh, không gì hỏng.
+     <b>☑ + ▶ Chạy</b> = tick một hay nhiều video rồi bấm ▶ Chạy ở đầu khối: chạy trọn ①②③④
+     (bước đã xong thì bỏ qua). <b>⏸ Tạm dừng</b> / <b>⏹ Dừng</b> điều khiển cả hàng đợi.
+     <b>☑ + 🎛 Chỉnh trước</b> = tick một video rồi bấm nút 🎛 ở đầu khối:
      xem trước, chỉnh phóng to / dải che mờ / âm lượng, chạy thử 3 phút đầu.
-     📂 = mở thư mục của video đó (video thành phẩm được chọn sẵn).
+     📂 = mở thư mục của video đó (video thành phẩm được chọn sẵn). Mỗi video một thư mục trong output:
+     <b>DONE/</b> chỉ có video hoàn thành, <b>thu3p/</b> là bản thử 3 phút, còn lại là file trung gian.
      <b>⏱ So giờ</b> (hoặc bấm vào tên video) = xem thời gian 5 câu đầu: sub gốc so với giọng đã tạo.
-     <b>▶ Xem video</b> (cột ④) = mở video hoàn thành bằng trình phát của Windows.
-     <b>🔁 Render lại</b> = dựng lại bước ④ của video đó theo cài đặt đang có trên trang (kiểu sub, phóng to, che mờ, logo, âm lượng…), ghi đè video cũ.
+     <b>▶ Xem</b> (cột ④) = mở video hoàn thành bằng trình phát của Windows.
+     <b>🔁 Render</b> = dựng lại bước ④ của video đó theo cài đặt đang có trên trang (kiểu sub, phóng to, che mờ, logo, âm lượng…), ghi đè video cũ.
+     <b>📋 Link</b> = copy đường dẫn file video hoàn thành vào clipboard (dán vào hộp Open của tool đăng bài).
+     <b>🖼 Chọn cảnh</b> (cột 🖼 Thumb) = popup phát video ① (phóng to như cài đặt ④), dừng ở cảnh muốn lấy rồi bấm <b>⬇ Tải cảnh này</b>: khung hình đó (JPG cỡ gốc, không đè chữ) lưu vào thư mục Downloads để làm thumbnail; có sẵn <code>_thumb.jpg</code> thì ✔ + <b>👁 Xem</b> mở ảnh.
+     <b>📑 Viết SEO</b> (cột 📑 SEO, hàng đã có ②) = dựa vào nội dung phụ đề tiếng Việt viết tiêu đề + mô tả kèm hashtag + thẻ tag chuẩn SEO bằng Gemini/GPT (cách dịch đang chọn ở khối ②); xong thì ✔ xanh + <b>📑 Xem SEO</b> mở popup 3 ô (tiêu đề · mô tả kèm hashtag · từ khoá ≤450 ký tự), mỗi ô một nút 📋 Copy, trong đó có <b>↻ Viết lại</b>.
      Nút 🗑 dọn sạch video đó khỏi output — cả các đoạn của video dài lẫn bản thử 3 phút + clip của 🎛 Chỉnh trước
      (vào Thùng rác Windows, khôi phục được; file nguồn gốc không bị đụng).
      <b>🧪 Bản thử 3 phút</b> không hiện thành hàng riêng — tick video rồi bấm 🎛 Chỉnh trước để xem lại.</p>

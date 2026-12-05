@@ -1,0 +1,51 @@
+{# 📱 Bản dọc — Ô RIÊNG của hàng (cột sau ④, 05/12/2026; include từ _bang.html, cần `r`).
+   Hai dòng thẳng hàng, mỗi dòng một bản dọc dẫn xuất từ bản ④:
+     📱 Short  = _short.mp4 ≤2:50 cho YouTube Shorts
+     📲 <1h    = _1h.mp4 dưới 1 giờ cho TikTok/Facebook
+   Trạng thái mỗi dòng:
+     chưa có + đủ đầu vào (video ① + audio ③) → nút "Làm" (POST /buoc key=short|h1, dùng
+                cài đặt ĐANG LƯU của khối ④ — đổi ô thì bấm 💾 trước)
+     đang dựng / đã xếp → ⏳ (r.<k>_dung = "chay" | "cho")
+     đã có → ✔ ▶ Xem (POST /mo-video loai=k) · 📋 copy đường dẫn · 🔁 dựng lại (ghi đè, hỏi lại)
+     thiếu đầu vào → "—".
+   File nằm DONE/<tên>_short.mp4 / _1h.mp4 cạnh _sub.mp4; 🗑 của hàng dọn luôn. #}
+<td class="odoc">
+  {% for k, nhan, mota in [
+        ('short', '📱 Short', 'Short DỌC ≤ 2:50 cho YouTube Shorts — lấy từ đầu phim, cắt ở cuối câu trước 2:50, dải video phóng to, dòng kêu gọi ở đáy'),
+        ('h1', '📲 <1h', 'Bản DỌC dưới 1 giờ cho TikTok/Facebook — từ đầu phim, cắt ở cuối câu trước phút 55 (phim ngắn hơn thì dựng trọn)')] %}
+    {% set dung = r[k ~ '_dung'] %}
+    <div class="dochang">
+      <span class="docnhan" title="{{ mota }}">{{ nhan }}</span>
+      {% if r[k] %}
+        <span class="docok" title="Đã có {{ r[k ~ '_path'] }}">✔</span>
+        <button type="button" class="mini xemvideo" hx-post="/mo-video"
+                hx-vals='{{ {"base": r.base, "loai": k} | tojson }}'
+                hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                title="▶ Mở {{ r[k ~ '_path'] }} bằng trình phát video của Windows">▶ Xem</button>
+        <button type="button" class="mini copylink" data-copy="{{ r[k ~ '_path'] }}"
+                data-nhan="Đã copy đường dẫn: {{ r[k ~ '_path'] }}"
+                title="📋 Copy đường dẫn file {{ nhan }} vào clipboard&#10;{{ r[k ~ '_path'] }}">📋</button>
+        {% if dung %}
+          <span class="nhanthu dangdung" title="{{ nhan }} đang được dựng lại / đã xếp trong hàng đợi — file đang có là bản cũ">⏳</span>
+        {% else %}
+          <button type="button" class="mini renderlai" hx-post="/buoc"
+                  hx-vals='{{ {"base": r.base, "key": k} | tojson }}'
+                  hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                  hx-confirm="Dựng lại {{ nhan }} của “{{ r.base.split('/')[-1] }}” theo cài đặt ĐANG LƯU của khối ④ (bấm 💾 trước nếu vừa đổi ô)?&#10;File cũ bị GHI ĐÈ, không vào Thùng rác."
+                  title="🔁 Dựng lại {{ nhan }} theo cài đặt đang lưu (kiểu sub, phóng dải, dòng kêu gọi…)">🔁</button>
+        {% endif %}
+      {% elif dung == 'chay' %}
+        <span class="nhanthu dangdung" title="{{ mota }} — đang dựng, tiến độ ở tab ⏱ Hàng đợi">⏳ đang dựng</span>
+      {% elif dung == 'cho' %}
+        <span class="nhanthu dangdung" title="{{ mota }} — đã nằm trong hàng đợi, chưa tới lượt">⏳ đã xếp</span>
+      {% elif r.video and r.audio %}
+        <button type="button" class="mini" hx-post="/buoc"
+                hx-vals='{{ {"base": r.base, "key": k} | tojson }}'
+                hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
+                title="{{ mota }}. Dùng cài đặt ĐANG LƯU của khối ④ (bấm 💾 trước nếu vừa đổi ô). Xong thì file nằm DONE/ cạnh video chính.">Làm</button>
+      {% else %}
+        <span class="no" title="Cần video bước ① và giọng bước ③ trước">—</span>
+      {% endif %}
+    </div>
+  {% endfor %}
+</td>

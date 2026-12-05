@@ -53,6 +53,9 @@ class ChinhTruocChromeTests(unittest.TestCase):
         for p in cls._va:
             p.start()
         cls.src = cls.tmp / "Tap Moi.mp4"
+        # Nguồn nằm trong danh sách chờ (như sau ➕ Thêm vào danh sách) → hàng "src:" ở bảng
+        # biết file gốc; ▶ Chạy mới dựng được việc ①②③④.
+        (cls.tmp / "web_settings.json").write_text(json.dumps({"cho_chinh": [str(cls.src)]}), encoding="utf-8")
         _ffmpeg("-f", "lavfi", "-i", "testsrc=size=640x360:rate=10", "-f", "lavfi", "-i",
                 "sine=frequency=440", "-t", "3", "-pix_fmt", "yuv420p", "-c:v", "libx264",
                 "-c:a", "aac", str(cls.src))
@@ -155,9 +158,21 @@ class ChinhTruocChromeTests(unittest.TestCase):
         pg = self._trang()
         pg.wait_for_selector("#nutXemThu", timeout=20000)
         self.assertTrue(pg.locator("#nutXemThu").is_disabled())
+        self.assertTrue(pg.locator("#nutChay").is_disabled())          # ▶ Chạy cũng mờ khi chưa tick
         o = pg.locator("#bang input.tickv[data-thu='xong']").first
         o.check()
         pg.wait_for_function("() => !document.getElementById('nutXemThu').disabled", timeout=5000)
+        # ▶ Chạy (04/12/2026): tick → sáng; bấm → server xếp một việc ①②③④ cho video đó.
+        self.assertFalse(pg.locator("#nutChay").is_disabled())
+        xep = []
+        with patch.object(sv.q, "enqueue", lambda title, steps, **k: xep.append(title)):
+            pg.click("#nutChay")
+            for _ in range(50):
+                if xep:
+                    break
+                pg.wait_for_timeout(100)
+        self.assertEqual(len(xep), 1)
+        self.assertIn("Tap Moi_x0.7 — ▶ ①②③④", xep[0])
         mo = []
         with patch.object(sv.os, "startfile", lambda p: mo.append(Path(p))):
             pg.click("#nutXemThu")

@@ -124,6 +124,13 @@ def noi_video(parts, dst) -> bool:
     if thieu:
         print(f"❌ Thiếu đoạn để nối: {', '.join(thieu)}")
         return False
+    # 04/12/2026: đoạn có file nhưng ffprobe không đọc được (mp4 cụt vì render bị dừng
+    # giữa chừng) → nói rõ đoạn nào, thay vì chỉ "ffmpeg nối video lỗi".
+    hong = [p.name for p in parts if thoi_luong(p) <= 0]
+    if hong:
+        print(f"❌ Đoạn HỎNG (ffprobe không đọc được, thường do render bị dừng giữa chừng): "
+              f"{', '.join(hong)} — chạy lại bước ① sẽ tự render lại đoạn đó.")
+        return False
     dst = Path(dst)
     lst = dst.with_name(f"~noi_{os.getpid()}.txt")
     tmp = dst.with_name(f"~noi_{os.getpid()}{dst.suffix}")
@@ -264,3 +271,54 @@ def noi_timeline(parts, dst, dai: list[float], srt_name: str) -> bool:
     }, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"🔗 Đã gộp timeline {len(parts)} đoạn → {Path(dst).name}")
     return True
+
+
+# ── VIDEO HOÀN THÀNH để riêng (05/12/2026) ────────────────────────────────────
+# User: "video done thì để riêng ra khỏi các file rác cho dễ tìm — 1 thư mục gốc có tất
+# cả các file của 1 video, cả video 3p, trong đó có file done". Bước ④ dựng xong thì
+# chay_doan đưa <tên>_x0.8_sub.mp4 (hoặc _doc.mp4) vào output/<tên>/DONE/ — thư mục đó
+# chỉ có video thành phẩm. Bản thử 3 phút nằm output/<tên>/thu3p/ (web/steps.base_for),
+# KHÔNG vào DONE. Mọi chỗ đọc video thành phẩm đi qua video_xong(): DONE trước, không
+# có thì chỗ cũ (kết quả dựng trước 05/12).
+DONE_TEN = "DONE"
+THU_TEN = "thu3p"
+THU_DUOI = ("_thu3p", "_thu60")
+_XTAG_DONE = re.compile(r"_x\d+(?:\.\d+)?")
+
+
+def la_thu(base) -> bool:
+    """Gốc là BẢN THỬ (…_thu3p_x0.8 / …_thu60_x0.8)? — thử thì không vào DONE."""
+    ten = Path(base).name
+    tags = list(_XTAG_DONE.finditer(ten))
+    goc = ten[:tags[-1].start()] if tags else ten
+    return goc.lower().endswith(THU_DUOI)
+
+
+def video_xong(base, hau: str = "_sub.mp4") -> Path | None:
+    """Video thành phẩm của gốc `base` (…/<tên>_x0.8): DONE/<tên>_x0.8_sub.mp4, không có
+    thì <tên>_x0.8_sub.mp4 cạnh đồ trung gian (bố cục cũ). None = chưa dựng."""
+    B = Path(base)
+    for p in (B.parent / DONE_TEN / (B.name + hau), B.with_name(B.name + hau)):
+        if p.is_file():
+            return p
+    return None
+
+
+def don_vao_done(base, hau: str = "_sub.mp4") -> Path | None:
+    """Đưa <B><hau> vừa dựng vào DONE/ cùng thư mục; bản thử để nguyên. Trả đường dẫn
+    cuối cùng (None = không có file). Không đưa được (file đang mở…) thì để chỗ cũ."""
+    B = Path(base)
+    src = B.with_name(B.name + hau)
+    if la_thu(B):
+        return src if src.is_file() else None
+    dst = B.parent / DONE_TEN / src.name
+    if not src.is_file():
+        return dst if dst.is_file() else None
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(src, dst)
+        print(f"📦 Video hoàn thành → {DONE_TEN}/{dst.name}")
+        return dst
+    except OSError as e:
+        print(f"⚠️ Không đưa được {src.name} vào {DONE_TEN}/ ({e}) — để nguyên chỗ cũ.")
+        return src

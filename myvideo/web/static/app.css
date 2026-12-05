@@ -662,8 +662,23 @@ a.tenvideo:hover { color: var(--accent); text-decoration: underline; }
 /* ▶ Xem video / 🔁 Render lại trong cột ④ của bảng Kết quả (25/11/2026) — hai nút CÓ CHỮ.
    Xem = việc hay bấm nhất ở hàng đã xong → tô đặc màu "xong"; Render lại = nền nhạt viền
    màu chủ đạo như ⏱ So giờ. Nhãn ⏳ vàng = bước ④ của hàng đang chạy / đã xếp hàng đợi. */
-table.grid td.o4 button, table.grid td.o4 .dangdung { margin: 0 0 0 5px; }
+table.grid td.o4 button, table.grid td.o4 .dangdung { margin: 0 0 0 4px; }
 table.grid td.o4 button { font-weight: 650; }
+/* Nút MINI trong ô bảng (04/12/2026 — user: "2 nút render lại và xem video làm cho nhỏ
+   lại"): chữ 11px, cao 20px, chữ ngắn (▶ Xem · 🔁 Render · 📋 Link · 📑 Viết SEO · 📋 Copy),
+   lời đầy đủ nằm ở tooltip. Ba nút cột ④ + hai nút cột 📑 vẫn gọn bằng hai nút cũ. */
+table.grid button.mini {
+  padding: 0 6px; min-height: 20px; line-height: 18px; font-size: 11px; font-weight: 650;
+  border-radius: 6px; white-space: nowrap;
+}
+table.grid td.oseo button { margin: 0 0 0 4px; }
+table.grid td.oseo .hint { font-size: 11px; }
+/* 📋 Copy link / Copy SEO: nền chìm viền mảnh — việc phụ, không tranh màu với ▶ Xem. */
+button.copylink { background: var(--sunken); color: var(--fg); border-color: var(--border); }
+button.copylink:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent2); }
+/* 📑 Viết SEO: nền nhạt viền màu chủ đạo như 🔁 Render — việc còn thiếu, cần bấm. */
+button.seobtn { background: var(--accent-soft); color: var(--accent); border-color: var(--accent2); }
+button.seobtn:hover { background: var(--accent); color: var(--card); }
 button.xemvideo { background: var(--ok); color: var(--card); border-color: var(--ok); }
 button.xemvideo:hover {
   background: var(--ok); color: var(--card); border-color: var(--ok); filter: brightness(1.12);
@@ -709,6 +724,22 @@ button.renderlai:hover { background: var(--accent); color: var(--card); }
 /* ⏱ Bảng so mốc giờ 5 câu đầu (_socau.html): sub gốc ↔ giọng đã tạo. Số dùng
    chữ số đều nét cho các mốc thẳng cột; dòng phụ (độ dài, chữ tiếng gốc) mờ. */
 .socau-card { width: min(900px, 100%); }
+/* 📑 Xem SEO (04/12/2026): popup 3 ô — tiêu đề · mô tả kèm hashtag · từ khoá ≤450 — mỗi ô
+   một hàng nhãn (tên ô · số ký tự · 📋 Copy) rồi textarea chỉ đọc, bấm vào là chọn hết. */
+.seo-card { width: min(780px, 100%); }
+.seo-goc { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--warn-bg); color: var(--fg); font-size: 12.5px; line-height: 1.45; }
+.seo-goc b { color: var(--warn); }
+.seo-o { margin-bottom: 12px; }
+.seo-o:last-child { margin-bottom: 0; }
+.seo-nhan { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; font-size: 12.5px; font-weight: 650; }
+.seo-nhan .hint { margin: 0; font-weight: 400; font-size: 11.5px; }
+.seo-nhan .hint.qua { color: var(--danger); font-weight: 650; }
+.seo-nhan .spacer { flex: 1 1 auto; }
+.seo-o textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; font: inherit; font-size: 13px; line-height: 1.45;
+  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--sunken); color: var(--fg);
+}
+.seo-o textarea:focus { outline: 2px solid var(--accent2); border-color: var(--accent2); }
 .socau-ten { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 table.socau td { font-variant-numeric: tabular-nums; vertical-align: top; }
 table.socau td small { display: block; margin-top: 2px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
@@ -1003,7 +1034,8 @@ body.p-video .chk input[type=checkbox] { position: absolute; left: 7px; top: 4px
    phần nội dung = cửa sổ − ~290px):
      < 1400    một cột, thứ tự như cũ — chỉ khác là rộng hết cỡ
      ≥ 1400    các bước 2 cột:  [①②③] [④]
-     ≥ 1980    trên: [Nguồn | Kết quả]   ·   các bước 3 cột: [①②] [③] [④]
+     ≥ 1400    Nguồn một hàng, bên trong [ô dán | tiếng gốc + chip + nút]; 📼 Kết quả hàng dưới
+     ≥ 1980    các bước 3 cột: [①②] [③] [④]   (Nguồn | Kết quả cạnh nhau bỏ 05/12/2026: bảng rộng ra bị cắt cột)
      ≥ 2500    các bước 4 cột: ① ② ③ ④ ;  ≥ 2700 bảng Kết quả | File mới cạnh nhau
    Mốc 1980 là chỗ bảng Kết quả vừa đủ nằm cạnh khối Nguồn mà không phải kéo
    ngang: bảng cần ~1180px (đo 18/11, hàng có nút ⏩ dài thì thêm ~50px), ở 1980
@@ -1054,16 +1086,25 @@ body.p-video .chk input[type=checkbox] { position: absolute; left: 7px; top: 4px
   body.rong .ksubbox { grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); gap: 0 12px; }
 }
 
-@media (min-width: 1980px) {
-  /* Hàng trên: Nguồn (cột hẹp) | Kết quả (phần còn lại — bảng hiện ĐỦ cột). */
-  body.rong .bc-tren {
-    display: grid; grid-template-columns: clamp(360px, 23%, 470px) minmax(0, 1fr);
-    gap: 0 12px; align-items: start;
+/* 05/12/2026 — user: "nguồn là 1 hàng rồi 📼 Kết quả xuống dưới đi để không vỡ": bỏ cách
+   xếp [Nguồn | Kết quả] cạnh nhau ở ≥1980 (bảng Kết quả có thêm nút 📱 Short / 📲 Bản <1h
+   nên rộng hơn, nằm cạnh cột Nguồn là bị cắt cột). Giờ Nguồn là MỘT HÀNG trọn bề ngang,
+   bên trong dàn ngang [ô dán | tiếng gốc + chip Gần đây + nút] cho khỏi cao; bảng Kết quả
+   là hàng riêng bên dưới, rộng hết cỡ. */
+@media (min-width: 1400px) {
+  body.rong .bc-nguon .srcbox {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr);
+    gap: 0 18px; align-items: start;
   }
-  /* Khối Nguồn nằm cột hẹp: các nút tự giãn kín hàng, nút ▶ chính chiếm trọn một hàng. */
-  body.rong .bc-nguon .actions > button { flex: 1 1 auto; }
-  body.rong .bc-nguon .actions > button.primary { flex: 1 1 100%; min-height: 38px; }
-  body.rong .bc-nguon .actions > .spacer { display: none; }
+  body.rong .bc-nguon .srcbox > .phead { grid-column: 1 / -1; }
+  body.rong .bc-nguon .srcbox > .field:not(.langbox) { grid-column: 1; grid-row: 2 / span 3; margin-bottom: 0; }
+  body.rong .bc-nguon .srcbox > .langbox { grid-column: 2; grid-row: 2; }
+  body.rong .bc-nguon .srcbox > #nguonchip { grid-column: 2; grid-row: 3; }
+  body.rong .bc-nguon .srcbox > .actions { grid-column: 2; grid-row: 4; }
+  body.rong .bc-nguon .srcbox textarea { min-height: 150px; }
+}
+
+@media (min-width: 1980px) {
   /* Các bước 3 cột: [①②] [③] [④]. bc-b123 "tan" ra để bc-b12 và khối ③ thành
      hai cột riêng của lưới. */
   body.rong .bc-b123 { display: contents; }
@@ -1157,3 +1198,81 @@ body.p-cli .pagehead p { max-width: 900px; }
   body.p-cli main > #cli-macdinh, body.p-cli main > #cli-chuyen { grid-column: 1 / -1; }
   body.p-cli main > #cli-test { grid-column: 2; grid-row: span 3; }
 }
+
+
+/* ⏱ Trạng thái (04/12/2026 — user: "đợi mà chả biết lúc nào đang làm, lúc nào bị lỗi và dừng
+   rồi"): cột trạng thái từng hàng + thanh tình hình hàng đợi trên đầu bảng Kết quả. */
+table.grid td.ttcell { text-align: left; white-space: normal; max-width: 240px; min-width: 150px;
+  font-size: 12px; line-height: 1.4; padding: 6px 8px; }
+.ttnhan { display: inline-block; padding: 0 8px; border-radius: 999px; font-weight: 750; font-size: .9em;
+  border: 1px solid transparent; white-space: nowrap; }
+.ttnhan.chay { background: var(--accent-soft); color: var(--accent); border-color: var(--accent2);
+  animation: ttnhay 1.4s ease-in-out infinite; }
+.ttnhan.cho  { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.ttnhan.loi  { background: var(--danger); color: #fff; }
+.ttnhan.dung { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.ttnhan.xong { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+@keyframes ttnhay { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+table.grid td.ttcell.loi { background: var(--danger-soft); color: var(--danger); font-weight: 650; }
+table.grid td.ttcell.chay { background: var(--accent-soft); }
+.ttdong { display: inline-block; max-width: 225px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  vertical-align: bottom; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; color: var(--muted); }
+table.grid td.ttcell.loi .ttdong { color: var(--danger); font-weight: 600; }
+.ttbar { display: inline-block; width: 90px; height: 8px; border-radius: 999px; background: var(--sunken);
+  border: 1px solid var(--accent2); vertical-align: middle; overflow: hidden; }
+.ttbar > i { display: block; height: 100%; background: var(--accent); }
+.hdbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 10px;
+  padding: 8px 12px; border-radius: var(--r-sm); font-size: 13px; border: 1px solid var(--accent2);
+  background: var(--accent-soft); }
+.hdbar.warn { background: var(--warn-bg); border-color: var(--warn); }
+.hdbar.loi  { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.hdbar .hdnhan { font-weight: 800; letter-spacing: .02em; }
+.hdbar.chay .hdnhan { color: var(--accent); animation: ttnhay 1.4s ease-in-out infinite; }
+.hdbar.loi .hdnhan { color: var(--danger); }
+.hdbar.warn .hdnhan { color: var(--warn); }
+.hdbar .ttdong { max-width: 520px; }
+.hdbar a.ghost { margin-left: auto; }
+.hint .ttloi { color: var(--danger); font-weight: 700; }
+
+/* 🖼 Thumb (05/12/2026): nút trong cột như cột ④ / 📑. */
+table.grid td.othumb button { margin: 0 0 0 4px; }
+button.thumbbtn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+button.xemthumb { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+
+/* 05/12/2026: thêm cột ⏱ Trạng thái + nút 🖼 → bảng phải vẫn vừa 2048px (màn ultra-wide 125%),
+   không cuộn ngang: ô tên hẹp lại, chữ nút mini sát hơn. */
+table.grid td.tencell { max-width: 215px; }
+table.grid th, table.grid td { padding: 7px 6px; }
+table.grid button.mini { padding: 0 5px; }
+
+/* 🖼 Popup chọn khung hình (05/12/2026) — _thumb.html. */
+.thumb-card { width: min(1240px, 100%); }
+.th-hai { display: flex; gap: 16px; align-items: flex-start; }
+.th-trai { flex: 0 0 760px; max-width: 100%; }
+.th-phai { flex: 1 1 260px; min-width: 240px; }
+.th-khung { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; overflow: hidden;
+  border-radius: var(--r-sm); }
+.th-zoom { position: absolute; inset: 0; transform-origin: 50% 50%; }
+.th-zoom video { width: 100%; height: 100%; display: block; object-fit: fill; cursor: pointer; }
+.th-nhan { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px;
+  background: rgba(0,0,0,.6); color: #fff; font-size: 11.5px; pointer-events: none; }
+.th-dk { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.th-dk input[type=range] { flex: 1 1 200px; min-width: 160px; }
+.th-gio { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.th-tieude { margin: 4px 0 12px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--sunken);
+  font-weight: 700; line-height: 1.35; }
+.th-cu { width: 100%; border-radius: var(--r-sm); border: 1px solid var(--accent2); display: block; }
+.th-datai { margin: 4px 0 12px; padding-left: 4px; list-style: none; font-size: 12.5px; line-height: 1.5; }
+.th-datai code { font-size: 11.5px; word-break: break-all; }
+@media (max-width: 1100px) { .th-hai { flex-direction: column; } .th-trai { flex-basis: auto; } }
+
+/* 📱 Bản dọc (05/12/2026): CỘT RIÊNG sau ④ (_bandoc.html). Hai dòng thẳng hàng — nhãn
+   bản bên trái cùng bề rộng, trạng thái/nút bên phải — đọc như một bảng con, không trộn
+   với ▶ Xem / 🔁 Render của video chính (user: để chung ô ④ thì "rối lại một cục"). */
+table.grid td.odoc { text-align: left; padding-top: 4px; padding-bottom: 4px; }
+table.grid td.odoc .dochang { display: flex; align-items: center; gap: 4px; line-height: 22px; white-space: nowrap; }
+table.grid td.odoc .dochang + .dochang { border-top: 1px dashed var(--line); }
+table.grid td.odoc .docnhan { display: inline-block; min-width: 64px; font-weight: 650; color: var(--fg); }
+table.grid td.odoc .docok { color: var(--ok); font-weight: 700; }
+table.grid td.odoc button { margin: 0; }
+table.grid td.odoc .nhanthu { margin: 0; }

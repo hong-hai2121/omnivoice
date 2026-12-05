@@ -4,8 +4,8 @@
    hàng đợi → nguồn (danh sách) → 📼 bảng Kết quả (bước nào xong/thiếu, 🎛/🗑)
    → bốn khối bước ①②③④, MỖI KHỐI mang cài đặt riêng của bước đó. Bấm nút
    của bước nào thì chạy từ bước đó; ô ⛓ quyết định có nối tiếp bước sau không.
-   Muốn chạy trọn gói thì bấm ▶ Chạy tất cả ở khối Nguồn — nút đó đi thẳng
-   ①→④, không nhìn tới các ô ⛓.
+   Muốn chạy trọn gói thì ➕ Thêm vào danh sách ở khối Nguồn, tick hàng ở bảng
+   Kết quả rồi bấm ▶ Chạy ở đầu bảng — nút đó đi thẳng ①→④, không nhìn tới các ô ⛓.
 
    MỌI thao tác chọn/tick/ghim ⭐ chỉ đổi ngay trên trang (HTML/CSS), KHÔNG gọi
    server: tới lúc bấm nút chạy (hoặc 💾) mới lưu cài đặt rồi mới chạy. Các nút
@@ -15,7 +15,8 @@
    BỐ CỤC THEO BỀ NGANG (18/11/2026, user dùng màn ultra-wide 2560×1080): trang
    trải hết màn hình thay vì một cột 900px. Các lớp bc-* chỉ là KHUNG XẾP CHỖ
    (không mang logic, không id nào đổi) — luật nằm ở khúc "MÀN HÌNH RỘNG" cuối
-   app.css:  bc-tren = [bc-nguon | bc-ketqua]  ·  bc-buoc = [bc-b123(bc-b12(①②) ③) | ④].
+   app.css:  bc-tren = bc-nguon (MỘT HÀNG trọn bề ngang, 05/12/2026) rồi bc-ketqua (hàng dưới)
+             ·  bc-buoc = [bc-b123(bc-b12(①②) ③) | ④].
    Màn hẹp thì mọi khung về lại một cột theo đúng thứ tự cũ. #}
 {% block bodyclass %}rong{% endblock %}
 {% block content %}
@@ -108,13 +109,15 @@
        Downloads) — hàng chip dưới đây dành cho nguồn ĐÃ CHẠY, giống bên myvoice. #}
     <div id="nguonchip">{% include "_nguon.html" %}</div>
     <div class="actions">
-      {# MỘT nút cho cả quy trình: chạy thẳng ①→④ và KHÔNG nhìn tới các ô ⛓
-         (những ô đó chỉ dành cho mấy nút "Chạy bước …" riêng lẻ bên dưới). #}
-      <button class="primary" name="start" value="tatca"
-              hx-post="/chay" hx-target="#queue" hx-swap="innerHTML"
+      {# ➕ THÊM VÀO DANH SÁCH (04/12/2026, thay nút ▶ Chạy tất cả — user yêu cầu): mỗi
+         dòng của ô Nguồn thành một hàng ở bảng Kết quả; chạy cả bài = tick hàng rồi bấm
+         ▶ Chạy ở thanh trên bảng (/chay-tick, chạy thẳng ①→④, không nhìn tới các ô ⛓).
+         type=button để Enter trong form không kích nó; htmx vẫn gửi cả form (lưu cài đặt). #}
+      <button type="button" class="primary" id="nutThemDS"
+              hx-post="/nguon/them" hx-target="#queue" hx-swap="innerHTML"
               hx-disabled-elt="this"
-              title="Mỗi dòng trong ô Nguồn thành một việc chạy trọn bốn bước:
-① chậm + SRT → ② dịch → ③ giọng → ④ video sub, không cần tick ô ⛓ nào">▶ Chạy tất cả ①②③④</button>
+              title="Mỗi dòng trong ô Nguồn (file video / link Bilibili) thành một hàng ở bảng Kết quả bên dưới
+— tick hàng rồi bấm ▶ Chạy ở đầu bảng để chạy trọn ① chậm + SRT → ② dịch → ③ giọng → ④ video sub">➕ Thêm vào danh sách</button>
       <button name="start" value="thu60"
               hx-post="/chay" hx-target="#queue" hx-swap="innerHTML"
               hx-disabled-elt="this"
@@ -495,6 +498,38 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
                                 {{ 'checked' if settings.xuatdoc }}>
         📱 Xuất thêm bản DỌC 9:16 (<code>_doc.mp4</code> — video giữa, nền chính nó
         làm mờ kiểu TikTok/Shorts; chữ tự soạn lại theo khung dọc)</label>
+      {# 05/12/2026 — hai bản DỌC dẫn xuất (steps.DOC_BIEN_THE), chạy ngay sau bước ④ trong
+         cùng lượt, cùng kiểu sub/che mờ/logo/khung dọc với ④ nhưng dựng thẳng trên bản
+         ghép cả bài và chỉ encode tới mốc cắt. Cả hai vào DONE/ cạnh _sub.mp4; bảng Kết
+         quả có nút riêng để làm lẻ / làm lại / ▶ xem. #}
+      <label class="chk"><input type="checkbox" name="xuat_short"
+                                {{ 'checked' if settings.xuat_short }}>
+        📱 Xuất thêm <b>Short DỌC ≤ 2:50</b> cho YouTube Shorts (<code>_short.mp4</code> —
+        lấy từ ĐẦU phim, cắt ở cuối câu trước mốc 2:50; dải video phóng to theo ô dưới,
+        dòng kêu gọi ở đáy)</label>
+      <label class="chk"><input type="checkbox" name="xuat_1h"
+                                {{ 'checked' if settings.xuat_1h }}>
+        📲 Xuất thêm <b>bản DỌC dưới 1 giờ</b> cho TikTok / Facebook (<code>_1h.mp4</code> —
+        từ ĐẦU phim, cắt ở cuối câu trước phút 55; phim ngắn hơn thì dựng trọn, vẫn ra bản dọc)</label>
+    </div>
+    <div class="grid">
+      <label class="field">
+        <span>📐 Phóng dải video ở hai bản dọc trên (100% = vừa bề ngang, không cắt ·
+          115% mặc định · 178% = dải vuông như bản dọc myvoice, mất hai mép)</span>
+        <input name="docphong" type="number" min="100" max="178" step="5"
+               value="{{ settings.docphong if settings.docphong else '115' }}" style="width:72px"
+               title="Phóng dải video trong khung dọc 1080×1920: 100% = dải 1080×608 không cắt; 115% = cao 700, cắt bớt hai mép; 178% = dải vuông 1080×1080. Phụ đề Việt ngồi trên dải mờ che sub gốc như bản ngang."> %
+      </label>
+      <label class="field">
+        <span>📣 Chữ DƯỚI dải video ở Short — «dòng đậm / dòng nhỏ», ngăn bằng " / " (trống = không vẽ)</span>
+        <input name="cta_short" maxlength="120" value="{{ settings.cta_short }}"
+               title="Tiêu đề SEO tự in TO phía TRÊN dải video; chữ này nằm ngay DƯỚI dải: phần trước ' / ' in đậm, phần sau nhỏ hơn. Vd: YTB @HaiCauVietSubx / Link full ở bình luận">
+      </label>
+      <label class="field">
+        <span>📣 Chữ DƯỚI dải video ở bản dưới 1 giờ (trống = không vẽ)</span>
+        <input name="cta_1h" maxlength="120" value="{{ settings.cta_1h }}"
+               title="Như ô trên, cho bản <1h TikTok/Facebook. Vd: Full tại YTB: @HaiCauVietSubx">
+      </label>
     </div>
     {# ── Kho KIỂU PHỤ ĐỀ — cùng một khối với myvoice ────────────────────────
        Kho mẫu (myvoice/scripts/kieusub_mau) và kho font (myvoice/fonts) dùng
@@ -843,6 +878,14 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   document.addEventListener("keydown", e => {
     if (e.key === "Escape") socau.replaceChildren();
   });
+  // 📑 Xem SEO (04/12/2026) dùng chung #socau: nút mang class dong-sau (↻ Viết lại) → gửi
+  // xong thì đóng popup (hàng đợi + bảng đã được _tra vẽ lại). Bấm vào ô chữ = chọn hết.
+  socau.addEventListener("htmx:afterRequest", e => {
+    if (e.target.classList && e.target.classList.contains("dong-sau")) socau.replaceChildren();
+  });
+  socau.addEventListener("focusin", e => {
+    if (e.target.matches && e.target.matches(".seo-o textarea")) e.target.select();
+  });
 </script>
 
 <script>
@@ -1010,9 +1053,17 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   // bấm thì server nhắc phải làm gì) · "" (chưa có). Bảng vẽ lại 5 giây/lần → tính lại sau
   // mỗi lượt vẽ, cùng lúc tô lại dấu tick.
   const veNutThu = () => {
+    const tick = [...document.querySelectorAll("#bang input.tickv")].filter(x => x.checked);
+    // ▶ Chạy (04/12/2026): sáng khi có ít nhất một hàng tick; chạy trọn ①②③④ cho tất cả.
+    const nc = document.getElementById("nutChay");
+    if (nc) {
+      nc.disabled = !tick.length;
+      nc.title = !tick.length ? "Tick video rồi bấm — chạy trọn ①②③④ cho các video đang tick"
+        : `Chạy trọn ①②③④ cho ${tick.length} video đang tick (bước đã xong thì bỏ qua)`;
+    }
     const n = document.getElementById("nutXemThu");
     if (!n) return;
-    const o = [...document.querySelectorAll("#bang input.tickv")].find(x => x.checked);
+    const o = tick[0];
     const thu = o ? (o.dataset.thu || "") : "";
     n.disabled = !o || !thu;
     n.title = !o ? "Tick một video rồi bấm"
@@ -1028,6 +1079,12 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
     if (e.target.closest && e.target.closest("#bang input.tickv")) veNutThu();
   });
   document.addEventListener("click", e => {
+    if (!e.target.closest("#nutChay")) return;
+    const ids = [...document.querySelectorAll("#bang input.tickv")].filter(x => x.checked).map(x => x.value);
+    if (!ids.length) { nhan("Tick ô vuông ở đầu hàng của video muốn chạy rồi bấm lại ▶ Chạy."); return; }
+    htmx.ajax("POST", "/chay-tick", { target: "#queue", swap: "innerHTML", values: { ids: ids.join("\n") } });
+  });
+  document.addEventListener("click", e => {
     if (!e.target.closest("#nutXemThu")) return;
     const o = [...document.querySelectorAll("#bang input.tickv")].find(x => x.checked);
     if (!o) { nhan("Tick ô vuông ở đầu hàng của video rồi bấm lại ▶ Xem bản thử."); return; }
@@ -1036,6 +1093,36 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   toTick();
   document.body.addEventListener("htmx:afterSwap", toTick);
   document.body.addEventListener("htmx:oobAfterSwap", toTick);
+
+  // 📋 Copy (04/12/2026): nút mang data-copy (đường dẫn video hoàn thành ở cột ④, bộ SEO
+  // ở cột 📑) → chép vào clipboard, báo ở góc phải (data-nhan) và đổi chữ nút 1,5 giây.
+  // Bảng vẽ lại 5 giây/lần nên bắt click ở cấp trang. navigator.clipboard chỉ có ở trang
+  // an toàn (localhost/127.0.0.1) — mở qua IP LAN thì rơi về execCommand("copy").
+  const saoChep = async (txt) => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(txt); return true; }
+    } catch (_) { /* rơi xuống cách cũ */ }
+    const ta = document.createElement("textarea");
+    ta.value = txt; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  };
+  document.addEventListener("click", async e => {
+    const b = e.target.closest ? e.target.closest("button[data-copy]") : null;
+    if (!b) return;
+    const txt = b.dataset.copy || "";
+    if (!txt) { nhan("Không có gì để copy."); return; }
+    const ok = await saoChep(txt);
+    nhan(ok ? (b.dataset.nhan || "Đã copy") : "Không copy được — trình duyệt chặn clipboard, chép tay từ tooltip của nút.", ok);
+    if (ok) {
+      const cu = b.textContent;
+      b.textContent = "✔ đã copy";
+      setTimeout(() => { if (b.isConnected) b.textContent = cu; }, 1500);
+    }
+  });
 
   // 📁 File mới trong output: khối THU GỌN (<details> đóng sẵn, 19/11/2026). Nó bị
   // vẽ lại 5 giây/lần nên user vừa bấm mở là lượt vẽ kế đóng lại — nhớ trạng thái
@@ -1479,7 +1566,7 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   // lại nên tự sạch, nay không tải lại nữa nên phải tự bỏ).
   const form = document.getElementById("mainform");
 
-  // Enter trong một ô chữ/số là bấm nút chạy ĐẦU TIÊN của form (▶ Chạy tất cả) —
+  // Enter trong một ô chữ/số là bấm nút submit ĐẦU TIÊN của form (🧪 Thử 60 giây) —
   // đang gõ số chữ/dòng mà lỡ Enter là cả mẻ video chạy luôn. Chặn hẳn: muốn
   // chạy thì phải bấm đúng nút. Ô Nguồn là textarea nên Enter vẫn xuống dòng.
   form.addEventListener("keydown", e => {

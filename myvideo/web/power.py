@@ -74,7 +74,9 @@ class PowerWhenDone:
         threading.Thread(target=self._watch, daemon=True).start()
 
     # ── API cho tầng web ────────────────────────────────────────────────────
-    def arm(self, on: bool, mode: str = "") -> None:
+    def arm(self, on: bool, mode: str = "", nguon: str = "") -> None:
+        """nguon: "cua-so" = ô ⏻/🌙 bên cửa sổ LAUNCHER (chay.py), còn lại là trang web —
+        ghi vào nhật ký để truy được AI bật khi user bảo "tôi đâu có tick"."""
         with self._lock:
             if mode not in DELAY_MIN:
                 mode = self._mode
@@ -84,8 +86,9 @@ class PowerWhenDone:
             self._armed, self._mode = on, mode
             self._saw_busy = False     # đổi trạng thái = đếm lại, phải thấy bận đã
             self._due = 0.0
+        tu = "cửa sổ LAUNCHER" if nguon == "cua-so" else "trang web"
         if on:
-            q.note(f"{'🌙' if mode == 'ngu' else '⏻'} Bật chế độ {MODE_LABEL[mode]} khi xong: "
+            q.note(f"{'🌙' if mode == 'ngu' else '⏻'} Bật chế độ {MODE_LABEL[mode]} khi xong (tick từ {tu}): "
                    f"hàng đợi xong hết + rảnh {DELAY_MIN[mode]} phút. Huỷ: bỏ tick trên trang.")
         elif counting:
             q.note("✖ Đã huỷ đếm ngược ngủ/tắt máy.")
