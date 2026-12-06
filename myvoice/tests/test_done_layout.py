@@ -64,10 +64,22 @@ class DoanDoneTests(unittest.TestCase):
         self.assertEqual(doan.don_vao_done(B).read_bytes(), b"moi")
         # Chưa có gì thì None; bản thử để nguyên chỗ.
         self.assertIsNone(doan.don_vao_done(self.tmp / "K" / "K_x0.8"))
+        # 06/12/2026 (user): bản thử không vào DONE/ nhưng đổi sang tên riêng BAN_THU_XONG_x0.8.mp4
+        # cùng thư mục thu3p/ cho dễ nhận giữa đống file trung gian; tên cũ _sub.mp4 vẫn tìm được.
         T = self.tmp / "Phim" / "thu3p" / "Phim_thu3p_x0.8"
-        t = _tao(Path(f"{T}_sub.mp4"))
-        self.assertEqual(doan.don_vao_done(T), t)
+        t = _tao(Path(f"{T}_sub.mp4"), b"thu")
+        xong = T.parent / "BAN_THU_XONG_x0.8.mp4"
+        self.assertEqual(doan.ten_thu_xong(T), "BAN_THU_XONG_x0.8.mp4")
+        self.assertEqual(doan.don_vao_done(T), xong)
+        self.assertFalse(t.exists())
+        self.assertEqual(xong.read_bytes(), b"thu")
+        self.assertEqual(doan.thu_xong(T), xong)
+        self.assertEqual(doan.don_vao_done(T), xong)                 # gọi lại khi đã đổi tên: trả bản đã có
         self.assertFalse((T.parent / "DONE").exists())
+        xong.unlink()
+        self.assertIsNone(doan.thu_xong(T))
+        _tao(Path(f"{T}_sub.mp4"))
+        self.assertEqual(doan.thu_xong(T), Path(f"{T}_sub.mp4"))      # bản thử dựng trước 06/12 vẫn nhận
 
 
 class StepsLayoutTests(unittest.TestCase):

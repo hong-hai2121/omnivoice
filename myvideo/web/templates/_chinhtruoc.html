@@ -60,6 +60,13 @@
               {{ 'disabled' if b.dang }}
               title="{{ 'Đang xem bản này' if b.dang else 'Chuyển sang xem bản này (các mức đang kéo dở mà chưa 💾 sẽ về lại số đã lưu)' }}">{{ b.nhan }}</button>
     {% endfor %}
+    {% if m.thu_dir %}
+    {# 📋 Thư mục bản thử (06/12/2026, user yêu cầu): chép đường dẫn thư mục <tên>/thu3p/ (clip
+       đã cắt + bản thử từng tốc độ) — cùng cơ chế data-copy như 📋 Link ở bảng. #}
+    <button type="button" class="small copylink" data-copy="{{ m.thu_dir }}"
+            data-nhan="Đã copy thư mục bản thử: {{ m.thu_dir }}"
+            title="📋 Chép đường dẫn THƯ MỤC chứa bản thử 3 phút của video này (clip gốc đã cắt + bản thử ở từng tốc độ) vào clipboard — dán vào hộp Open của tool khác&#10;{{ m.thu_dir }}">📋 Thư mục bản thử</button>
+    {% endif %}
     {% if m.v_dung %}
     {# ▶ mở bằng trình phát ngoài (03/12/2026): xem bản đã dựng to, rõ, không vướng khung. #}
     <button type="button" class="small xemvideo" hx-post="/mo-banthu"

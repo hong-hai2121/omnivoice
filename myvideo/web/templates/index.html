@@ -220,6 +220,12 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
           <input name="chia_phut" id="chiaPhut" type="number" min="10" max="180" step="5"
                  value="{{ (settings.chia_goc_phut or '60') if chia_kieu == 'goc' else (settings.chiadoan_phut or '30') }}" style="width:72px"
                  title="Cỡ đoạn mong muốn (phút). Cắt gốc trước: phút theo video GỐC, chia đều rồi dời tới khoảng lặng gần nhất (đoạn 55–65 phút là bình thường); video ngắn hơn 1,5×N phút không cắt gốc mà chia theo cách cũ 30 phút. Cách cũ: phút theo video đã chậm, muộn nhất N+5 phút."> phút</span>
+          {# ⏩ 06/12/2026 (user): từng đoạn làm chậm 0,8 → dịch + gắn sub ④ xong → tăng tốc X rồi
+             mới 🧩 ghép bản chính. Khoá ghep_tocdo, cả hai lối chia; video không chia không đụng. #}
+          <span style="display:inline-flex; gap:4px; align-items:center" title="Mỗi đoạn sau khi dựng ④ xong (đã dịch, đã gắn sub, đã lồng tiếng) được tăng tốc cả hình lẫn tiếng X lần (giữ cao độ giọng) rồi mới ghép thành bản chính. Ví dụ làm chậm 0,8 rồi tăng 1,15 → bản chính ≈ 0,92 tốc độ phim gốc. 1 = không tăng. Chỉ áp cho video có chia đoạn; hai bản dọc có ô tăng tốc riêng bên dưới.">
+            ⏩ rồi tăng tốc từng đoạn đã dựng ×
+            <input name="ghep_tocdo" type="number" min="1" max="2" step="0.05"
+                   value="{{ settings.ghep_tocdo if settings.ghep_tocdo else '1.15' }}" style="width:72px"> trước khi ghép</span>
         </span>
       </label>
       <label class="field">
@@ -1183,6 +1189,27 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   datMo();
   document.body.addEventListener("htmx:afterSwap", datMo);
   document.body.addEventListener("htmx:oobAfterSwap", datMo);
+  // ▾ Xem N đoạn (06/12/2026): hàng cha có nút data-xo=<gốc> → bật/tắt hàng con tr.doanrow[data-cua=<gốc>]
+  //   (bảng tiến độ từng đoạn). Nhớ theo gốc trong sessionStorage vì bảng thay 5 giây/lần.
+  const xoKhoa = goc => "mvidXo:" + goc;
+  const datXo = () => {
+    document.querySelectorAll("tr.doanrow[data-cua]").forEach(tr => {
+      const mo = sessionStorage.getItem(xoKhoa(tr.dataset.cua)) === "1";
+      tr.hidden = !mo;
+      const nut = document.querySelector(`button[data-xo="${CSS.escape(tr.dataset.cua)}"]`);
+      if (nut) { nut.classList.toggle("mo", mo); nut.textContent = (mo ? "▴ Thu lại " : "▾ Xem ") + nut.textContent.replace(/^[▾▴] (Xem|Thu lại) /, ""); }
+    });
+  };
+  document.addEventListener("click", e => {
+    const b = e.target.closest ? e.target.closest("button[data-xo]") : null;
+    if (!b) return;
+    const goc = b.dataset.xo, mo = sessionStorage.getItem(xoKhoa(goc)) !== "1";
+    sessionStorage.setItem(xoKhoa(goc), mo ? "1" : "0");
+    datXo();
+  });
+  datXo();
+  document.body.addEventListener("htmx:afterSwap", datXo);
+  document.body.addEventListener("htmx:oobAfterSwap", datXo);
 
   // (3) Nút 🎛 Chỉnh trước (đầu bảng, cạnh 📂 Mở thư mục): mở khung xem trước
   //     của video ĐANG TICK ngay dưới bảng. Tick nhiều thì lấy hàng trên cùng.

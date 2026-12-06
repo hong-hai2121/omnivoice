@@ -297,6 +297,7 @@ def _flags_doan(B: str, r: dict) -> dict:
     g = doan.goc_dir(B)
     r["goc_dir"] = str(g) if g.is_dir() else ""
     xong = {k: 0 for k in ORDER}
+    so = (doan.doc_so(B) or {}).get("doan") or []
     for k, C in enumerate(doan.cac_doan(B), 1):
         d = {"k": k, "ten": C.name,
              "cham": os.path.isfile(f"{C}.mp4") and os.path.isfile(f"{C}.srt"),
@@ -305,6 +306,14 @@ def _flags_doan(B: str, r: dict) -> dict:
              "gan": os.path.isfile(f"{C}_sub.mp4")}
         for b in ORDER:
             xong[b] += int(d[b])
+        d["ok"] = sum(int(d[b]) for b in ORDER)
+        # 06/12/2026: bảng sổ xuống từng đoạn (user) — tên file gốc + độ dài đoạn gốc (phút) từ sổ.
+        m = so[k - 1] if k - 1 < len(so) and isinstance(so[k - 1], dict) else {}
+        d["goc"] = str(m.get("goc") or "")
+        try:
+            d["phut"] = max(0.0, (float(m["den_goc"]) - float(m["tu_goc"])) / 60) if "den_goc" in m else 0.0
+        except (TypeError, ValueError):
+            d["phut"] = 0.0
         r["doan_tt"].append(d)
     r["doan_xong"] = xong
     return r
@@ -461,12 +470,25 @@ def _base_rel(base: Path) -> str:
         return base.as_posix()
 
 
-def _boc_doan(B: str, key: str, argv: list[str], bo_qua_da_xong: bool) -> list[str]:
+def toc_ghep(s: dict) -> str:
+    """⏩ Tăng tốc TỪNG ĐOẠN đã dựng ④ xong trước khi ghép (06/12/2026, user: đoạn làm chậm 0,8,
+    dịch + gắn sub xong thì tăng 1,15 rồi mới ghép thành bản chính; ô chỉnh ở ✂ Video dài).
+    Trả "1.15" dạng chuỗi gọn, "" khi ≤ 1 (không tăng). Chỉ áp cho video CÓ chia đoạn."""
+    try:
+        x = float(str(s.get("ghep_tocdo") or "1").replace(",", "."))
+    except ValueError:
+        return ""
+    return f"{min(2.0, x):g}" if x > 1.0 + 1e-6 else ""
+
+
+def _boc_doan(B: str, key: str, argv: list[str], bo_qua_da_xong: bool, toc_doan: str = "") -> list[str]:
     """Bọc lệnh một bước ②③④ qua chay_doan.py: video đã chia đoạn (sổ _doan.json
     do bước ① ghi) thì chạy từng đoạn rồi ghép; chưa chia thì chạy y nguyên —
-    nên lúc xếp hàng đợi KHÔNG cần biết video có bị chia hay không."""
+    nên lúc xếp hàng đợi KHÔNG cần biết video có bị chia hay không. `toc_doan`
+    (bước ④) → chay_doan tự thêm --toc-do cho từng đoạn KHI video có chia."""
     return ([_python(), "-u", str(BASE_DIR / "chay_doan.py"), "--base", B, "--buoc", key]
-            + (["--bo-qua-da-xong"] if bo_qua_da_xong else []) + ["--"] + argv)
+            + (["--bo-qua-da-xong"] if bo_qua_da_xong else [])
+            + (["--toc-doan", toc_doan] if toc_doan else []) + ["--"] + argv)
 
 
 def _steps_for(keys: list[str], src: str, base: Path, s: dict,
@@ -673,11 +695,15 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                      "④ Chỉ che mờ sub gốc")
             if s.get("cpu"):
                 argv.append("--cpu")
+        if k == "gan" and doan_k and toc_ghep(s):
+            # ⏩ Đoạn của lối cắt gốc trước: tăng tốc ngay trong ④ của đoạn, 🧩 ghép chỉ nối.
+            argv += ["--toc-do", toc_ghep(s)]
         if k in ("dich", "giong", "gan") and not doan_k:
             # Bọc qua chay_doan.py (xem _boc_doan): ⏩ bỏ qua đoạn đã xong, nút
             # bấm tay chạy lại mọi đoạn. Bước dọc phía dưới nối thêm --khung doc
             # vào đuôi → rơi đúng vào lệnh bên trong, chay_doan tự hiểu là bản dọc.
-            argv = _boc_doan(B, k, argv, bo_qua_da_xong)
+            # Lối chia sau ①: --toc-doan để chay_doan tăng tốc từng đoạn ④ khi video có chia.
+            argv = _boc_doan(B, k, argv, bo_qua_da_xong, toc_ghep(s) if k == "gan" else "")
         extra = {}
         if k == "seo":
             extra.update(extra_seo)
@@ -800,7 +826,7 @@ def _doc_bien_the(k: str, src: str, base: Path, s: dict) -> list[str]:
         if bo:
             bo = False
             continue
-        if a in ("--vitri", "--outro"):
+        if a in ("--vitri", "--outro", "--toc-do"):   # --toc-do: bản dọc có tốc độ riêng (doc_tocdo)
             bo = True
             continue
         argv.append(a)

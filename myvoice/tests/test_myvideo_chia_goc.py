@@ -145,6 +145,23 @@ class ChiGhepTests(unittest.TestCase):
         for k, c in enumerate(cues):   # mốc cộng theo thời lượng thật từng đoạn (~60 s)
             self.assertAlmostEqual(c[0], 1 + 60 * k, delta=3)
 
+    def test_toc_doan_them_vao_lenh_4_tung_doan(self):
+        """⏩ 06/12/2026 (user): lối chia sau ① — chay_doan nhận --toc-doan 1.15 và thêm --toc-do
+        1.15 vào lệnh ④ của TỪNG đoạn (video không chia thì không); 1 / đã có --toc-do thì thôi."""
+        sys.path.insert(0, str(MYVIDEO))
+        import chay_doan
+        self.assertEqual(chay_doan.them_toc_doan(["a", "b"], "1.15"), ["a", "b", "--toc-do", "1.15"])
+        self.assertEqual(chay_doan.them_toc_doan(["a"], "1"), ["a"])
+        self.assertEqual(chay_doan.them_toc_doan(["a"], "xx"), ["a"])
+        self.assertEqual(chay_doan.them_toc_doan(["a", "--toc-do", "1.3"], "1.15"), ["a", "--toc-do", "1.3"])
+        # Chạy thật: lệnh ④ giả in argv — 4 đoạn đều có --toc-do 1.15 (thiếu _sub.mp4 nên rc 1, không ghép).
+        r = subprocess.run([PY, "-I", str(MYVIDEO / "chay_doan.py"), "--base", str(self.out / "video_x0.8"),
+                            "--buoc", "gan", "--toc-doan", "1.15", "--",
+                            PY, "-c", "import sys; print('ARGV', sys.argv[1:])", f"{self.out / 'video_x0.8'}.mp4"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        self.assertEqual(r.stdout.count("'--toc-do', '1.15'"), 4, r.stdout + r.stderr)
+        self.assertIn("doan03_x0.8.mp4", r.stdout)
+
     def test_tatca_thieu_dich_thi_bao_nhung_van_ghep_cham(self):
         r = self._ghep("tatca")
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -209,6 +226,43 @@ class StepsGocTests(unittest.TestCase):
             self.assertNotIn("chay_doan.py", " ".join(x.argv), x.label)
             self.assertIsNone(x.on_success)
         self.assertIn(str(self.out / "Phim Dai" / "doan01_x0.8.srt"), steps[2].argv)
+
+    def test_tang_toc_tung_doan_truoc_khi_ghep(self):
+        """⏩ 06/12/2026 (user: "tách ra làm nhiều video nhỏ tốc độ 0.8, dịch + gắn sub xong thì tăng
+        115% rồi mới ghép; chỉnh được ở web"): lối cắt gốc trước → ④ của TỪNG đoạn có --toc-do
+        1.15, ①②③ và 🧩 ghép không; ô ghep_tocdo = 1 → không; bản dọc giữ tốc độ riêng (doc_tocdo);
+        lối chia sau ① → vỏ chay_doan mang --toc-doan; ô form lưu vào ghep_tocdo."""
+        _, steps, err = st.build("tatca", str(NGUON), self.s)
+        self.assertEqual(err, "")
+        bon = [x for x in steps if x.label.startswith("④") and "· đoạn" in x.label]
+        self.assertEqual(len(bon), 4)
+        for x in bon:
+            self.assertEqual(x.argv[x.argv.index("--toc-do") + 1], "1.15", x.label)
+            self.assertEqual(x.argv.count("--toc-do"), 1)
+        for x in steps:
+            if not (x.label.startswith("④") and "· đoạn" in x.label):
+                self.assertNotIn("--toc-do", x.argv, x.label)
+                self.assertNotIn("--toc-doan", x.argv, x.label)
+        _, steps1, _ = st.build("tatca", str(NGUON), dict(self.s, ghep_tocdo="1"))
+        self.assertFalse(any("--toc-do" in x.argv for x in steps1))
+        _, steps2, _ = st.build("tatca", str(NGUON), dict(self.s, ghep_tocdo="1,3"))   # dấu phẩy
+        self.assertEqual(next(x.argv[x.argv.index("--toc-do") + 1] for x in steps2 if "--toc-do" in x.argv), "1.3")
+        # Bản dọc dựng từ bản ghép ① (chưa tăng tốc): --toc-do duy nhất = doc_tocdo, không lấy ghep_tocdo.
+        argv_doc = st._doc_bien_the("short", str(NGUON), self.base, dict(self.s, doc_tocdo="1.05", xuat_short=True))
+        self.assertEqual(argv_doc.count("--toc-do"), 1)
+        self.assertEqual(argv_doc[argv_doc.index("--toc-do") + 1], "1.05")
+        # Lối chia sau ① (cách cũ): vỏ chay_doan nhận --toc-doan, lệnh ④ bên trong KHÔNG có --toc-do.
+        s_sau = dict(self.s, chia_goc=False, chiadoan=True)
+        argv = st._steps_for(["gan"], str(NGUON), self.base, s_sau)[0].argv
+        vo, trong = argv[:argv.index("--")], argv[argv.index("--") + 1:]
+        self.assertEqual(vo[vo.index("--toc-doan") + 1], "1.15")
+        self.assertNotIn("--toc-do", trong)
+        self.assertNotIn("--toc-doan", st._steps_for(["giong"], str(NGUON), self.base, s_sau)[0].argv)
+        # Ô form: lưu cùng ✂ Video dài; trang có ô; rỗng → 1.15; ngoài 1–2 kẹp lại.
+        self.assertEqual(sv._chia_tu_form({"chia_kieu": "goc", "chia_phut": "60", "ghep_tocdo": "1.25"}.get)["ghep_tocdo"], "1.25")
+        self.assertEqual(sv._chia_tu_form({"chia_kieu": "khong", "ghep_tocdo": "5"}.get)["ghep_tocdo"], "2")
+        self.assertNotIn("ghep_tocdo", sv._chia_tu_form({"chia_kieu": "goc", "chia_phut": "60"}.get))
+        self.assertIn('name="ghep_tocdo"', self.c.get("/").text)
 
     def test_video_ngan_hoac_tat_o_thi_nhu_cu(self):
         s = dict(self.s, chia_goc_phut="60")
@@ -284,8 +338,33 @@ class StepsGocTests(unittest.TestCase):
         self.assertEqual(chips, ["xong", "dang", "chua", "chua"], chips)
         self.assertIn("đang đoạn <b>2/4</b>", h)
         self.assertIn(">1/4</span>", h)                          # ô ①: 1/4 đoạn xong
-        self.assertIn("⏳ đoạn 2", h)                             # ô ②: đang đoạn 2
+        self.assertIn("lô 3/9", h)                                # ô ②: 🔄 33% lô 3/9 · đoạn 2 (06/12/2026)
+        self.assertIn("<b>33%</b>", h)
+        self.assertIn("đoạn 2</span>", h)
         self.assertIn("· đoạn 2/4", h)                           # cột ⏱ Trạng thái ghi nhãn bước
+        # ▾ Sổ xuống (06/12/2026): nút ở hàng cha + hàng con ẩn sẵn với bảng từng đoạn.
+        self.assertIn("▾ Xem 4 đoạn", h)
+        self.assertRegex(h, r'<tr class="doanrow" data-cua="[^"]*video_x0\.8" hidden>')
+        con = h[h.index('class="doanbang"'):]
+        con = con[:con.index("</table>")]
+        dong = re.findall(r'<tr class="(dang|loi|xong|)">', con)
+        self.assertEqual(dong, ["xong", "dang", "", ""], dong)
+        self.assertIn("doan01.mp4", con)
+        self.assertIn("phút gốc", con)
+        self.assertEqual(con.count("✔"), 4 + 1)                   # đoạn 1: ①②③④ ✔ + "xong trọn"
+        self.assertIn("🔄 33%", con)                              # đoạn 2, ô ②: đang chạy + % từ tail
+        self.assertIn("🔄 đang ② Dịch Gemini → SRT tiếng Việt", con)
+        self.assertIn("⏳ chưa bắt đầu", con)
+        self.assertIn(str(self.base.parent / doan.GOC_TEN) + "\\doan03.mp4", con)
+
+    def test_phan_dang_lam_tu_dong_cuoi(self):
+        """🔄 06/12/2026: server._phan_tu đọc phần đang làm theo bước từ vài dòng cuối."""
+        self.assertEqual(sv._phan_tu(["⏳  54.6%  [12:30] 他说的对"], "① Chậm"), ("tới 12:30", 54))
+        self.assertEqual(sv._phan_tu(["📤 Gửi lô 3/9 (40 câu)..."], "② Dịch"), ("lô 3/9", 33))
+        self.assertEqual(sv._phan_tu(["  ⏳  54.6%  [212/388] câu 215: 'x'"], "③ Tạo giọng"), ("câu 212/388", 54))
+        self.assertEqual(sv._phan_tu(["⏳  40.0%  [24:00/60:00] đã dựng"], "④ Vẽ sub"), ("dựng tới 24:00 / 60:00", 40))
+        self.assertEqual(sv._phan_tu(["frame= 120 fps=24"], "④ Vẽ sub"), ("", None))
+        self.assertEqual(sv._phan_tu([], "🧩 Ghép"), ("", None))
 
     def test_luu_o_chia_kieu(self):
         g = {"chia_kieu": "goc", "chia_phut": "90"}.get

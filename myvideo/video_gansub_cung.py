@@ -422,6 +422,47 @@ def loc_che(vung, bat=""):
             f"[goc][dai]overlay={x0}:{y0}{bat}")
 
 
+_FF_TIME = re.compile(r"\btime=\s*(\d+):(\d\d):(\d\d(?:\.\d+)?)")
+
+
+def thoi_luong(video) -> float:
+    """Thời lượng (giây) của file media theo ffprobe; lỗi → 0."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "csv=p=0", str(video)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        return max(0.0, float(r.stdout.strip() or 0))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
+
+
+def chay_ffmpeg(cmd, cwd, tong_s: float = 0.0) -> int:
+    """Chạy ffmpeg và đổi dòng -stats (time=hh:mm:ss) thành '⏳ xx.x%  [mm:ss]' in ra stdout
+    (06/12/2026, user: tập lớn phải thấy bước ④ đã dựng tới đâu ở bảng web — server đọc % từ
+    vài dòng cuối). Dòng stderr khác (cảnh báo, lỗi) in nguyên. tong_s = độ dài ĐẦU RA (giây);
+    0 = không biết → chỉ in mốc thời gian. Trả mã thoát."""
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace")
+    import time as _t
+    moc = 0.0
+    for line in p.stderr:                      # text mode: '\r' của -stats cũng tách dòng
+        m = _FF_TIME.search(line)
+        if m:
+            if _t.monotonic() - moc < 1.0:     # mỗi giây một dòng là đủ, khỏi ngập log
+                continue
+            moc = _t.monotonic()
+            s = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+            mm, ss = divmod(int(s), 60)
+            if tong_s > 0:
+                print(f"⏳ {min(100.0, s / tong_s * 100):5.1f}%  [{mm:02d}:{ss:02d}/{int(tong_s) // 60:02d}:{int(tong_s) % 60:02d}] đã dựng",
+                      flush=True)
+            else:
+                print(f"⏳ đã dựng tới [{mm:02d}:{ss:02d}]", flush=True)
+        elif line.strip() and not line.startswith(("frame=", "size=")):
+            print(line.rstrip(), flush=True)
+    return p.wait()
+
+
 def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
          zoom=0, doc=False, nhac=None, nhac_db=-18.0, logo=None, khung_vien=None,
          goc_db=None, goc_norm=False, tts_db=0.0, che_khoang=None, luuy_ass=None,
@@ -734,12 +775,16 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
         return subprocess.run(build_cmd(False), cwd=cwd).returncode == 0
     use_gpu = (not force_cpu) and has_nvenc()
     print("🎬 Encode:", "GPU (h264_nvenc)" if use_gpu else "CPU (libx264)")
+    # Độ dài ĐẦU RA để quy time= của ffmpeg ra %: nguồn / tốc độ, cắt ở --den nếu có.
+    tong_ra = thoi_luong(video) / float(toc_do or 1.0)
+    if den:
+        tong_ra = min(tong_ra, float(den) / float(toc_do or 1.0)) if tong_ra else float(den) / float(toc_do or 1.0)
     try:
-        r = subprocess.run(build_cmd(use_gpu), cwd=cwd)
-        if r.returncode != 0 and use_gpu:
+        rc = chay_ffmpeg(build_cmd(use_gpu), cwd, tong_ra)
+        if rc != 0 and use_gpu:
             print("   GPU lỗi, chuyển sang CPU (libx264)…")
-            r = subprocess.run(build_cmd(False), cwd=cwd)
-        return r.returncode == 0
+            rc = chay_ffmpeg(build_cmd(False), cwd, tong_ra)
+        return rc == 0
     finally:
         for p in (tmp_ass, fc_file):
             if p is not None:

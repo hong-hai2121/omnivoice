@@ -104,6 +104,14 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertEqual(self.xep, [])                           # …và CHƯA xếp việc gì vào hàng đợi
         self.assertIn("clip gốc 3 phút đầu", panel)
         self.assertIn("🧪 Chạy thử 3 phút ở tốc độ 0.7x (nhận diện + dịch + lồng tiếng + dựng sub)", panel)
+        # 📋 Thư mục bản thử (06/12/2026): khung + hàng chờ ở bảng đều có nút chép đường dẫn <tên>/thu3p.
+        self.assertIn('data-copy="' + str(clip.parent) + '"', panel)
+        self.assertIn("📋 Thư mục bản thử", panel)
+        self.assertEqual(sv._thu_dir("Tap Moi"), str(clip.parent))
+        self.assertEqual(sv._thu_dir("../x"), "")
+        bang = self.c.get("/partials/bang").text
+        self.assertIn("📋 Thư mục bản thử", bang)
+        self.assertIn('data-copy="' + str(clip.parent) + '"', bang)
         m = sv._ct_muc(self.mid)
         self.assertEqual((m["loai"], m["w"], m["h"], m["co_thu"]), ("clip", 320, 180, False))
         self.assertFalse(m["co_vung"])
@@ -497,12 +505,19 @@ class ChinhTruocTests(unittest.TestCase):
         # ④ của bản thử xong → <thu>_sub.mp4: khung mở BẢN ĐÃ DỰNG mặc định, không kèm giọng rời,
         # tắt mô phỏng (DA_DUNG), dấu ban_thu theo file mới hơn; vẫn chọn lại được bản ① + giọng.
         import os
+        # 06/12/2026 (user): bản thử đã dựng mang tên riêng thu3p/BAN_THU_XONG_x0.7.mp4 (chay_doan
+        # đổi tên từ <thu>_sub.mp4 sau ④ — doan.don_vao_done); tên cũ _sub.mp4 vẫn nhận.
+        xong = tb.parent / st.doan.ten_thu_xong(tb)
+        self.assertEqual(xong.name, "BAN_THU_XONG_x0.7.mp4")
         shutil.copy(self.src, f"{tb}_sub.mp4")
+        self.assertEqual(st.doan.don_vao_done(tb), xong)
+        self.assertFalse(Path(f"{tb}_sub.mp4").exists())
         t_dung = int(Path(f"{tb}_vi_audio.wav").stat().st_mtime) + 500
-        os.utime(f"{tb}_sub.mp4", (t_dung, t_dung))
+        os.utime(xong, (t_dung, t_dung))
         md = sv._ct_muc(self.mid)
         self.assertEqual((md["loai"], md["video"], md["audio"], md["ban_thu"]),
-                         ("dung", Path(f"{tb}_sub.mp4"), None, t_dung))
+                         ("dung", xong, None, t_dung))
+        self.assertEqual(sv._ban_thu_xong("Tap Moi"), xong)
         self.assertEqual([b["key"] for b in md["cac_ban"]], ["clip", "dung", "thu", "nguon"])
         self.assertEqual(md["base_do"], tb.relative_to(self.out).as_posix())   # dò trên video ①, không phải _sub
         pd = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
@@ -513,8 +528,11 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertIn("🔁 Làm lại bản thử 3 phút 0.7x theo cài đặt mới", pd)
         self.assertEqual(sv._ct_muc(self.mid, "thu")["loai"], "thu")
         self.assertIn("const DA_DUNG = false;", self.c.get("/partials/chinhtruoc", params={"id": self.mid, "xem": "thu"}).text)
-        Path(f"{tb}_sub.mp4").unlink()
+        xong.unlink()
         self.assertEqual(sv._ct_muc(self.mid)["loai"], "thu")
+        shutil.copy(self.src, f"{tb}_sub.mp4")                   # bản thử dựng kiểu cũ vẫn mở được
+        self.assertEqual(sv._ct_muc(self.mid)["loai"], "dung")
+        Path(f"{tb}_sub.mp4").unlink()
         # Chạy thử lại ghi đè file cùng tên → địa chỉ phát kèm dấu giờ sửa (khỏi dính bản cũ trong
         # bộ đệm trình duyệt), và dấu ban_thu đổi theo để khung biết đã có bản mới.
         import os

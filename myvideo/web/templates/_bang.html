@@ -149,7 +149,9 @@
           {% with tt = c.tt if c.tt is defined else {"kind": ""} %}{% include "_trangthai.html" %}{% endwith %}
           <td class="no" colspan="8" style="text-align:left">{%
             if c.co_thu %}⏳ chưa chạy cả bài · <span class="nhanthu">🧪 đã có bản thử 3 phút</span>{%
-            else %}⏳ mới nạp, chưa chạy bước nào{% endif %}{%
+            else %}⏳ mới nạp, chưa chạy bước nào{% endif %}{% if c.thu_dir %} <button type="button" class="mini copylink" data-copy="{{ c.thu_dir }}"
+                    data-nhan="Đã copy thư mục bản thử: {{ c.thu_dir }}"
+                    title="📋 Chép đường dẫn THƯ MỤC chứa bản thử 3 phút (clip đã cắt + bản thử các tốc độ) vào clipboard — dán vào hộp Open của tool khác&#10;{{ c.thu_dir }}">📋 Thư mục bản thử</button>{% endif %}{%
             if c.link and not c.co_tep %} · link chưa tải về máy{%
             elif not c.co_tep %} · ⚠️ không thấy file{% endif %}
             — tick rồi bấm <b>▶ Chạy</b> (cả bài) hoặc <b>🎛 Chỉnh trước</b>{% if c.co_thu %} để xem lại bản thử{% endif %}</td>
@@ -182,7 +184,9 @@
             %}<span class="nhanthu">✂ chỉ còn clip 3 phút đã cắt</span>
             của 🎛 Chỉnh trước, video này không còn gì khác trong output — bấm 🗑 để dọn{% else
             %}<span class="nhanthu">🧪 chỉ có bản thử 3 phút</span>
-            chưa chạy cả bài — tick rồi bấm <b>🎛 Chỉnh trước</b> để chỉnh lại{% endif %}</td>
+            chưa chạy cả bài — tick rồi bấm <b>🎛 Chỉnh trước</b> để chỉnh lại{% endif %}{% if t.thu_dir %} <button type="button" class="mini copylink" data-copy="{{ t.thu_dir }}"
+                    data-nhan="Đã copy thư mục bản thử: {{ t.thu_dir }}"
+                    title="📋 Chép đường dẫn THƯ MỤC chứa bản thử 3 phút (clip đã cắt + bản thử các tốc độ) vào clipboard — dán vào hộp Open của tool khác&#10;{{ t.thu_dir }}">📋 Thư mục bản thử</button>{% endif %}</td>
           <td>
             <button type="button" class="ghost small danger"
                     hx-post="/xoa-thu" hx-vals='{{ {"ten": t.ten} | tojson }}'
@@ -223,7 +227,10 @@
                hx-get="/partials/socau?base={{ r.base | urlencode }}"
                hx-target="#socau" hx-swap="innerHTML"
                title="{{ r.base }}{% if r.doan %} — video dài đã chia {{ r.doan }} đoạn, các bước chạy từng đoạn rồi ghép; cờ bên phải tính theo bản ghép cả bài{% endif %}
-Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ r.ten if r.ten is defined and r.ten else r.base }}</a>{% if r.toc is defined and r.toc %} <span class="hint" title="tốc độ sau khi làm chậm">×{{ r.toc }}</span>{% endif %}{% if r.doan and not r.chia_goc %} <span class="hint">✂{{ r.doan }}</span>{% endif %}
+Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ r.ten if r.ten is defined and r.ten else r.base }}</a>{% if r.toc is defined and r.toc %} <span class="hint" title="tốc độ sau khi làm chậm">×{{ r.toc }}</span>{% endif %}{% if r.doan and not r.chia_goc %} <span class="hint">✂{{ r.doan }}</span>{% endif %}{% if r.thu_dir is defined and r.thu_dir %}
+            <span class="nhanthu" title="Video này có bản thử 3 phút của 🎛 Chỉnh trước">🧪</span> <button type="button" class="mini copylink" data-copy="{{ r.thu_dir }}"
+                    data-nhan="Đã copy thư mục bản thử: {{ r.thu_dir }}"
+                    title="📋 Chép đường dẫn THƯ MỤC chứa bản thử 3 phút (clip đã cắt + bản thử các tốc độ) vào clipboard — dán vào hộp Open của tool khác&#10;{{ r.thu_dir }}">📋 Thư mục bản thử</button>{% endif %}
             {# ✂ DẢI ĐOẠN (06/12/2026, lối cắt gốc trước — xem app.css .doanstrip): mỗi đoạn một ô
                số, màu = đoạn đó tới đâu; ô đang chạy nhấp nháy. 📋 Thư mục gốc copy đường dẫn
                <tên>/goc (user: "copy link đến thư mục, không cần vào chi tiết từng tập .mp4"). #}
@@ -238,6 +245,11 @@ Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ 
                       data-nhan="Đã copy thư mục video gốc: {{ r.goc_dir }}"
                       title="📋 Thư mục gốc: chép đường dẫn thư mục goc/ (chứa video gốc từng đoạn doan01.mp4, doan02.mp4…) vào clipboard — dán vào hộp Open của tool khác rồi chọn đoạn&#10;{{ r.goc_dir }}">📋 Thư mục gốc</button>{% endif %}
               <span class="dnhan">{% if r.doan_dang %}🔄 đang đoạn <b>{{ r.doan_dang }}/{{ r.doan }}</b>{% elif r.sub %}✔ đã ghép cả bài{% else %}xong trọn {{ r.doan_xong.gan }}/{{ r.doan }} đoạn{% endif %}</span>
+              {# ▾ SỔ XUỐNG (06/12/2026, user: "sổ xuống từ thẻ cha biểu thị tiến độ các đoạn con"):
+                 bật/tắt hàng con tr.doanrow ngay dưới (index.html nhớ trạng thái qua sessionStorage
+                 vì bảng thay 5 giây/lần). #}
+              <button type="button" class="mini xo" data-xo="{{ r.base }}"
+                      title="Sổ xuống / thu lại bảng tiến độ từng đoạn của video này (①②③④ đoạn nào xong, đoạn nào đang chạy ở bước nào)">▾ Xem {{ r.doan }} đoạn</button>
             </div>
             {% endif %}</td>
           {# ⏱ Trạng thái (04/12/2026 — xem chú thích đầu file). #}
@@ -250,30 +262,33 @@ Bấm để xem mốc giờ 5 câu đầu: sub gốc ↔ giọng đã tạo">{{ 
             bản ghép cả bài không còn — bấm 🗑 để dọn hết khỏi output, hoặc chạy lại bước ① từ file nguồn</td>
           {% else %}
           {% set dang = tt.buoc[:1] if tt.kind == 'chay' else '' %}
+          {# 🔄 TIẾN ĐỘ TRONG BƯỚC (06/12/2026, user: tập lớn phải thấy từng phần đã làm tới đâu):
+             thanh % + "lô 3/9" / "câu 212/388" / "tới 12:30" / "dựng tới 12:30 / 60:00" — cùng một
+             mẩu cho ô của bước đang chạy (server._phan_tu đọc từ vài dòng cuối). #}
+          {% set td_html %}<span class="tdbuoc" title="{{ tt.buoc }} — {{ tt.dong }}">🔄{% if tt.pct is not none %} <span class="ttbar"><i style="width:{{ tt.pct }}%"></i></span> <b>{{ tt.pct }}%</b>{% endif %}{% if tt.phan %} <span class="tdphan">{{ tt.phan }}</span>{% endif %}{% if r.chia_goc and r.doan_dang %} <span class="hint">đoạn {{ r.doan_dang }}</span>{% endif %}</span>{% endset %}
           {# Video cắt gốc trước chưa ghép: ô ghi "3/5 đoạn" = số đoạn đã xong bước này, kèm
              ⏳ đoạn k khi bước đó đang chạy (06/12/2026). Bản ghép có rồi thì ✔ như thường. #}
           {% set dx = r.doan_xong if r.chia_goc else none %}
           <td class="{{ 'okc' if r.video and r.srt else 'no' }}">{% if r.video and r.srt %}✔{%
-            elif dx %}<span class="dso{{ ' du' if dx.cham == r.doan }}" title="Bước ① đã xong ở {{ dx.cham }}/{{ r.doan }} đoạn">{{ dx.cham }}/{{ r.doan }}</span>{% if dang == '①' %} <span class="nhanthu dangdung">⏳ đoạn {{ r.doan_dang }}</span>{% endif %}{%
-            elif dang == '①' %}<span class="nhanthu dangdung">⏳ đang làm</span>{%
+            elif dx %}<span class="dso{{ ' du' if dx.cham == r.doan }}" title="Bước ① đã xong ở {{ dx.cham }}/{{ r.doan }} đoạn">{{ dx.cham }}/{{ r.doan }}</span>{% if dang == '①' %} {{ td_html }}{% endif %}{%
+            elif dang == '①' %}{{ td_html }}{%
             else %}{{ 'chỉ SRT' if r.srt else ('chỉ video' if r.video else '—') }}{% endif %}</td>
           <td class="{{ 'okc' if r.vi else 'no' }}">{% if r.vi %}✔{%
-            elif dx %}<span class="dso{{ ' du' if dx.dich == r.doan }}" title="Bước ② đã xong ở {{ dx.dich }}/{{ r.doan }} đoạn">{{ dx.dich }}/{{ r.doan }}</span>{% if dang == '②' %} <span class="nhanthu dangdung">⏳ đoạn {{ r.doan_dang }}</span>{% endif %}{%
-            elif dang == '②' %}<span class="nhanthu dangdung">⏳ đang làm</span>{% else %}—{% endif %}</td>
+            elif dx %}<span class="dso{{ ' du' if dx.dich == r.doan }}" title="Bước ② đã xong ở {{ dx.dich }}/{{ r.doan }} đoạn">{{ dx.dich }}/{{ r.doan }}</span>{% if dang == '②' %} {{ td_html }}{% endif %}{%
+            elif dang == '②' %}{{ td_html }}{% else %}—{% endif %}</td>
           <td class="{{ 'okc' if r.audio else 'no' }}">{% if r.audio %}✔{%
-            elif dx %}<span class="dso{{ ' du' if dx.giong == r.doan }}" title="Bước ③ đã xong ở {{ dx.giong }}/{{ r.doan }} đoạn">{{ dx.giong }}/{{ r.doan }}</span>{% if dang == '③' %} <span class="nhanthu dangdung">⏳ đoạn {{ r.doan_dang }}</span>{% endif %}{%
-            elif dang == '③' %}<span class="nhanthu dangdung">⏳ đang làm</span>{% else %}—{% endif %}{%
+            elif dx %}<span class="dso{{ ' du' if dx.giong == r.doan }}" title="Bước ③ đã xong ở {{ dx.giong }}/{{ r.doan }} đoạn">{{ dx.giong }}/{{ r.doan }}</span>{% if dang == '③' %} {{ td_html }}{% endif %}{%
+            elif dang == '③' %}{{ td_html }}{% else %}—{% endif %}{%
             if r.audio %} <a class="ghost small" target="_blank"
                href="/nghe/ketqua?base={{ r.base | urlencode }}"
                title="Nghe audio tiếng Việt đã xếp — duyệt giọng TRƯỚC khi dựng bước ④">🔊</a>{% endif %}</td>
           {# ④ + ▶ Xem video / 🔁 Render lại (25/11/2026 — xem chú thích đầu file). #}
           {% if dx and not r.sub %}
           <td class="no o4"><span class="dso{{ ' du' if dx.gan == r.doan }}" title="Bước ④ đã dựng ở {{ dx.gan }}/{{ r.doan }} đoạn — đủ hết mới 🧩 ghép thành video cả bài">{{ dx.gan }}/{{ r.doan }}</span>{%
-            if dang == '④' %} <span class="nhanthu dangdung">⏳ đoạn {{ r.doan_dang }}</span>{%
+            if dang == '④' %} {{ td_html }}{%
             elif dang == '🧩' %} <span class="nhanthu dangdung">🧩 đang ghép</span>{% endif %}</td>
           {% elif r.dung == 'chay' %}
-          <td class="no o4"><span class="nhanthu dangdung"
-            title="Bước ④ đang dựng video này và ghi đè file _sub.mp4 — mở lúc này là file dở. Tiến độ: tab ⏱ Hàng đợi">⏳ đang render — xong mới xem được</span></td>
+          <td class="no o4" title="Bước ④ đang dựng video này và ghi đè file _sub.mp4 — mở lúc này là file dở">{% if dang == '④' %}{{ td_html }}{% else %}<span class="nhanthu dangdung">⏳ đang render</span>{% endif %}</td>
           {% elif r.sub %}
           <td class="okc o4">✔
             <button type="button" class="mini xemvideo" hx-post="/mo-video"
@@ -381,6 +396,44 @@ Chỉ làm lại bước ④: muốn đổi GIỌNG ĐỌC thì chạy bước �
                     title="Xoá video này = dọn sạch MỌI file của nó trong output: bản ghép, từng đoạn của video dài, bản thử 3 phút + clip của 🎛 Chỉnh trước (chỉ đưa vào Thùng rác, khôi phục được). File nguồn gốc không bị đụng">🗑</button>
           </td>
         </tr>
+        {# ── HÀNG CON: bảng tiến độ từng đoạn (06/12/2026) — ẩn sẵn, nút "▾ Xem N đoạn" ở hàng cha
+           mở ra. Mỗi đoạn một dòng: số thứ tự · file gốc + phút · ①②③④ (✔ xong · 🔄 % + dòng
+           cuối khi đang chạy đúng đoạn/bước đó · ❌ khi hỏng · — chưa) · 📋 chép đường dẫn đoạn. #}
+        {% if r.chia_goc %}
+        {% set buoc_hien = (r.tt.buoc or "")[:1] if r.tt is defined else "" %}
+        <tr class="doanrow" data-cua="{{ r.base }}" hidden>
+          <td colspan="12">
+            <table class="doanbang">
+              <thead><tr><th>Đoạn</th><th style="text-align:left">Video gốc của đoạn</th><th>① Chậm + SRT</th><th>② SRT Việt</th><th>③ Giọng + xếp</th><th>④ Video sub</th><th>Tình trạng</th><th></th></tr></thead>
+              <tbody>
+              {% for d in r.doan_tt %}
+              {% set dang = d.k == r.doan_dang %}{% set loi = d.k == r.doan_loi %}
+              <tr class="{{ 'dang' if dang else ('loi' if loi else ('xong' if d.gan else '')) }}">
+                <td class="no"><b>{{ d.k }}</b>/{{ r.doan }}</td>
+                <td style="text-align:left">{{ d.goc or d.ten }}{% if d.phut %} <span class="hint">{{ '%.0f' % d.phut }} phút gốc</span>{% endif %}</td>
+                {% for b, ky in (("cham", "①"), ("dich", "②"), ("giong", "③"), ("gan", "④")) %}
+                <td class="no dcell {{ 'ok' if d[b] else ('chay' if dang and buoc_hien == ky else ('hong' if loi and buoc_hien == ky else 'chua')) }}">{%
+                  if d[b] %}✔{%
+                  elif dang and buoc_hien == ky %}🔄{% if r.tt.pct is not none %} {{ r.tt.pct }}%{% endif %}{% if r.tt.phan %} <span class="hint">{{ r.tt.phan }}</span>{% endif %}{%
+                  elif loi and buoc_hien == ky %}❌{%
+                  else %}—{% endif %}</td>
+                {% endfor %}
+                <td style="text-align:left" class="dtt">{%
+                  if dang %}🔄 đang {{ r.tt.buoc | replace(' · đoạn ' ~ d.k ~ '/' ~ r.doan, '') }}{% if r.tt.dong %} <span class="hint">{{ r.tt.dong }}</span>{% endif %}{%
+                  elif loi %}❌ hỏng ở {{ r.tt.buoc | replace(' · đoạn ' ~ d.k ~ '/' ~ r.doan, '') }}{% if r.tt.loi is defined and r.tt.loi %} <span class="hint">{{ r.tt.loi }}</span>{% endif %}{%
+                  elif d.gan %}✔ xong trọn ①②③④{%
+                  elif d.ok %}⏳ xong {{ d.ok }}/4 bước, chờ tới lượt{%
+                  else %}⏳ chưa bắt đầu{% endif %}</td>
+                <td><button type="button" class="mini copylink" data-copy="{{ r.goc_dir }}\{{ d.goc or d.ten }}"
+                            data-nhan="Đã copy đường dẫn đoạn {{ d.k }}: {{ r.goc_dir }}\{{ d.goc or d.ten }}"
+                            title="📋 Chép đường dẫn file video gốc của đoạn này">📋</button></td>
+              </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </td>
+        </tr>
+        {% endif %}
         {% endfor %}
       </tbody>
     </table>

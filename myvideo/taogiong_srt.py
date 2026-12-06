@@ -345,7 +345,8 @@ def generate_all(cues, giong, tts_dir, redo=False, sang=0):
         if not text:
             files[i] = None
             continue
-        print(f"  [{n}/{len(todo)}] câu {i + 1}: {text[:50]!r}")
+        # 06/12/2026: in % để bảng web (cột ⏱ / ô ③) thấy bước ③ đã tới câu nào.
+        print(f"  ⏳ {n / len(todo) * 100:5.1f}%  [{n}/{len(todo)}] câu {i + 1}: {text[:50]!r}")
         try:
             sf.write(str(f), giong.doc(model, text, sang), sr)
         except Exception as e:

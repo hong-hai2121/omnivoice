@@ -394,6 +394,27 @@ def la_thu(base) -> bool:
     return goc.lower().endswith(THU_DUOI)
 
 
+THU_XONG = "BAN_THU_XONG"       # 06/12/2026 (user): bản thử 3 phút ĐÃ DỰNG ④ mang tên riêng dễ nhận
+
+
+def ten_thu_xong(base) -> str:
+    """Tên file bản thử đã dựng ④ của gốc thử `base`: "BAN_THU_XONG_x0.8.mp4" (tốc độ lấy từ tag
+    _x… của gốc; không tag → "BAN_THU_XONG.mp4") — nằm cùng thư mục thu3p/, nổi bật giữa đống
+    video_thu3p_x0.8_*.srt/.wav/.ass (user: "đặt tên dễ nhận biết khác với các file khác")."""
+    tags = list(_XTAG_DONE.finditer(Path(base).name))
+    return f"{THU_XONG}{tags[-1].group(0) if tags else ''}.mp4"
+
+
+def thu_xong(base) -> Path | None:
+    """File bản thử đã dựng ④ của gốc thử `base`: tên mới BAN_THU_XONG_x….mp4, không có thì tên
+    cũ <gốc>_sub.mp4 (bản thử dựng trước 06/12/2026); không có gì → None."""
+    B = Path(base)
+    for p in (B.parent / ten_thu_xong(B), B.with_name(B.name + "_sub.mp4")):
+        if p.is_file():
+            return p
+    return None
+
+
 def ten_done(base, hau: str = "_sub.mp4") -> str:
     """Tên file trong DONE/ của thành phẩm <gốc><hau>: gốc kiểu mới → tên cố định dễ hiểu
     (TEN_DONE: _sub.mp4 → youtube.mp4, _1h.mp4 → tiktok.mp4, _short.mp4 → short.mp4);
@@ -421,7 +442,19 @@ def don_vao_done(base, hau: str = "_sub.mp4") -> Path | None:
     B = Path(base)
     src = B.with_name(B.name + hau)
     if la_thu(B):
-        return src if src.is_file() else None
+        # Bản thử: không vào DONE/ nhưng ④ xong thì đổi sang tên riêng dễ nhận (06/12/2026).
+        if hau != "_sub.mp4":
+            return src if src.is_file() else None
+        dst = B.parent / ten_thu_xong(B)
+        if not src.is_file():
+            return dst if dst.is_file() else None
+        try:
+            os.replace(src, dst)
+            print(f"🧪 Bản thử đã dựng → {dst.name}")
+            return dst
+        except OSError as e:
+            print(f"⚠️ Không đổi được tên {src.name} → {dst.name} ({e}) — để nguyên.")
+            return src
     dst = B.parent / DONE_TEN / ten_done(B, hau)
     if not src.is_file():
         return dst if dst.is_file() else None

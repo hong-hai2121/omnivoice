@@ -135,6 +135,19 @@ def chi_ghep(base: Path, cac: list[Path], buoc: str) -> int:
     return 0
 
 
+def them_toc_doan(argv: list[str], toc) -> list[str]:
+    """Lệnh ④ của một đoạn + "--toc-do X" (X > 1, lệnh chưa có --toc-do). Ghép sau đó chỉ nối
+    các đoạn đã tăng tốc nên bản cả bài nhanh đều; bản dọc dựng từ bản ghép ① (chưa tăng tốc)
+    với --toc-do riêng của nó nên không bị tăng hai lần."""
+    try:
+        x = float(str(toc or "1").replace(",", "."))
+    except ValueError:
+        x = 1.0
+    if x <= 1.0 + 1e-6 or "--toc-do" in argv:
+        return list(argv)
+    return list(argv) + ["--toc-do", f"{x:g}"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Chạy một bước cho từng đoạn rồi ghép.")
     ap.add_argument("--base", required=True, help="gốc cả bài, không đuôi (…\\<tên>_x0.7)")
@@ -145,6 +158,10 @@ def main() -> int:
                     help="đoạn đã có kết quả của bước này thì bỏ qua (nút ⏩)")
     ap.add_argument("--chi-ghep", action="store_true",
                     help="không chạy bước nào, chỉ ghép kết quả các đoạn đã có (lối cắt gốc trước)")
+    ap.add_argument("--toc-doan", default="1", metavar="X",
+                    help="⏩ bước gan: thêm --toc-do X vào lệnh ④ của TỪNG ĐOẠN (06/12/2026, user: đoạn làm "
+                         "chậm 0,8 xong dịch + gắn sub thì tăng tốc 1,15 rồi mới ghép); video không chia thì "
+                         "không thêm; 1 = không đổi")
     ap.add_argument("lenh", nargs=argparse.REMAINDER, help="-- rồi lệnh của bước")
     a = ap.parse_args()
     argv = a.lenh[1:] if a.lenh and a.lenh[0] == "--" else a.lenh
@@ -179,6 +196,8 @@ def main() -> int:
         argv_c = list(argv)
         for g in dang_goc:
             argv_c = [s.replace(g, str(C)) for s in argv_c]
+        if a.buoc == "gan":
+            argv_c = them_toc_doan(argv_c, a.toc_doan)
         if argv_c == argv:
             print(f"❌ Lệnh không chứa đường dẫn gốc cả bài ({base}) — không biết thay "
                   "sang đoạn nào. Lệnh phải viết theo gốc cả bài (xem đầu file).")

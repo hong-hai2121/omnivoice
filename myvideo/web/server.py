@@ -129,6 +129,9 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # (không encode), mỗi đoạn chạy trọn ①②③④ rồi ghép. Mặc định BẬT, 60 phút.
                 # chiadoan (cách cũ 30 phút) vẫn giữ làm dự phòng cho video chưa đủ dài để cắt gốc.
                 chia_goc=True, chia_goc_phut="60",
+                # ⏩ 06/12/2026 (user): đoạn làm chậm 0,8 xong ④ thì tăng tốc 1,15 rồi mới 🧩 ghép
+                # bản chính (cả hai lối chia; video không chia không đụng). "1" = không tăng.
+                ghep_tocdo="1.15",
                 # 📱 kèm bản DỌC 9:16 (<B>_doc.mp4) sau bước ④ — mặc định tắt.
                 xuatdoc=False,
                 # 05/12/2026 — hai bản DỌC dẫn xuất sau bước ④ (steps.DOC_BIEN_THE): 📱 Short
@@ -618,18 +621,31 @@ def _tep_thu(base: str) -> list[Path]:
     return _tep_thu_ten(_ten_video(base))                        # giữ nguyên hoa/thường
 
 
+def _thu_dir(ten: str) -> str:
+    """📋 Thư mục chứa bản thử 3 phút của video tên `ten` (06/12/2026, user: "video thử 3p cũng
+    có nút copy folder"): bố cục mới <tên>/thu3p/, cũ output/<tên>_thu3p/; chưa có → ""."""
+    if not ten or ten != Path(ten).name:
+        return ""
+    for d in (OUTPUT_DIR / ten / st.doan.THU_TEN, OUTPUT_DIR / f"{ten}{ct.THU_DUOI}"):
+        if d.is_dir():
+            return str(d)
+    return ""
+
+
 # ── ▶ XEM BẢN THỬ 3 PHÚT bằng trình phát ngoài (03/12/2026) ────────────────────
 # User: xem bản thử trong khung 🎛 thì lớp che mờ / chữ mẫu mô phỏng đè lên video đã
 # dựng, rối; "tách ra, không cần ấn vào chỉnh trước, có nút xem bên ngoài". Bản thử
 # giờ chạy trọn ①②③④ nên có file <tên>_thu3p/<tên>_thu3p_x<tốc độ>_sub.mp4 — nút ở bảng
 # (và ở khung) mở thẳng file đó bằng trình phát của Windows, như ▶ Xem video của cột ④.
 def _ban_thu_xong(ten: str) -> Path | None:
-    """Bản thử 3 phút ĐÃ DỰNG ④ mới nhất của video tên `ten` (tên trần, mọi tốc độ)."""
+    """Bản thử 3 phút ĐÃ DỰNG ④ mới nhất của video tên `ten` (tên trần, mọi tốc độ): tên mới
+    BAN_THU_XONG_x….mp4 (06/12/2026) hoặc tên cũ *_sub.mp4."""
     if not ten or ten != Path(ten).name:
         return None
     try:
         ds = [p for d in (OUTPUT_DIR / ten / st.doan.THU_TEN, OUTPUT_DIR / f"{ten}{ct.THU_DUOI}")
-              if d.is_dir() for p in d.glob("*_sub.mp4") if p.is_file()]
+              if d.is_dir() for mau in (f"{st.doan.THU_XONG}*.mp4", "*_sub.mp4")
+              for p in d.glob(mau) if p.is_file()]
         return max(ds, key=lambda p: p.stat().st_mtime, default=None)
     except OSError:
         return None
@@ -645,7 +661,7 @@ def _dang_thu(ten: str, tt: dict) -> bool:
 
 @app.post("/mo-banthu")
 async def mo_banthu(request: Request, ten: str = Form("")):
-    """▶ Xem bản thử 3 phút: mở <tên>_thu3p_x…_sub.mp4 mới nhất bằng trình phát của
+    """▶ Xem bản thử 3 phút: mở thu3p/BAN_THU_XONG_x….mp4 mới nhất bằng trình phát của
     Windows. Chưa dựng ④ (bản thử cũ chỉ có ①②③) hay chưa có bản thử thì nói rõ phải
     bấm gì; đang chạy thử thì từ chối (file đang ghi)."""
     ten = (ten or "").strip().strip('"')
@@ -761,6 +777,36 @@ def _pct_tu(tail: list[str]) -> int | None:
     return None
 
 
+# 06/12/2026 (user: "tập lớn, lúc làm phải thấy từng phần đã làm tới đâu"): từ vài dòng cuối
+# của bước đang chạy rút ra PHẦN đang làm theo từng bước — ① "⏳ 54.6% [12:30]" (khúc ~3 phút,
+# % theo cả bài) · ② "Gửi lô 3/9" · ③ "⏳ 54.6% [212/388] câu" · ④ "⏳ 54.6% [12:30/60:00] đã
+# dựng" (chay_ffmpeg) · 🧩/✂: dòng cuối. Trả ("nhãn ngắn", % hoặc None).
+_PHAN_LO = re.compile(r"[Ll]ô (\d+)/(\d+)")
+_PHAN_CAU = re.compile(r"\[(\d+)/(\d+)\] câu")
+_PHAN_MOC = re.compile(r"\[(\d{1,3}:\d\d(?:/\d{1,3}:\d\d)?)\]")
+
+
+def _phan_tu(tail: list[str], buoc: str) -> tuple[str, int | None]:
+    pct = _pct_tu(tail)
+    ky = (buoc or "")[:1]
+    for dong in reversed(tail or []):
+        if ky == "②":
+            m = _PHAN_LO.search(dong)
+            if m:
+                a, b = int(m.group(1)), int(m.group(2))
+                return f"lô {a}/{b}", pct if pct is not None else (round(a / b * 100) if b else None)
+        elif ky == "③":
+            m = _PHAN_CAU.search(dong)
+            if m:
+                a, b = int(m.group(1)), int(m.group(2))
+                return f"câu {a}/{b}", pct if pct is not None else (round(a / b * 100) if b else None)
+        elif ky in ("①", "④"):
+            m = _PHAN_MOC.search(dong)
+            if m:
+                return ("tới " if ky == "①" else "dựng tới ") + m.group(1).replace("/", " / "), pct
+    return "", pct
+
+
 def _ngan(dong: str, n: int = 110) -> str:
     dong = " ".join((dong or "").split())
     return dong if len(dong) <= n else dong[:n - 1] + "…"
@@ -786,8 +832,9 @@ def _trangthai_hang(base: str, tt: dict, khop=None) -> dict:
     cur = tt.get("current")
     if cur and khop(cur):
         tail = tt.get("tail") or []
+        phan, pct = _phan_tu(tail, cur.get("step_label") or "")
         return {"kind": "chay", "buoc": cur.get("step_label") or "", "i": cur["step_index"] + 1,
-                "n": cur["step_total"], "tu": cur.get("started") or "", "pct": _pct_tu(tail),
+                "n": cur["step_total"], "tu": cur.get("started") or "", "pct": pct, "phan": phan,
                 "dong": _ngan(tail[-1] if tail else ""), "viec": _ten_viec(cur["title"])}
     for k, j in enumerate(tt.get("pending") or [], 1):
         if khop(j):
@@ -979,11 +1026,13 @@ def _bang_ctx() -> dict:
         r["ten_goc"] = st.ten_goc(r["base"])
         r["co_thu"] = k in thu
         r["thu_xong"] = bool(r["co_thu"] and _ban_thu_xong(r["ten_goc"]))
+        r["thu_dir"] = _thu_dir(r["ten_goc"]) if r["co_thu"] else ""
     cho = _hang_cho(rows, s)
     for c in cho:
         c["co_thu"] = c["khoa"] in thu
         c["ten_goc"] = _tep_nguon(c["src"]).stem
         c["thu_xong"] = bool(c["co_thu"] and _ban_thu_xong(c["ten_goc"]))
+        c["thu_dir"] = _thu_dir(c["ten_goc"])
         # ✕ của hàng chờ sẽ đưa những thứ này vào Thùng rác (clip đã cắt / thư mục thử)
         # → nút phải hỏi lại; chưa có gì trong output thì ✕ chỉ bỏ dòng, khỏi hỏi.
         c["tep_thu"] = bool(_tep_thu_ten(c["ten_goc"]))
@@ -991,7 +1040,8 @@ def _bang_ctx() -> dict:
     da_co = ({st.goc(r["base"]) for r in rows}
              | {c["khoa"] for c in cho})
     chi_thu = [{"id": "base:" + r["base"], "ten": _ten_video(r["base"]), "clip": False,
-                "thu_xong": bool(_ban_thu_xong(_ten_video(r["base"])))}
+                "thu_xong": bool(_ban_thu_xong(_ten_video(r["base"]))),
+                "thu_dir": _thu_dir(_ten_video(r["base"]))}
                for k, r in thu.items() if k not in da_co]
     # Clip 3 phút đã cắt (output/<tên>_thu3p.mp4 — cắt ngay lúc mở khung 🎛) mà video
     # không còn hàng nào: cũng phải hiện, kẻo nằm lại output mà không có chỗ bấm xoá.
@@ -1003,7 +1053,7 @@ def _bang_ctx() -> dict:
                             if d.is_dir() and (d / st.doan.THU_TEN / f"{d.name}{duoi}").is_file()})
     except OSError:
         clip_le = []
-    chi_thu += [{"id": "", "ten": ten, "clip": True} for ten in clip_le
+    chi_thu += [{"id": "", "ten": ten, "clip": True, "thu_dir": _thu_dir(ten)} for ten in clip_le
                 if ten and ten.lower() not in da_co and ten.lower() not in thu]
     # Thanh nút trên bảng (04/12/2026): ⏸ Tạm dừng ↔ ▶ Tiếp theo trạng thái hàng đợi,
     # ⏸/⏹ mờ khi không có việc nào (bảng vẽ lại 5 giây/lần nên luôn kịp).
@@ -1749,13 +1799,13 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
     v_thu, a_thu = _co(thu, ".mp4"), _co(thu, "_vi_audio.wav")
     # 03/12/2026: 🧪 chạy trọn ①②③④ → bản thử ĐÃ DỰNG <thu>_sub.mp4 (sub chữ + che mờ +
     # phóng + tiếng đã trộn) — khung mở bản này mặc định, tắt mô phỏng CSS/Web Audio.
-    v_dung = _co(thu, "_sub.mp4")
+    v_dung = st.doan.thu_xong(thu)          # BAN_THU_XONG_x….mp4 (06/12/2026) hay <thu>_sub.mp4 cũ
     # Hàng nút tốc độ: các nấc của khối ① + mọi tốc độ ĐÃ có bản thử + tốc độ đang chọn.
     # co_giong = tốc độ đó đã có bản thử xem được (giọng đọc hoặc bản dựng ④).
     cac_toc = [{"toc": t, "nhan": f"{t}x", "dang": t == toc,
                 "co_thu": bool(t in cac_thu and _co(OUTPUT_DIR / cac_thu[t]["base"], ".mp4")),
                 "co_giong": bool(t in cac_thu and (_co(OUTPUT_DIR / cac_thu[t]["base"], "_vi_audio.wav")
-                                                   or _co(OUTPUT_DIR / cac_thu[t]["base"], "_sub.mp4")))}
+                                                   or st.doan.thu_xong(OUTPUT_DIR / cac_thu[t]["base"])))}
                for t in sorted({*ct.TOC_DO, *(t for t in cac_thu if t), toc}, key=float)]
     # CLIP GỐC 3 PHÚT (20/11/2026, user chốt luồng): chọn video để chỉnh trước là
     # cắt ngay 3 phút đầu của file nguồn ra output/<tên>_thu3p.mp4 — xem được liền,
@@ -1866,6 +1916,7 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
                          if (loai in ("nguon", "clip") and video is not None and h) else ""),
         "co_thu": bool(a_thu or v_dung),  # đã có bản thử (giọng / bản dựng ④) → nút 🧪 thành "làm lại"
         "v_dung": v_dung,
+        "thu_dir": _thu_dir(goc_ten),       # 📋 Thư mục bản thử (clip + mọi tốc độ đã thử)
         "cac_ban": [{"key": k, "nhan": v[2], "dang": k == loai} for k, v in ban.items()],
         "ban_thu": ban_thu,
         # đầu tiêu đề của VIỆC chạy thử trong hàng đợi (steps.build đặt) — để dò việc đang chạy/đợi.
@@ -2336,13 +2387,14 @@ async def chinhtruoc_thu(request: Request):
 # ── Chạy việc ────────────────────────────────────────────────────────────────
 def _chia_tu_form(g) -> dict:
     kieu = g("chia_kieu")
+    tg = {"ghep_tocdo": _toc_do_doc(g("ghep_tocdo"))} if g("ghep_tocdo") is not None else {}
     if kieu not in ("goc", "sau", "khong"):
         return dict(chiadoan=bool(g("chiadoan")),
-                    chiadoan_phut=_clamp(g("chiadoan_phut"), 10, 120, 30))
+                    chiadoan_phut=_clamp(g("chiadoan_phut"), 10, 120, 30), **tg)
     cu = load_settings()
     ra = dict(chia_goc=(kieu == "goc"), chiadoan=(kieu in ("goc", "sau")),
               chia_goc_phut=cu.get("chia_goc_phut") or "60",
-              chiadoan_phut=cu.get("chiadoan_phut") or "30")
+              chiadoan_phut=cu.get("chiadoan_phut") or "30", **tg)
     # Một ô "phút" dùng chung: thuộc lối đang chọn.
     if kieu == "goc":
         ra["chia_goc_phut"] = _clamp(g("chia_phut"), 20, 180, 60)
