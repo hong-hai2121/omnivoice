@@ -79,6 +79,8 @@ DOC_BIEN_THE = {
 # chính file SRT nó đọc — chạy lẻ bước ② cho video cũ vẫn đúng tiếng của nó.
 TEN_LANG = {"zh": "Trung", "en": "Anh"}
 LABELS = {
+    "catgoc": "✂ Cắt video gốc thành đoạn",      # lối cắt gốc trước (06/12/2026, chia_goc.py)
+    "ghep": "🧩 Ghép các đoạn → bản cả bài",     # chay_doan.py --chi-ghep
     "cham": "① Chậm video + SRT tiếng gốc",
     "dich": "② Dịch Gemini → SRT tiếng Việt",
     "giong": "③ Tạo giọng (OmniVoice) + xếp timeline",
@@ -89,6 +91,7 @@ LABELS = {
     "h1": "📲 Bản dọc <1h (TikTok/Facebook)",
 }
 
+HINHDAN_DIR = BASE_DIR / "hinhdan"          # 🏷 mẫu hình dán che logo (hinhdan_thietke.py)
 _XTAG = re.compile(r"_x\d+(?:\.\d+)?")
 _DOAN_SO = re.compile(r"_d\d{2}(?=_x\d)")      # số đoạn "_d01" chen trước tag tốc độ (doan.py)
 
@@ -173,6 +176,20 @@ def tenchinh(name: str) -> str:
     return (name[:tags[-1].start()] if tags else name).lower()
 
 
+def ten_goc(base) -> str:
+    """TÊN VIDEO (giữ hoa/thường) của một gốc trong output — thay cho `Path(base).name` cắt
+    tag khi tên file không còn mang tên video (06/12/2026, doan.kieu_moi): kiểu mới lấy
+    tên THƯ MỤC ("<tên>/video_x0.8" → "<tên>"; bản thử "<tên>/thu3p/video_thu3p_x0.8" →
+    "<tên>_thu3p" — giữ đuôi thử y như tenchinh của kiểu cũ); kiểu cũ → tên gốc bỏ tag."""
+    rel = _base_rel(Path(base)) if Path(str(base)).is_absolute() else str(base)
+    return doan.ten_hienthi(rel)
+
+
+def goc(base) -> str:
+    """Khoá video viết thường của một gốc — thay cho `tenchinh(Path(base).name)`."""
+    return ten_goc(base).lower()
+
+
 def la_video_cham(name: str) -> bool:
     """Tên (không đuôi) kết thúc ĐÚNG bằng tag _x… → video ra lò từ bước ①.
 
@@ -180,6 +197,12 @@ def la_video_cham(name: str) -> bool:
     của bước ④) thì không — dán cái đó vào ô Nguồn là chạy nhầm."""
     tags = list(_XTAG.finditer(name))
     return bool(tags) and tags[-1].end() == len(name)
+
+
+def _co_ket_qua_cu(goc_cu: Path) -> bool:
+    """Gốc kiểu cũ (…/<tên>_x0.8) đã có video ① hay SRT chưa — không dùng with_suffix vì
+    ".8" trong tag bị coi là đuôi file."""
+    return any(Path(f"{goc_cu}{d}").is_file() for d in (".mp4", ".srt", "_words.json"))
 
 
 def base_for(src: str, speed) -> Path:
@@ -192,11 +215,22 @@ def base_for(src: str, speed) -> Path:
     tags = list(_XTAG.finditer(name))
     if not tags:                       # video gốc mới → thư mục riêng theo tên
         stem = Path(src).stem
+        tag = f"_x{float(speed):g}"
         # 05/12/2026: clip thử <tên>_thu3p.mp4 → nằm TRONG thư mục của video: <tên>/thu3p/
+        # 06/12/2026: file trong thư mục đặt tên kiểu mới (video_x0.8 / video_thu3p_x0.8 —
+        # doan.TEN_PHIM); video đã có kết quả kiểu CŨ (<tên>_x0.8.mp4/.srt) thì giữ kiểu cũ
+        # để chạy tiếp đúng bộ file đó.
         if stem.lower().endswith(doan.THU_DUOI[0]):
-            goc = stem[:-len(doan.THU_DUOI[0])]
-            return OUTPUT_DIR / goc / doan.THU_TEN / f"{stem}_x{float(speed):g}"
-        return OUTPUT_DIR / stem / f"{stem}_x{float(speed):g}"
+            goc_ten = stem[:-len(doan.THU_DUOI[0])]
+            thu = OUTPUT_DIR / goc_ten / doan.THU_TEN
+            cu = thu / f"{stem}{tag}"
+            if _co_ket_qua_cu(cu):
+                return cu
+            return thu / f"{doan.TEN_PHIM}{doan.THU_DUOI[0]}{tag}"
+        cu = OUTPUT_DIR / stem / f"{stem}{tag}"
+        if _co_ket_qua_cu(cu):
+            return cu
+        return OUTPUT_DIR / stem / f"{doan.TEN_PHIM}{tag}"
     b = name[:tags[-1].end()]
     folder = name[:tags[-1].start()]
     # Dán ĐƯỜNG DẪN một file kết quả: giữ đúng thư mục file đó đang nằm.
@@ -223,7 +257,7 @@ def base_for(src: str, speed) -> Path:
 # ── Trạng thái từng video trong output ───────────────────────────────────────
 def _flags(base: str) -> dict:
     B = str(OUTPUT_DIR / base)
-    return {
+    r = {
         "base": base,
         "video": os.path.isfile(f"{B}.mp4"),
         "srt": os.path.isfile(f"{B}.srt"),
@@ -247,6 +281,33 @@ def _flags(base: str) -> dict:
         # cờ trên vẫn tính theo bản GHÉP cả bài nên logic còn lại không đổi.
         "doan": len(doan.cac_doan(B)),
     }
+    # 06/12/2026 — lối CẮT GỐC TRƯỚC (doan.la_chia_goc): bản cả bài chỉ có sau khi ghép, nên
+    # bảng cần biết TỪNG ĐOẠN đã xong bước nào → r["doan_tt"] = [{k, cham, dich, giong, gan}],
+    # r["doan_xong"] = {bước: số đoạn đã xong}, r["goc_dir"] = thư mục goc/ (nút 📋 Thư mục gốc).
+    r = _flags_doan(B, r)
+    return r
+
+
+def _flags_doan(B: str, r: dict) -> dict:
+    r["chia_goc"] = False
+    r["doan_tt"], r["doan_xong"], r["goc_dir"] = [], {}, ""
+    if not r["doan"] or not doan.la_chia_goc(B):
+        return r
+    r["chia_goc"] = True
+    g = doan.goc_dir(B)
+    r["goc_dir"] = str(g) if g.is_dir() else ""
+    xong = {k: 0 for k in ORDER}
+    for k, C in enumerate(doan.cac_doan(B), 1):
+        d = {"k": k, "ten": C.name,
+             "cham": os.path.isfile(f"{C}.mp4") and os.path.isfile(f"{C}.srt"),
+             "dich": os.path.isfile(f"{C}_vi.srt"),
+             "giong": os.path.isfile(f"{C}_vi_audio.wav") and os.path.isfile(f"{C}_vi_sapxep.srt"),
+             "gan": os.path.isfile(f"{C}_sub.mp4")}
+        for b in ORDER:
+            xong[b] += int(d[b])
+        r["doan_tt"].append(d)
+    r["doan_xong"] = xong
+    return r
 
 
 def missing_steps(r: dict, thaytieng: bool, vesub: bool = True,
@@ -323,7 +384,7 @@ def scan_rows(thaytieng: bool = True, limit: int = 25,
         ten = ten.lstrip("~")
         la_doan = bool(doan.DOAN_RE.search(ten))
         if la_doan:
-            ten = _DOAN_SO.sub("", ten)
+            ten = doan.goc_cua_doan(ten)      # "<tên>_d01_x0.7…" / "doan01_x0.7…" → gốc cả bài
         # Lấy gốc từ tên đầy đủ chứ KHÔNG phải stem: thư mục "…_x0.7_vi_tts" bị
         # stem coi ".7_vi_tts" là đuôi file → cụt còn "…_x0", sinh gốc ma.
         # Cắt theo vị trí tag _x… thì có đuôi hay không cũng ra đúng gốc.
@@ -347,6 +408,7 @@ def scan_rows(thaytieng: bool = True, limit: int = 25,
                 subs = list(p.iterdir())
             except OSError:
                 continue
+            done_moi = 0.0          # DONE/ có thành phẩm tên cố định (youtube.mp4…) → mtime mới nhất
             for c in subs:
                 if c.is_dir() and c.name in (doan.DONE_TEN, doan.THU_TEN):
                     # 05/12/2026: DONE/ (thành phẩm) tính vào gốc của thư mục; thu3p/ (bản
@@ -354,11 +416,21 @@ def scan_rows(thaytieng: bool = True, limit: int = 25,
                     duoi = f"{p.name}/" if c.name == doan.DONE_TEN else f"{p.name}/{c.name}/"
                     try:
                         for f in c.iterdir():
+                            if c.name == doan.DONE_TEN and f.name in doan.TEN_DONE.values():
+                                done_moi = max(done_moi, _mtime(f))
+                                continue
                             note(f.name, duoi, _mtime(f))
                     except OSError:
                         pass
                     continue
                 note(c.name, f"{p.name}/", _mtime(c))
+            # 06/12/2026: thư mục CHỈ CÒN DONE/youtube.mp4… (đồ trung gian đã dọn) vẫn phải ra
+            # một hàng để ▶ Xem / 🗑 — gốc kiểu mới không ghi tốc độ trong tên file DONE nên
+            # lấy gốc "video_x0" (cờ ④/📱/📲 đọc qua video_xong → ten_done, không cần tốc độ).
+            if done_moi and not any(k.startswith(f"{p.name}/") and k.count("/") == 1 for k in seen):
+                b = f"{p.name}/{doan.TEN_PHIM}_x0"
+                seen[b] = done_moi
+                co_goc.add(b)
 
     rows = []
     for b, _mt in sorted(seen.items(), key=lambda kv: kv[1], reverse=True)[:limit]:
@@ -367,6 +439,10 @@ def scan_rows(thaytieng: bool = True, limit: int = 25,
         r["missing_label"] = "".join(NUM[k] for k in r["missing"])
         # Chỉ còn file từng đoạn, không còn file nào của bản cả bài (kể cả sổ đoạn).
         r["chi_doan"] = b not in co_goc
+        # 06/12/2026: tên video cho người đọc + tốc độ — tên file kiểu mới không mang tên video.
+        r["ten"] = ten_goc(b)
+        m_toc = _XTAG.search(Path(b).name)
+        r["toc"] = m_toc.group(0)[2:] if m_toc else ""
         rows.append(r)
     return rows
 
@@ -394,7 +470,12 @@ def _boc_doan(B: str, key: str, argv: list[str], bo_qua_da_xong: bool) -> list[s
 
 
 def _steps_for(keys: list[str], src: str, base: Path, s: dict,
-               bo_qua_da_xong: bool = False) -> list[Step]:
+               bo_qua_da_xong: bool = False, doan_k: tuple[int, int] | None = None) -> list[Step]:
+    """doan_k = (k, N): dựng lệnh cho ĐOẠN k/N của lối cắt gốc trước (base là gốc đoạn
+    "<tên>/doan01_x0.8", src là "<tên>/goc/doan01.mp4"): ① không --chia-doan (đoạn đã là
+    đoạn), ②③④ KHÔNG bọc chay_doan (một đoạn không có sổ đoạn con; bọc là chay_doan dọn
+    _sub.mp4 của đoạn vào DONE/ nhầm), ④ không gọi hook tự đăng (chỉ bản ghép mới đăng),
+    nhãn thêm "· đoạn k/N" để cột ⏱ Trạng thái / dải đoạn ở bảng biết đang làm đoạn nào."""
     B = str(base)
     env = _env()
     steps = []
@@ -413,9 +494,15 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                     "--speed", str(s["speed"]), "--model", s["model"],
                     "--max-chars", n, "--hard-max", n, "--no-dich",
                     "--lang", lang, "--out-dir", str(base.parent)]
+            # 06/12/2026: gốc kiểu mới → file đặt tên "video_x0.8…" (bản thử "video_thu3p_x0.8…")
+            # thay cho tên file nguồn tiếng Trung; gốc kiểu cũ không gửi → script dùng tên nguồn.
+            if doan.kieu_moi(base.name):
+                argv += ["--ten", _XTAG.sub("", base.name)]
             # ✂ Video dài: chia đoạn ~N phút tại chỗ HẾT CÂU (bước ① tự quyết theo
             # thời lượng — ngắn hơn N+5 phút thì không chia). Xem doan.py.
-            if s.get("chiadoan", True):
+            # Lối cắt gốc trước (06/12/2026): đoạn k/N KHÔNG chia đoạn con (_steps_goc đã
+            # tắt chiadoan trong s_doan); video chưa đủ dài để cắt gốc vẫn chia theo lối cũ.
+            if s.get("chiadoan", True) and not doan_k:
                 argv += ["--chia-doan", str(s.get("chiadoan_phut") or "30")]
             if not s.get("ngucanh", True):
                 argv.append("--khong-ngu-canh")
@@ -497,12 +584,15 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
             # đè số chung của khối ④ (subvitri); cả hai trống = tự đặt theo dải che.
             # chay_doan chuyển nguyên cờ xuống từng đoạn → video dài cùng một vị trí.
             from . import chinhtruoc as ct
-            khoa_ct = tenchinh(base.name).replace(ct.THU_DUOI, "")
+            khoa_ct = goc(base).replace(ct.THU_DUOI, "")
             vitri_video = ct.vitri(khoa_ct)
             if vitri_video is not None:
                 argv += ["--vitri", str(vitri_video)]
             elif s.get("subvitri"):
                 argv += ["--vitri", str(s["subvitri"])]
+            # ↔ Lật ngang (06/12/2026, ô ở khung 🎛 Chỉnh trước / khối ④): hflip trước che mờ + phóng.
+            if s.get("lat"):
+                argv.append("--lat")
             # Phóng to video nền: 0/rỗng = giữ nguyên, khỏi gửi cờ.
             if str(s.get("zoom") or "").strip() not in ("", "0"):
                 argv += ["--zoom", str(s["zoom"])]
@@ -553,6 +643,12 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                 for dong in (s.get("luuy1"), s.get("luuy2")):
                     if str(dong or "").strip():
                         argv += ["--luuy", str(dong).strip()]
+            # 🏷 Hình dán che logo (06/12/2026): bản ghi RIÊNG của video (khung 🎛) → không có thì
+            # hình dán CHUNG trong cài đặt (ô "dùng cho mọi video") → không có thì thôi. File PNG
+            # phải còn trong myvideo/hinhdan/. chay_doan chuyển nguyên cờ xuống từng đoạn.
+            hd = ct.hinhdan_ap(khoa_ct, s.get("hinhdan_chung"))
+            if hd and (HINHDAN_DIR / hd["mau"]).is_file():
+                argv += ["--hinhdan", f"{HINHDAN_DIR / hd['mau']}:{hd['x']}:{hd['y']}:{hd['w']}"]
             if s.get("chesub", True):
                 # 🎛 Chỉnh trước / trang 🫥 đã kéo tay dải che cho video này → gửi
                 # thẳng --vung (theo pixel; chay_doan chuyển nguyên cờ xuống từng
@@ -577,7 +673,7 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                      "④ Chỉ che mờ sub gốc")
             if s.get("cpu"):
                 argv.append("--cpu")
-        if k in ("dich", "giong", "gan"):
+        if k in ("dich", "giong", "gan") and not doan_k:
             # Bọc qua chay_doan.py (xem _boc_doan): ⏩ bỏ qua đoạn đã xong, nút
             # bấm tay chạy lại mọi đoạn. Bước dọc phía dưới nối thêm --khung doc
             # vào đuôi → rơi đúng vào lệnh bên trong, chay_doan tự hiểu là bản dọc.
@@ -585,7 +681,9 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
         extra = {}
         if k == "seo":
             extra.update(extra_seo)
-        if k == "gan" and after_build_hook is not None:
+        if doan_k:
+            label = f"{label} · đoạn {doan_k[0]}/{doan_k[1]}"
+        if k == "gan" and after_build_hook is not None and not doan_k:
             # Xong bước ④ = video thành phẩm → cho server cơ hội xếp việc tự
             # đăng. Hook tự kiểm ô bật/tắt + kênh đã có chưa, ở đây chỉ báo.
             extra["on_success"] = (lambda rb=_base_rel(base): after_build_hook(rb))
@@ -596,6 +694,85 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
             steps.append(Step(label="④ 📱 Bản dọc 9:16 (TikTok/Shorts)",
                               argv=argv + ["--khung", "doc"],
                               cwd=str(REPO_ROOT), env=env))
+    return steps
+
+
+# ── Lối CẮT GỐC TRƯỚC (06/12/2026 — xem doan.py đầu mục GOC_TEN, chia_goc.py) ────────
+def _ket_qua_doan(C: Path, k: str) -> bool:
+    """Đoạn C đã có kết quả bước k chưa (cùng luật với chay_doan._ket_qua)."""
+    if k == "cham":
+        return os.path.isfile(f"{C}.mp4") and os.path.isfile(f"{C}.srt")
+    if k == "dich":
+        return os.path.isfile(f"{C}_vi.srt")
+    if k == "giong":
+        return os.path.isfile(f"{C}_vi_audio.wav") and os.path.isfile(f"{C}_vi_sapxep.srt")
+    return os.path.isfile(f"{C}_sub.mp4")
+
+
+def so_doan_goc(src: str, base: Path, s: dict) -> int:
+    """Lối cắt gốc trước áp dụng cho video này không? → số đoạn N (0 = không: ô tắt, video
+    ngắn, hay gốc kiểu cũ). Đã có sổ chia_goc thì theo sổ (kể cả khi ô đã tắt — video đang
+    làm dở theo lối này phải làm nốt); chưa có thì đo thời lượng nguồn (ffprobe, nhanh) và
+    đếm theo doan.ke_hoach_goc — cùng công thức chia_goc.py dùng lúc cắt nên ra cùng N."""
+    B = str(base)
+    if doan.la_chia_goc(B):
+        return len(doan.cac_doan(B))
+    if not s.get("chia_goc", True) or not doan.kieu_moi(base.name) or doan.la_thu(B):
+        return 0
+    if not src or not os.path.isfile(src) or la_link_bilibili(src):
+        return 0
+    tong = doan.thoi_luong(src)
+    if tong <= 0:
+        return 0
+    n = len(doan.ke_hoach_goc(tong, float(s.get("chia_goc_phut") or 60)))
+    return n if n >= 2 else 0
+
+
+def _steps_goc(keys: list[str], src: str, base: Path, s: dict, n: int,
+               bo_qua_da_xong: bool = True) -> list[Step]:
+    """Chuỗi việc cho video dài theo lối cắt gốc trước, N đoạn:
+         ✂ cắt gốc (khi chưa đủ N file goc/ hay chưa có sổ)
+         → đoạn 1: ①②③④ → đoạn 2: ①②③④ → … (mỗi đoạn làm TRỌN rồi mới sang đoạn kế)
+         → 🧩 ghép bản cả bài → 📑 SEO / 🖼 thumb / 📱📲 bản dọc (trên bản ghép, như thường).
+    keys = các bước muốn chạy (tập con của ORDER + seo/thumb/bản dọc). bo_qua_da_xong: đoạn đã
+    có kết quả bước đó thì không xếp lại (▶ Chạy / ⏩); nút ②③④ bấm tay (single) đặt False."""
+    B = str(base)
+    buoc_doan = [k for k in ORDER if k in keys]
+    sau = [k for k in keys if k not in ORDER]
+    tag = f"_x{float(s['speed']):g}"
+    ten_goc_bai = _XTAG.sub("", base.name)             # "video"
+    g = doan.goc_dir(B)
+    steps: list[Step] = []
+    # Lệnh ① của đoạn cần file goc/doanNN.mp4 — chưa có đủ thì xếp bước cắt trước.
+    goc_mp4 = [g / f"{doan.TEN_DOAN}{k:02d}.mp4" for k in range(1, n + 1)]
+    can_cat = (not doan.la_chia_goc(B) or not all(p.is_file() for p in goc_mp4))
+    if can_cat and ("cham" in buoc_doan or not doan.la_chia_goc(B)):
+        if not src or not os.path.isfile(src):
+            raise FileNotFoundError(src or "(trống)")
+        steps.append(Step(
+            label=f"{LABELS['catgoc']} ({n} đoạn ~{float(s.get('chia_goc_phut') or 60):g} phút)",
+            argv=[_python(), "-u", str(BASE_DIR / "chia_goc.py"), src,
+                  "--out-dir", str(base.parent), "--phut", str(s.get("chia_goc_phut") or 60),
+                  "--speed", str(s["speed"]), "--lang", s.get("lang") or "zh", "--ten", ten_goc_bai],
+            cwd=str(REPO_ROOT), env=_env()))
+    # Cài đặt cho từng đoạn: không chia đoạn con.
+    s_doan = dict(s, chiadoan=False, chia_goc=False)
+    for k in range(1, n + 1):
+        C = base.parent / doan.ten_doan(ten_goc_bai, k, tag)
+        for b in buoc_doan:
+            if bo_qua_da_xong and _ket_qua_doan(C, b):
+                continue
+            steps += _steps_for([b], str(goc_mp4[k - 1]), C, s_doan, doan_k=(k, n))
+    if buoc_doan:
+        # Ghép đúng các bước vừa chạy (chuỗi chỉ ① hay ①② cũng ghép được, không đòi ③④).
+        steps.append(Step(label=f"{LABELS['ghep']} ({n} đoạn)",
+                          argv=[_python(), "-u", str(BASE_DIR / "chay_doan.py"), "--base", B,
+                                "--buoc", ",".join(buoc_doan), "--chi-ghep"],
+                          cwd=str(REPO_ROOT), env=_env()))
+        if "gan" in buoc_doan and after_build_hook is not None:
+            steps[-1].on_success = (lambda rb=_base_rel(base): after_build_hook(rb))
+    if sau:
+        steps += _steps_for(sau, src, base, s, bo_qua_da_xong=bo_qua_da_xong)
     return steps
 
 
@@ -629,7 +806,8 @@ def _doc_bien_the(k: str, src: str, base: Path, s: dict) -> list[str]:
         argv.append(a)
     argv += ["--khung", "doc", "--out", f"{base}{hau}", "--den", str(den),
              "--doc-phong", str(s.get("docphong") or "115").strip() or "115", "--vao-done",
-             "--seo-json", f"{base}_seo.json"]
+             "--seo-json", f"{base}_seo.json",
+             "--toc-do", str(s.get("doc_tocdo") or "1").strip() or "1"]
     cta = str(s.get(cta_khoa) or "").strip()
     if cta:
         argv += ["--cta", cta]
@@ -774,7 +952,13 @@ def build(start: str, src: str, s: dict) -> tuple[str, list[Step], str]:
         base = base_for(src, s["speed"])
         bt = list(bien_the_bat(s))
         keys = ORDER + (["seo"] if bt else []) + bt       # SEO trước bản dọc (tiêu đề)
-        return (f"{base.name} — ▶ {''.join(NUM[k] for k in keys)}",
+        # Tiêu đề ghi gốc TƯƠNG ĐỐI ("<tên>/video_x0.8") — tên file kiểu mới không còn
+        # mang tên video, bảng khớp việc với hàng theo gốc (server._viec_cua / _khop_nguon).
+        n = so_doan_goc(src, base, s) if not buoc_tai else 0
+        if n:
+            return (f"{_base_rel(base)} — ▶ ✂{n} {''.join(NUM[k] for k in keys)}",
+                    _steps_goc(keys, src, base, s, n), "")
+        return (f"{_base_rel(base)} — ▶ {''.join(NUM[k] for k in keys)}",
                 buoc_tai + _steps_for(keys, src, base, s), "")
     if start == "cham":
         if not src or (not buoc_tai and not os.path.isfile(src)):
@@ -788,7 +972,12 @@ def build(start: str, src: str, s: dict) -> tuple[str, list[Step], str]:
         if err:
             return "", [], err
     keys = chain_keys(start, s)
-    title = f"{base.name} — {''.join(NUM[k] for k in keys)}"
+    title = f"{_base_rel(base)} — {''.join(NUM[k] for k in keys)}"
+    if start == "cham" and not buoc_tai:
+        n = so_doan_goc(src, base, s)
+        if n:
+            return (f"{_base_rel(base)} — ✂{n} {''.join(NUM[k] for k in keys)}",
+                    _steps_goc(keys, src, base, s, n), "")
     return title, buoc_tai + _steps_for(keys, src, base, s), ""
 
 
@@ -796,6 +985,8 @@ def resume(base: str, s: dict) -> tuple[str, list[Step], str]:
     """Nút ⏩ của bảng: chạy liền mạch các bước còn thiếu của một gốc
     (kể cả 📑 SEO + 🖼 thumbnail — như ⏩ Chạy tiếp bên myvoice)."""
     r = _flags(base)
+    if r.get("chia_goc"):
+        return _resume_goc(base, r, s)
     miss, err = missing_steps(r, s.get("thaytieng", True),
                               vesub=bool(s.get("vesub", True)), bien_the=bien_the_bat(s))
     if err:
@@ -806,14 +997,52 @@ def resume(base: str, s: dict) -> tuple[str, list[Step], str]:
     return title, _steps_for(miss, "", OUTPUT_DIR / base, s, bo_qua_da_xong=True), ""
 
 
+def _resume_goc(base: str, r: dict, s: dict) -> tuple[str, list[Step], str]:
+    """⏩ / ▶ Chạy cho video theo lối cắt gốc trước: đoạn nào còn thiếu bước gì thì làm nấy
+    (①②③④ theo thứ tự từng đoạn), ghép, rồi SEO/thumb/bản dọc còn thiếu trên bản ghép.
+    Bản cả bài chưa có (chưa ghép) không tính là "thiếu ①②③④" — các đoạn mới là chỗ đo."""
+    B = OUTPUT_DIR / base
+    thay = bool(s.get("thaytieng", True))
+    n = r["doan"]
+    buoc_can = [k for k in ORDER if k != "giong" or thay]
+    thieu_doan = any(not d[k] for d in r["doan_tt"] for k in buoc_can)
+    # Bản cả bài: thiếu file ghép nào thì cũng phải ghép lại (bước 🧩 tự xét đủ đoạn).
+    thieu_ghep = not (r["video"] and r["srt"] and r["vi"] and (r["audio"] or not thay) and r["sub"])
+    miss_sau, err = missing_steps(dict(r, video=True, srt=True, vi=True, audio=True, sub=True),
+                                  thay, vesub=bool(s.get("vesub", True)), bien_the=bien_the_bat(s))
+    if not thieu_doan and not thieu_ghep and not miss_sau:
+        return "", [], f"{base}: đủ cả rồi, không còn bước nào thiếu."
+    keys = (buoc_can if (thieu_doan or thieu_ghep) else []) + miss_sau
+    so = doan.doc_so(B) or {}
+    src = str(so.get("goc") or "")
+    try:
+        steps = _steps_goc(keys, src, B, s, n, bo_qua_da_xong=True)
+    except FileNotFoundError:
+        return "", [], (f"{base}: thiếu file gốc đoạn trong {doan.GOC_TEN}/ mà file nguồn "
+                        f"({src or 'không rõ'}) không còn — 📂 Thêm từ máy rồi chạy lại.")
+    nhan = "".join(NUM[k] for k in keys)
+    return f"{base} — ⏩ ✂{n} {nhan}", steps, ""
+
+
 def single(base: str, key: str, s: dict) -> tuple[str, list[Step], str]:
     """Nút ②③④ (và 📱 Short / 📲 <1h) của bảng: chạy lại đúng MỘT bước cho một gốc."""
     if key not in ("dich", "giong", "gan", *DOC_BIEN_THE):
         return "", [], f"Bước không hợp lệ: {key}"
-    err = _check_input(key, str(OUTPUT_DIR / base), s)
+    B = OUTPUT_DIR / base
+    if key in ORDER and doan.la_chia_goc(B):
+        # Lối cắt gốc trước: chạy lại bước này cho TỪNG ĐOẠN (đoạn nào cũng chạy, đúng nghĩa
+        # "chạy lại") rồi ghép bước đó. Đầu vào xét ở đoạn 1 (các đoạn cùng một lối).
+        cac = doan.cac_doan(B)
+        err = _check_input(key, str(cac[0]), s)
+        if err:
+            return "", [], f"{err} (đoạn 1/{len(cac)})"
+        n = len(cac)
+        steps = _steps_goc([key], "", B, s, n, bo_qua_da_xong=False)
+        return f"{base} — ✂{n} {NUM[key]}", steps, ""
+    err = _check_input(key, str(B), s)
     if err:
         return "", [], err
-    return f"{base} — {NUM[key]}", _steps_for([key], "", OUTPUT_DIR / base, s), ""
+    return f"{base} — {NUM[key]}", _steps_for([key], "", B, s), ""
 
 
 # ── Khâu SAU DỰNG: SEO · thumbnail · đăng YouTube · lên lịch Facebook ────────
@@ -827,16 +1056,16 @@ def seo_steps(bases: list[str], force: bool = False) -> tuple[str, list[Step]]:
         argv += ["--base", b]
     if force:
         argv.append("--force")
-    ten = Path(bases[0]).name if len(bases) == 1 else f"{len(bases)} video"
+    ten = ten_goc(bases[0]) if len(bases) == 1 else f"{len(bases)} video"
     return (f"📑 SEO — {ten}",
             [Step(label="📑 Sinh SEO (Gemini)", argv=argv,
                   cwd=str(REPO_ROOT), env=_env())])
 
 
 def thumb_steps(bases: list[str], force: bool = False, giay: float | None = None,
-                zoom: int = 0, zoom_y: int = 0) -> tuple[str, list[Step]]:
+                zoom: int = 0, zoom_y: int = 0, lat: bool = False) -> tuple[str, list[Step]]:
     """05/12/2026: `giay` = mốc khung hình user chọn ở popup 🖼 (None = script tự chọn 1/4 bài);
-    zoom/zoom_y = cài đặt phóng to của khối ④ để khung hình cắt y như video thành phẩm."""
+    zoom/zoom_y/lat = cài đặt phóng to / lật ngang của khối ④ để khung hình y như video thành phẩm."""
     argv = [_python(), "-u", str(BASE_DIR / "thumbnail_video.py")]
     for b in bases:
         argv += ["--base", b]
@@ -846,7 +1075,9 @@ def thumb_steps(bases: list[str], force: bool = False, giay: float | None = None
         argv += ["--giay", f"{float(giay):.2f}"]
     if zoom:
         argv += ["--zoom", str(int(zoom)), f"--zoom-y={int(zoom_y or 0)}"]
-    ten = Path(bases[0]).name if len(bases) == 1 else f"{len(bases)} video"
+    if lat:
+        argv.append("--lat")
+    ten = ten_goc(bases[0]) if len(bases) == 1 else f"{len(bases)} video"
     return (f"🖼 Thumbnail — {ten}",
             [Step(label="🖼 Vẽ thumbnail", argv=argv,
                   cwd=str(REPO_ROOT), env=_env())])
@@ -928,8 +1159,15 @@ def files_of(base: str) -> list[Path]:
     target = OUTPUT_DIR / base
     parent, prefix = target.parent, target.name
     tags = list(_XTAG.finditer(prefix))
-    doan_re = (re.compile(re.escape(prefix[:tags[-1].start()]) + r"_d\d{2}"
-                          + re.escape(prefix[tags[-1].start():])) if tags else None)
+    moi = doan.kieu_moi(prefix)
+    if moi and tags:                  # 06/12/2026: gốc "video_x0.8" → đoạn "doan01_x0.8…"
+        doan_re = re.compile(re.escape(doan.TEN_DOAN) + r"\d{2}" + re.escape(prefix[tags[-1].start():]))
+        # Hàng "chỉ còn DONE/" lấy gốc video_x0 (scan_rows) → vơ mọi "video_x…" / "doan…" trong thư mục.
+        if prefix == f"{doan.TEN_PHIM}_x0":
+            doan_re = re.compile(rf"(?:{re.escape(doan.TEN_PHIM)}|{re.escape(doan.TEN_DOAN)}\d{{2}})_x\d+(?:\.\d+)?")
+    else:
+        doan_re = (re.compile(re.escape(prefix[:tags[-1].start()]) + r"_d\d{2}"
+                              + re.escape(prefix[tags[-1].start():])) if tags else None)
     try:
         entries = list(parent.iterdir())
     except OSError:
@@ -938,6 +1176,10 @@ def files_of(base: str) -> list[Path]:
         m = doan_re.match(ten) if doan_re else None
         dau = m.end() if m else (len(prefix) if ten.startswith(prefix) else -1)
         return dau >= 0 and (ten[dau:] == "" or ten[dau:][0] in "._")
+
+    def _khop_done(ten: str) -> bool:
+        # Thành phẩm tên cố định (youtube.mp4 / tiktok.mp4 / short.mp4) thuộc gốc kiểu mới.
+        return _khop(ten) or (moi and ten in doan.TEN_DONE.values())
 
     matched, tron = [], 0             # tron = số mục cấp một thuộc TRỌN gốc này
     for p in entries:
@@ -952,13 +1194,19 @@ def files_of(base: str) -> list[Path]:
                 trong = list(p.iterdir())
             except OSError:
                 trong = []
-            cua = [f for f in trong if _khop(f.name)]
+            cua = [f for f in trong if _khop_done(f.name)]
             matched += cua
             if cua and len(cua) == len(trong):
                 tron += 1
             continue
         if p.is_dir() and ten == doan.THU_TEN:
             tron += 1               # bản thử 3 phút thuộc video này (mọi tốc độ) — /xoa dọn qua _tep_thu
+            continue
+        if p.is_dir() and ten == doan.GOC_TEN and moi:
+            # 06/12/2026: goc/ (video gốc từng đoạn của lối cắt gốc trước) thuộc video này —
+            # xoá ở bảng = dọn sạch, vài GB stream copy không được nằm lại output.
+            matched.append(p)
+            tron += 1
             continue
         if _khop(ten):
             matched.append(p)

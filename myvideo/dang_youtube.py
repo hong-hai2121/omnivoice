@@ -60,9 +60,8 @@ def _log(msg: str, level: str = "info") -> None:
 
 def ten_hienthi(base: str) -> str:
     """Tên video cho người đọc: phần tên trong `base`, cắt tag _x… cuối."""
-    name = base.split("/")[-1]
-    m = _XTAG_CUOI.search(name)
-    return name[: m.start()] if m else name
+    # 06/12/2026: file kiểu mới ("<tên>/video_x0.8") không mang tên video → tên THƯ MỤC (doan.py).
+    return doan.ten_hienthi(base)
 
 
 def _settings() -> dict:

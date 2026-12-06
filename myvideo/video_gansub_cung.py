@@ -387,6 +387,25 @@ def doc_vung(chuoi, w, h):
     return vung
 
 
+def doc_hinhdan_arg(v: str):
+    """--hinhdan "FILE.png:x:y:w" → (Path, x, y, w) hay None. Tách từ PHẢI (đường dẫn Windows
+    có "C:")."""
+    v = (v or "").strip().strip('"')
+    if not v:
+        return None
+    phan = v.rsplit(":", 3)
+    if len(phan) != 4:
+        return None
+    try:
+        x, y, w = (int(float(t)) for t in phan[1:])
+    except ValueError:
+        return None
+    p = Path(phan[0])
+    if w < 8 or not p.is_file():
+        return None
+    return (p, max(0, x), max(0, y), w)
+
+
 def loc_che(vung, bat=""):
     """Chuỗi filter LÀM MỜ vùng che: tách hình, cắt đúng vùng, gblur, dán lại chỗ cũ.
     Không có x0/x1 → cắt cả bề ngang (crop=iw…, overlay=0:…) — đúng chuỗi cũ từng ký tự.
@@ -406,10 +425,18 @@ def loc_che(vung, bat=""):
 def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
          zoom=0, doc=False, nhac=None, nhac_db=-18.0, logo=None, khung_vien=None,
          goc_db=None, goc_norm=False, tts_db=0.0, che_khoang=None, luuy_ass=None,
-         zoom_y=0, den=None, doc_phong=0, cta_ass=None):
+         zoom_y=0, den=None, doc_phong=0, cta_ass=None, toc_do=1.0, lat=False, hinhdan=None):
     """Dựng video kết quả. Các phần đều tuỳ chọn, bỏ hết cũng chạy:
+    `hinhdan` (06/12/2026, 🏷 hình dán che logo ở khung 🎛): (png, x, y, w) — PNG dán SUỐT CẢ
+    BÀI tại (x, y) pixel hình gốc, thu về rộng w; đè SAU che mờ, TRƯỚC phóng/dọc nên che
+    được logo gốc và đi theo hình khi phóng; không bị lật khi --lat (hflip đứng đầu chuỗi).
+    `lat` (06/12/2026, ↔ Lật ngang ở khung 🎛 Chỉnh trước): hflip — hình soi gương trái↔phải,
+    làm ĐẦU chuỗi (trước che mờ: toạ độ dải che user kéo trên khung xem trước đã lật nên
+    tính trong hình đã lật); chữ / logo / khung viền vẽ sau nên không bị lật.
 
-    `den` → chỉ dựng `den` giây ĐẦU (ffmpeg -t; bản Short / bản <1h), None = trọn.
+    `den` → chỉ dựng `den` giây ĐẦU theo thời gian NGUỒN (bản Short / bản <1h), None = trọn.
+    `toc_do` → tăng tốc cả hình lẫn tiếng (setpts + atempo, giữ cao độ), 1.0 = như cũ;
+    05/12/2026 user muốn bản dọc chạy 1,15×. Chữ đốt TRƯỚC khi đổi tốc nên vẫn khớp.
     `doc_phong` (% phóng, chỉ khung dọc) → PHÓNG dải video: 100 = vừa bề ngang, không cắt;
     115 mặc định; 178 = dải vuông 1080×1080 cắt hai mép (như bản dọc myvoice) — xem doc_band_cao.
     `cta_ass` → file .ass KHỐI CHỮ tiêu đề + kêu gọi dưới dải (write_ass_cta), vẽ sau dòng lưu ý.
@@ -472,7 +499,7 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
     sub_vf = (f"subtitles={(tmp_ass or ass_path).name}"
               f"{kieusub.fontsdir_arg(ass_path.parent)}"
               if ass_path else "")
-    parts = []
+    parts = ["hflip"] if lat else []
     if vung:
         # enable= theo khoảng có tiếng: ngoài khoảng overlay tắt → khung đi
         # thẳng, không mờ. Biểu thức dài (nhiều khoảng) → build_cmd tự chuyển
@@ -486,6 +513,7 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
     sar_goc = ""
     if zoom or logo or khung_vien:
         kw, kh, sar_goc = khung_goc(video)
+    n_truoc_zoom = len(parts)           # hình dán chen vào ĐÂY (sau che mờ, trước phóng) — xem build_cmd
     if zoom:
         # Phóng z lần rồi cắt về khung cũ — giữa, hoặc lệch dọc theo zoom_y.
         kw, kh = kw // 2 * 2, kh // 2 * 2
@@ -507,7 +535,10 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
     pre_vf = ",".join(parts)            # che mờ → zoom → dọc (TRƯỚC khung viền + chữ)
     luuy_vf = f"subtitles={Path(luuy_ass).name}" if luuy_ass else ""
     cta_vf = f"subtitles={Path(cta_ass).name}" if cta_ass else ""
-    vf = ",".join(parts + [f for f in (sub_vf, luuy_vf, cta_vf) if f])
+    toc = float(toc_do or 1.0)
+    nhanh_v = f"setpts=PTS/{toc:g}" if abs(toc - 1.0) > 1e-6 else ""
+    nhanh_a = f"atempo={toc:g}" if nhanh_v else ""
+    vf = ",".join(parts + [f for f in (sub_vf, luuy_vf, cta_vf, nhanh_v) if f])
 
     # Logo / khung viền cần cỡ khung THÀNH PHẨM: dọc = 1080×1920 cố định, còn
     # lại là cỡ gốc (phóng to cắt về đúng khung gốc nên không đổi cỡ).
@@ -562,6 +593,10 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
         if khung_vien:
             cmd += ["-i", str(Path(khung_vien).resolve())]
             vi_khung, n = n, n + 1
+        vi_hd = None
+        if hinhdan:
+            cmd += ["-i", str(Path(hinhdan[0]).resolve())]
+            vi_hd, n = n, n + 1
 
         fc, maps, out_a, out_v = [], [], [], []
         # ── Tiếng: TTS (giữ mức bước ③, không loudnorm) ± tiếng gốc ± nhạc ──
@@ -591,31 +626,50 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
                 fc.append(f"[{ai_nhac}:a]volume={float(nhac_db):g}dB[bg]")
                 srcs.append("[bg]")
             fc.append("".join(srcs)
-                      + f"amix=inputs={len(srcs)}:duration=first:normalize=0[aout]")
+                      + f"amix=inputs={len(srcs)}:duration=first:normalize=0"
+                      + (f",{nhanh_a}" if nhanh_a else "") + "[aout]")
             maps += ["-map", "[aout]"]
             out_a = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
         elif ai_tts is not None:
             # -map (i):a: chỉ lấy audio TTS — tiếng gốc của video TẮT hẳn.
             maps += ["-map", f"{ai_tts}:a"]
-            out_a = ["-af", LOUD, "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
+            out_a = ["-af", LOUD + (f",{nhanh_a}" if nhanh_a else ""),
+                     "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
         elif loc_goc:
             # Giữ tiếng gốc nhưng chuẩn hoá/giảm dB → mã hoá lại MỖI audio;
             # hình không đụng gì vẫn -c:v copy như cũ (nhanh, không mất nét).
             maps += ["-map", "0:a"]
-            out_a = ["-af", goc_af, "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
+            out_a = ["-af", goc_af + (f",{nhanh_a}" if nhanh_a else ""),
+                     "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
         else:
-            if vi_logo is not None or vi_khung is not None:
-                # Nhánh logo/khung map hình bằng [vout] → ffmpeg TẮT chọn stream
+            if vi_logo is not None or vi_khung is not None or vi_hd is not None or nhanh_a:
+                # Nhánh logo/khung/hình dán map hình bằng [vout] → ffmpeg TẮT chọn stream
                 # tự động, phải map tiếng gốc vào tay kẻo video MẤT TIẾNG.
                 maps += ["-map", "0:a?"]
-            out_a = ["-c:a", "copy"]
+            # Đổi tốc độ thì tiếng gốc cũng phải mã hoá lại (atempo), không copy được.
+            out_a = (["-af", nhanh_a, "-ar", "48000", "-c:a", "aac", "-b:a", "192k"]
+                     if nhanh_a else ["-c:a", "copy"])
         # ── Hình: che mờ → zoom → dọc → [khung viền] → chữ → [lưu ý] → [logo] ─
         # Ảnh PNG là input riêng nên phải đi filter_complex; khung đè TRƯỚC chữ
         # (chữ nằm trên viền), logo đè sau cùng. Nhãn trung gian v0..v3, cuối
         # cùng `null` chỉ để gắn tên [vout] cho -map.
-        if vi_logo is not None or vi_khung is not None:
+        if vi_logo is not None or vi_khung is not None or vi_hd is not None:
             cur = "[0:v]"
-            if pre_vf:
+            if vi_hd is not None:
+                # 🏷 Hình dán: [hflip, che mờ] → dán PNG tại (x, y) rộng w → [phóng, dọc].
+                pre1 = ",".join(parts[:n_truoc_zoom])
+                pre2 = ",".join(parts[n_truoc_zoom:])
+                if pre1:
+                    fc.append(f"{cur}{pre1}[va]")
+                    cur = "[va]"
+                _png, hx, hy, hw = hinhdan
+                fc += [f"[{vi_hd}:v]scale={max(2, int(hw) // 2 * 2)}:-1:flags=lanczos[hd]",
+                       f"{cur}[hd]overlay={int(hx)}:{int(hy)}:format=auto[vb]"]
+                cur = "[vb]"
+                if pre2:
+                    fc.append(f"{cur}{pre2}[v0]")
+                    cur = "[v0]"
+            elif pre_vf:
                 fc.append(f"{cur}{pre_vf}[v0]")
                 cur = "[v0]"
             if vi_khung is not None:
@@ -642,7 +696,7 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
                 fc += [f"[{vi_logo}:v]scale={logo_w}:-1[lg]",
                        f"{cur}[lg]overlay=W-w-{lx}:{ly}[v3]"]
                 cur = "[v3]"
-            fc.append(f"{cur}null[vout]")
+            fc.append(f"{cur}{nhanh_v or 'null'}[vout]")
             maps = ["-map", "[vout]"] + maps
             out_v = [*codec, "-pix_fmt", "yuv420p"]
         elif vf:
@@ -667,7 +721,7 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
         if den:
             # Chỉ dựng `den` giây đầu (Short ≤2:50 / bản <1h) — -t là tuỳ chọn ĐẦU RA
             # nên hình, tiếng, nhạc lặp đều dừng đúng một mốc.
-            cmd += ["-t", f"{float(den):.3f}"]
+            cmd += ["-t", f"{float(den) / toc:.3f}"]      # -t tính theo thời gian ĐẦU RA
         cmd += ["-movflags", "+faststart", "-stats", "-loglevel", "warning",
                 str(Path(out_path).resolve())]
         return cmd
@@ -825,6 +879,14 @@ def main():
                              "do phóng, -100…+100 (viết liền --zoom-y=-40 cho số âm). "
                              "0 = cắt giữa; số dương = hình dịch LÊN, số âm = hình dịch "
                              "XUỐNG (đẩy mép dưới, chỗ sub gốc, ra ngoài khung).")
+    parser.add_argument("--hinhdan", default="",
+                        help="🏷 Hình dán che logo: FILE.png:x:y:w — dán PNG suốt cả bài tại (x, y) "
+                             "pixel hình gốc, thu về rộng w px; sau che mờ, trước phóng (khung 🎛 "
+                             "Chỉnh trước kéo thả rồi lưu, web tự gửi cờ này).")
+    parser.add_argument("--lat", action="store_true",
+                        help="↔ LẬT NGANG hình (soi gương trái↔phải, ffmpeg hflip) — làm trước che mờ "
+                             "và phóng; chữ, logo, khung viền vẽ sau nên không bị lật. Khung 🎛 Chỉnh "
+                             "trước có ô bật/tắt và xem trước ngay.")
     parser.add_argument("--khung", default="ngang", choices=["ngang", "doc"],
                         help="doc = dựng bản DỌC 9:16 (1080×1920, video giữa + "
                              "nền chính nó làm mờ trên dưới — kiểu TikTok/Shorts); "
@@ -899,6 +961,9 @@ def main():
     # --kenh: cờ của bản steps.py trung gian chiều 05/12/2026 (server chưa khởi động lại
     # vẫn gửi) — nhận rồi bỏ qua, kẻo bước dựng bản dọc đổ vì "unrecognized arguments".
     parser.add_argument("--kenh", default="", help=argparse.SUPPRESS)
+    parser.add_argument("--toc-do", type=float, default=1.0, metavar="X",
+                        help="tăng tốc cả hình lẫn tiếng X lần (1.0 = như cũ, 1.15 = nhanh 15%%; "
+                             "giữ cao độ giọng). --den tính theo độ dài ĐẦU RA sau khi tăng tốc.")
     parser.add_argument("--seo-json", default="", metavar="FILE",
                         help="<B>_seo.json để lấy tiêu đề ngắn in TO TRÊN dải video (thiếu = không in).")
     parser.add_argument("--vao-done", action="store_true",
@@ -933,19 +998,30 @@ def main():
             sys.exit(1)
     # ✂ --den: mốc cắt ở CUỐI CÂU trước mốc (bản Short / <1h). Video đã ngắn hơn mốc
     # thì không cắt — vẫn dựng (bản dọc cho TikTok cần có dù phim chỉ 40 phút).
+    toc_do = float(args.toc_do or 1.0)
+    if not (0.5 <= toc_do <= 2.0):
+        print(f"⚠️ --toc-do {toc_do:g} ngoài 0,5–2 → giữ 1.")
+        toc_do = 1.0
+    if abs(toc_do - 1.0) > 1e-6:
+        print(f"⏩ Tăng tốc {toc_do:g}× cả hình lẫn tiếng (giữ cao độ giọng).")
     den = None
     if args.den and args.den > 0:
+        # Mốc --den là độ dài ĐẦU RA (Short ≤2:50 phải tính SAU khi tăng tốc) → quy ra
+        # thời gian nguồn rồi mới tìm cuối câu.
+        moc_nguon = args.den * toc_do
         try:
             _dai = float(timvungsub._probe(video)[2])
         except Exception:
             _dai = 0.0
-        if _dai and _dai <= args.den:
-            print(f"✂ Mốc {args.den / 60:.1f} phút: video chỉ dài {_dai / 60:.1f} phút → dựng trọn, không cắt.")
+        if _dai and _dai <= moc_nguon:
+            print(f"✂ Mốc {args.den / 60:.1f} phút: video chỉ dài {_dai / toc_do / 60:.1f} phút "
+                  f"(sau tăng tốc) → dựng trọn, không cắt.")
         else:
-            den = diem_cat_cuoi_cau(cues_raw, args.den)
-            m, s0 = divmod(den, 60)
-            print(f"✂ Chỉ dựng tới {int(m)}:{s0:05.2f} (mốc {args.den / 60:.1f} phút, "
-                  + ("cắt ở cuối câu" if cues_raw and den < args.den else "cắt cứng") + ").")
+            den = diem_cat_cuoi_cau(cues_raw, moc_nguon)
+            m, s0 = divmod(den / toc_do, 60)
+            print(f"✂ Chỉ dựng tới {int(m)}:{s0:05.2f} đầu ra (mốc {args.den / 60:.1f} phút, "
+                  + ("cắt ở cuối câu" if cues_raw and den < moc_nguon else "cắt cứng")
+                  + (f", = {den:.1f}s nguồn" if toc_do != 1.0 else "") + ").")
             if cues_raw:
                 cues_raw = [c for c in cues_raw if c[0] < den]
     if ve_sub:
@@ -1017,6 +1093,13 @@ def main():
     # Phóng nền tính TRƯỚC khối phụ đề: vị trí sub phải biết dải che trôi tới đâu (y_sau_zoom).
     zoom = max(0, min(100, args.zoom or 0))
     zoom_y = max(-100, min(100, args.zoom_y or 0)) if zoom else 0
+    if args.lat:
+        print("↔ Lật ngang hình (soi gương trái↔phải).")
+    hinhdan = doc_hinhdan_arg(args.hinhdan)
+    if args.hinhdan and not hinhdan:
+        print(f"⚠️ --hinhdan không hợp lệ hoặc không thấy file ({args.hinhdan}) — bỏ qua hình dán.")
+    if hinhdan:
+        print(f"🏷 Hình dán {Path(hinhdan[0]).name} tại ({hinhdan[1]}, {hinhdan[2]}) rộng {hinhdan[3]}px — suốt cả bài.")
     if zoom:
         print(f"🔎 Phóng to video nền: +{zoom}% ("
               + ("cắt giữa" if not zoom_y else
@@ -1125,8 +1208,8 @@ def main():
     # Bỏ hết thì file ra y hệt file vào — chặn sớm cho đỡ tốn công.
     # (goc_db=0/goc_norm tắt mà không có gì khác cũng tính là "bỏ hết".)
     if not any((ve_sub, vung, audio, zoom, doc, nhac, logo, khung_vien, outro,
-                goc_norm, goc_db, luuy)):
-        print("❌ Không vẽ sub, không che mờ, không thay tiếng, không zoom, "
+                goc_norm, goc_db, luuy, args.lat, hinhdan)):
+        print("❌ Không vẽ sub, không che mờ, không thay tiếng, không zoom, không lật, "
               "không khung dọc, không nhạc/logo/khung viền/outro, không chỉnh "
               "tiếng gốc, không dòng lưu ý — chẳng có gì để làm.")
         sys.exit(1)
@@ -1165,7 +1248,8 @@ def main():
                   nhac=nhac, nhac_db=args.nhac_db, logo=logo, khung_vien=khung_vien,
                   goc_db=goc_db, goc_norm=goc_norm,
                   tts_db=tts_db, che_khoang=che_khoang, luuy_ass=luuy_ass,
-                  zoom_y=zoom_y, den=den, doc_phong=doc_phong, cta_ass=cta_ass)
+                  zoom_y=zoom_y, den=den, doc_phong=doc_phong, cta_ass=cta_ass,
+                  toc_do=toc_do, lat=bool(args.lat), hinhdan=hinhdan)
     finally:
         for _p in (luuy_ass, cta_ass):
             if _p is not None:

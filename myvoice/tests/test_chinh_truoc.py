@@ -182,6 +182,93 @@ class ChinhTruocTests(unittest.TestCase):
         self.assertNotIn("--che-sub-goc", argv)
         self.assertFalse(any(a.startswith("--zoom") for a in argv))
 
+    def test_5d_lat_ngang_luu_chung_va_xuong_buoc_4(self):
+        """↔ Lật ngang (06/12/2026): ô ở khung 🎛 ghi khoá chung `lat`, bước ④ nhận --lat (hflip),
+        thumbnail cũng lật; khung bản cũ không gửi ô này thì không đụng số đã lưu."""
+        luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170", "gocdb": "-21", "ttsdb": "0"}
+        d = self.c.post("/chinhtruoc/luu", data={**luu, "lat": "1"}).json()
+        self.assertTrue(d["lat"])
+        s = sv.load_settings()
+        self.assertTrue(s["lat"])
+        base = st.base_for(str(self.src), "0.7")
+        argv = st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **s})[0].argv
+        self.assertIn("--lat", argv)
+        self.assertIn("--lat", st.thumb_steps(["x/video_x0.7"], lat=True)[1][0].argv)
+        self.assertNotIn("--lat", st.thumb_steps(["x/video_x0.7"])[1][0].argv)
+        self.c.post("/chinhtruoc/luu", data=luu)                       # khung cũ: không gửi lat
+        self.assertTrue(sv.load_settings()["lat"])
+        self.c.post("/chinhtruoc/luu", data={**luu, "lat": "0"}).json()
+        s = sv.load_settings()
+        self.assertFalse(s["lat"])
+        argv = st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **s})[0].argv
+        self.assertNotIn("--lat", argv)
+        # Khung xem trước có ô ↔ và khối ④ của trang chính có ô cùng khoá.
+        h = self.c.get("/partials/chinhtruoc?id=" + self.mid).text
+        self.assertIn('id="ctLat"', h)
+        self.assertIn('name="lat"', self.c.get("/").text)
+
+    def test_5e_hinh_dan_che_logo_rieng_chung_va_xuong_buoc_4(self):
+        """🏷 Hình dán (06/12/2026, user: 3–5 mẫu LIVE/ĐĂNG KÝ che logo, kéo thả ở 🎛, áp cả
+        video): khung liệt kê mẫu PNG; lưu hd_* → bản riêng của video → bước ④ nhận
+        --hinhdan FILE:x:y:w (bản dọc theo luôn); tick "mọi video" → bản chung cho video chưa
+        có bản riêng; ✕ Không dán riêng không rơi về bản chung; khung cũ không gửi → không đụng."""
+        import hinhdan_thietke as hdt
+        hd_dir = self.tmp / "hinhdan"
+        hd_dir.mkdir(exist_ok=True)
+        with patch.object(hdt, "HINHDAN_DIR", hd_dir), patch.object(st, "HINHDAN_DIR", hd_dir),              patch.object(sv.kh, "hien_tai", lambda: ""):                 # không ghi ten.txt vào hồ sơ kênh thật
+            ds = hdt.ve_tat_ca("Kênh Thử", out_dir=hd_dir)
+            self.assertGreaterEqual(len(ds), 3)
+            self.assertTrue(any("doc" in p.name for p in ds) and any("ngang" in p.name for p in ds))
+            h = self.c.get("/partials/chinhtruoc?id=" + self.mid).text
+            self.assertIn('id="ctHd"', h)                                     # lớp kéo thả trên hình
+            self.assertIn('data-mau="live_ngang.png"', h)                     # nút chọn mẫu
+            self.assertIn('id="ctHdChung"', h)
+            r = self.c.get("/hinhdan/tep?f=live_ngang.png")
+            self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/png"))
+            self.assertEqual(self.c.get("/hinhdan/tep?f=../web_settings.json").status_code, 400)
+            # cùng dải che như test_5d để không làm mất --vung mà test_6 trông đợi
+            luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170", "gocdb": "-21", "ttsdb": "0"}
+            base = st.base_for(str(self.src), "0.7")
+            argv_cua = lambda: st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **sv.load_settings()})[0].argv  # noqa: E731
+            self.assertNotIn("--hinhdan", argv_cua())
+            # 1) bản RIÊNG
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "hd_mau": "live_ngang.png", "hd_x": "200", "hd_y": "10", "hd_w": "96"}).json()
+            self.assertEqual(d["hinhdan"], {"mau": "live_ngang.png", "x": 200, "y": 10, "w": 96})
+            self.assertEqual(ct.hinhdan("tap moi")["w"], 96)
+            argv = argv_cua()
+            self.assertEqual(argv[argv.index("--hinhdan") + 1], f"{hd_dir / 'live_ngang.png'}:200:10:96")
+            self.assertIsNone(sv.load_settings().get("hinhdan_chung"))     # chưa tick → không thành bản chung
+            self.assertIn("--hinhdan", st._steps_for(["gan"], str(self.src), base,
+                                                      {**sv.DEFAULTS, **sv.load_settings(), "doc_short": True})[0].argv)
+            # khung cũ không gửi hd_mau → giữ nguyên
+            self.c.post("/chinhtruoc/luu", data=luu)
+            self.assertEqual(ct.hinhdan("tap moi")["x"], 200)
+            # 2) bản CHUNG: video khác (chưa có bản riêng) cũng được dán
+            self.c.post("/chinhtruoc/luu", data={**luu, "hd_mau": "dangky_doc.png", "hd_x": "5", "hd_y": "20", "hd_w": "40", "hd_chung": "1"})
+            self.assertEqual(sv.load_settings()["hinhdan_chung"]["mau"], "dangky_doc.png")
+            argv_khac = st._steps_for(["gan"], str(self.tmp / "Khac.mp4"), st.base_for(str(self.tmp / "Khac.mp4"), "0.7"),
+                                      {**sv.DEFAULTS, **sv.load_settings()})[0].argv
+            self.assertEqual(argv_khac[argv_khac.index("--hinhdan") + 1], f"{hd_dir / 'dangky_doc.png'}:5:20:40")
+            # 3) ✕ Không dán (không tick) → video này tắt riêng, bản chung vẫn còn cho video khác
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "hd_mau": "khong"}).json()
+            self.assertIsNone(d["hinhdan"])
+            self.assertNotIn("--hinhdan", argv_cua())
+            self.assertTrue(ct.hinhdan_tat("tap moi"))
+            self.assertEqual(sv.load_settings()["hinhdan_chung"]["mau"], "dangky_doc.png")
+            self.assertIn('id="ctHdNguon">riêng video này<', self.c.get("/partials/chinhtruoc?id=" + self.mid).text)
+            # 4) ✕ Không dán + tick chung → xoá bản chung
+            self.c.post("/chinhtruoc/luu", data={**luu, "hd_mau": "khong", "hd_chung": "1"})
+            self.assertIsNone(sv.load_settings()["hinhdan_chung"])
+            # 5) mẫu không còn file / tên lạ → bỏ qua, không gửi cờ
+            ct.luu_hinhdan("tap moi", {"mau": "matroi.png", "x": 1, "y": 1, "w": 50})
+            self.assertNotIn("--hinhdan", argv_cua())
+            self.assertIsNone(ct.doc_hinhdan({"mau": "../x.png", "x": 0, "y": 0, "w": 50}))
+            self.assertIsNone(ct.doc_hinhdan({"mau": "a.png", "x": 0, "y": 0, "w": 4}))
+            # 6) 🎨 vẽ lại theo tên kênh
+            d = self.c.post("/hinhdan/tao", data={"ten": "Kênh Mới"}).json()
+            self.assertEqual((d["ok"], d["ten"], len(d["mau"]) >= 3), (True, "Kênh Mới", True))
+        ct.luu_hinhdan("tap moi", None)
+
     def test_5c_vi_tri_chu_rieng_video_de_so_chung_va_xuong_buoc_4(self):
         """↕ Vị trí chữ (03/12/2026): user không có dải che thì không chỉnh được chỗ chữ cho
         riêng video. Khung 🎛 gửi vitri → lưu theo video, bước ④ nhận --vitri (đè số chung

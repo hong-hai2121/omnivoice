@@ -1321,6 +1321,10 @@ def main():
                         help="Muộn nhất phải cắt ở phút này (mặc định = chia-doan + 5).")
     parser.add_argument("--out-dir", default=os.path.join(SCRIPT_DIR, "output"),
                         help="Thư mục lưu kết quả (mặc định myvideo/output).")
+    parser.add_argument("--ten", default="",
+                        help="Tên GỐC của file kết quả thay cho tên file nguồn: web gửi "
+                             f"'{doan.TEN_PHIM}' → {doan.TEN_PHIM}_x0.8.mp4, đoạn {doan.TEN_DOAN}01_x0.8… "
+                             "(06/12/2026: file trong thư mục video không mang tên tiếng Trung nữa).")
     args = parser.parse_args()
 
     cfg = _cfg(args.lang)
@@ -1334,7 +1338,7 @@ def main():
         sys.exit(1)
     os.makedirs(args.out_dir, exist_ok=True)
 
-    base = os.path.splitext(os.path.basename(args.media))[0]
+    base = args.ten.strip() or os.path.splitext(os.path.basename(args.media))[0]
     tag = f"_x{args.speed:g}"
     out_video = os.path.join(args.out_dir, f"{base}{tag}.mp4")
     out_srt = os.path.join(args.out_dir, f"{base}{tag}.srt")

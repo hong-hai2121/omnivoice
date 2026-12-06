@@ -23,10 +23,10 @@
       <div class="th-hai">
         <div class="th-trai">
           <div class="th-khung" id="thKhung">
-            <div class="th-zoom" id="thZoom" style="transform: translateY({{ '%.3f' % (-zoom_y * (k - 1) / 2) }}%) scale({{ '%.3f' % k }})">
+            <div class="th-zoom" id="thZoom" style="transform: translateY({{ '%.3f' % (-zoom_y * (k - 1) / 2) }}%) scale({{ '%.3f' % k }}){{ ' scaleX(-1)' if lat }}">
               <video id="thVid" src="{{ video_url }}" preload="metadata" playsinline muted></video>
             </div>
-            <div class="th-nhan">{% if zoom %}🔍 phóng to {{ zoom }}%{% if zoom_y %}, dọc {{ '%+d' % zoom_y }}{% endif %} (cài đặt khối ④){% else %}giữ nguyên hình (khối ④ không phóng){% endif %}{% if la_sub %} · ⚠️ chưa có video ①, đang phát video thành phẩm{% endif %}</div>
+            <div class="th-nhan">{% if zoom %}🔍 phóng to {{ zoom }}%{% if zoom_y %}, dọc {{ '%+d' % zoom_y }}{% endif %} (cài đặt khối ④){% else %}giữ nguyên hình (khối ④ không phóng){% endif %}{% if lat %} · ↔ lật ngang{% endif %}{% if la_sub %} · ⚠️ chưa có video ①, đang phát video thành phẩm{% endif %}</div>
           </div>
           <div class="th-dk">
             <button type="button" class="small" id="thPlay" title="Phát / dừng (phím Space)">▶ Phát</button>

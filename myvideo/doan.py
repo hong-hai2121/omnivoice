@@ -43,9 +43,71 @@ import subprocess
 from pathlib import Path
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-DOAN_RE = re.compile(r"_d\d{2}_x\d")       # tên đoạn: <tên>_d01_x0.7
+# ── TÊN FILE KIỂU MỚI (06/12/2026) ───────────────────────────────────────────
+# User: "không đặt tên file tạo ra bằng tiếng Trung nữa" — thư mục của video vẫn mang
+# tên gốc (tiếng Trung), còn MỌI file bên trong đặt tên ngắn dễ hiểu:
+#     <tên>/video_x0.8.mp4, .srt, _vi.srt, _words.json, _doan.json, _seo.json…   cả bài
+#     <tên>/doan01_x0.8.mp4, .srt, _vi.srt, _sub.mp4…                            đoạn 1
+#     <tên>/thu3p/video_thu3p_x0.8.*                                               bản thử
+#     <tên>/DONE/youtube.mp4 · tiktok.mp4 · short.mp4                   thành phẩm ④ / <1h / Short
+# Tên video thật lấy từ TÊN THƯ MỤC (web/steps.ten_goc, doan.ten_hienthi). Bố cục cũ
+# (<tên>/<tên>_x0.8…, DONE/<tên>_x0.8_sub.mp4) vẫn đọc được — kieu_moi() phân biệt hai kiểu
+# theo tên gốc; đổi tên kho cũ sang kiểu mới: myvideo/doi_ten_file.py.
+TEN_PHIM = "video"                          # gốc cả bài: video_x0.8
+TEN_DOAN = "doan"                           # gốc từng đoạn: doan01_x0.8
+TEN_DONE = {"_sub.mp4": "youtube.mp4",      # bản ngang YouTube (bước ④)
+            "_1h.mp4": "tiktok.mp4",        # bản dọc <1h (TikTok/Facebook)
+            "_short.mp4": "short.mp4",      # Short dọc ≤2:50
+            "_doc.mp4": "doc.mp4"}          # bản dọc cả bài (--khung doc, cũ)
+_KIEU_MOI_RE = re.compile(rf"^(?:{TEN_PHIM}|{TEN_DOAN}\d{{2}})(?:_thu3p|_thu60)?_x\d")
+_DOAN_MOI_RE = re.compile(rf"^{TEN_DOAN}(\d{{2}})(?=_x\d)")
+_DOAN_CU_RE = re.compile(r"_d(\d{2})(?=_x\d)")
+DOAN_RE = re.compile(rf"(?:_d\d{{2}}|^{TEN_DOAN}\d{{2}})_x\d")   # tên đoạn: <tên>_d01_x0.7 | doan01_x0.7
 HAU_TO_SO = "_doan.json"
+# ── CẮT VIDEO GỐC TRƯỚC (06/12/2026) ─────────────────────────────────────────
+# User: "tách trước thành từng video 1h, xấp xỉ, cắt ở khoảng lặng; các video đó để một
+# thư mục gọi là video gốc đoạn 1 2 3 4; dựa vào đó nhận diện giọng nói, dịch, làm xong
+# các bước từ đầu đến cuối của từng video 1h rồi mới ghép lại". Khác cách cũ (bước ① nhận
+# diện CẢ BÀI rồi mới chia 30 phút theo câu): ở đây file nguồn được cắt TRƯỚC bằng
+# chia_goc.py (-c copy, không encode, ~N phút, mốc cắt = khoảng lặng gần nhất rồi dính
+# vào keyframe) thành <tên>/goc/doan01.mp4…; sau đó MỖI ĐOẠN chạy trọn ①②③④ như một video
+# riêng (doan01_x0.8.*), xong hết mới ghép (chay_doan.py --chi-ghep). Bước ① vì thế không
+# bao giờ phải nạp 10 tiếng audio vào RAM và hỏng đoạn nào chỉ làm lại đoạn đó.
+#   <tên>/goc/doan01.mp4 … doanNN.mp4     video gốc từng đoạn (stream copy)
+#   <tên>/video_x0.8_doan.json            sổ đoạn như cũ + "chia_goc": true, mỗi đoạn có
+#                                         "goc" (tên file trong goc/), "tu_goc"/"den_goc" (giây gốc)
+GOC_TEN = "goc"
 _SRT_TIME = re.compile(r"(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})")
+_XTAG = re.compile(r"_x\d+(?:\.\d+)?")
+
+
+def kieu_moi(name: str) -> bool:
+    """Tên gốc (không đuôi, có tag _x…) theo kiểu mới "video_x0.8" / "doan01_x0.8" /
+    "video_thu3p_x0.8"? Kiểu cũ mang tên video tiếng Trung → False."""
+    return bool(_KIEU_MOI_RE.match(Path(str(name)).name))
+
+
+def goc_cua_doan(name: str) -> str:
+    """Tên một file ĐOẠN → tên file cả bài tương ứng: "abc_d01_x0.7_vi.srt" → "abc_x0.7_vi.srt",
+    "doan01_x0.8.mp4" → "video_x0.8.mp4". Không phải tên đoạn → trả nguyên."""
+    if _DOAN_MOI_RE.match(name):
+        return _DOAN_MOI_RE.sub(TEN_PHIM, name, count=1)
+    return _DOAN_CU_RE.sub("", name, count=1)
+
+
+def ten_hienthi(base) -> str:
+    """Tên video cho NGƯỜI ĐỌC từ một gốc (tương đối trong output hay tuyệt đối): kiểu mới
+    → tên THƯ MỤC của video ("<tên>/video_x0.8" → "<tên>", "<tên>/thu3p/video_thu3p_x0.8"
+    → "<tên>_thu3p" — giữ đuôi thử như kiểu cũ); kiểu cũ → tên gốc bỏ tag _x… cuối."""
+    parts = [p for p in str(base).replace("\\", "/").split("/") if p]
+    name = parts[-1] if parts else ""
+    tags = list(_XTAG.finditer(name))
+    goc = name[:tags[-1].start()] if tags else name
+    if kieu_moi(name) and len(parts) > 1:
+        thu_muc = parts[-3] if parts[-2] == THU_TEN and len(parts) > 2 else parts[-2]
+        duoi = goc[len(TEN_PHIM):] if goc.startswith(TEN_PHIM) else ""
+        return f"{thu_muc}{duoi}"
+    return goc
 
 
 # ── Sổ đoạn ──────────────────────────────────────────────────────────────────
@@ -55,8 +117,11 @@ def so_path(base) -> Path:
 
 
 def ten_doan(base_name: str, k: int, tag: str) -> str:
-    """'<tên>' + '_d01' + '_x0.7' — chèn số đoạn TRƯỚC tag tốc độ để bảng kết quả
-    nhận ra (DOAN_RE) và base_for vẫn cắt đúng tag."""
+    """Tên gốc của đoạn k: kiểu mới "doan01_x0.7" (base_name là TEN_PHIM); kiểu cũ
+    '<tên>' + '_d01' + '_x0.7' — số đoạn chen TRƯỚC tag tốc độ để bảng kết quả nhận ra
+    (DOAN_RE) và base_for vẫn cắt đúng tag."""
+    if base_name == TEN_PHIM:
+        return f"{TEN_DOAN}{k:02d}{tag}"
     return f"{base_name}_d{k:02d}{tag}"
 
 
@@ -68,11 +133,46 @@ def doc_so(base) -> dict | None:
         return None
 
 
-def ghi_so(base, speed: float, goc: str, lang: str, doan: list[dict]) -> Path:
+def ghi_so(base, speed: float, goc: str, lang: str, doan: list[dict], **extra) -> Path:
     p = so_path(base)
-    p.write_text(json.dumps({"speed": speed, "goc": goc, "lang": lang, "doan": doan},
+    p.write_text(json.dumps({"speed": speed, "goc": goc, "lang": lang, "doan": doan, **extra},
                             ensure_ascii=False, indent=1), encoding="utf-8")
     return p
+
+
+def la_chia_goc(base) -> bool:
+    """Video này đi theo lối CẮT GỐC TRƯỚC (sổ do chia_goc.py ghi, "chia_goc": true)?"""
+    so = doc_so(base)
+    return bool(so and so.get("chia_goc"))
+
+
+def goc_dir(base) -> Path:
+    """Thư mục video gốc từng đoạn của gốc `base`: <tên>/goc."""
+    return Path(base).parent / GOC_TEN
+
+
+def goc_cac_doan(base) -> list[Path]:
+    """File video GỐC của từng đoạn (<tên>/goc/doan01.mp4…) theo sổ — [] nếu không chia gốc."""
+    so = doc_so(base)
+    if not so or not so.get("chia_goc"):
+        return []
+    g = goc_dir(base)
+    return [g / d["goc"] for d in so["doan"] if d.get("goc")]
+
+
+def ke_hoach_goc(tong_s: float, phut: float) -> list[tuple[float, float]]:
+    """Kế hoạch cắt video gốc dài `tong_s` giây thành các đoạn ~`phut` phút: chia ĐỀU
+    thành N = round(tổng / phút) phần (N ≥ 2 mới chia — bài dưới 1,5 lần cỡ đoạn giữ
+    nguyên một khối). Mốc đây chỉ là mốc MỤC TIÊU; chia_goc.py dời từng mốc tới khoảng
+    lặng gần nhất rồi dính vào keyframe. Cùng công thức ở web/steps.py (đếm số đoạn lúc
+    xếp hàng đợi) và chia_goc.py (lúc cắt) nên hai bên luôn ra cùng N."""
+    phut = max(1.0, float(phut))
+    tong_s = max(0.0, float(tong_s))
+    n = int(round(tong_s / (phut * 60.0)))
+    if n < 2:
+        return [(0.0, tong_s)]
+    buoc = tong_s / n
+    return [(i * buoc, tong_s if i == n - 1 else (i + 1) * buoc) for i in range(n)]
 
 
 def cac_doan(base) -> list[Path]:
@@ -294,24 +394,35 @@ def la_thu(base) -> bool:
     return goc.lower().endswith(THU_DUOI)
 
 
-def video_xong(base, hau: str = "_sub.mp4") -> Path | None:
-    """Video thành phẩm của gốc `base` (…/<tên>_x0.8): DONE/<tên>_x0.8_sub.mp4, không có
-    thì <tên>_x0.8_sub.mp4 cạnh đồ trung gian (bố cục cũ). None = chưa dựng."""
+def ten_done(base, hau: str = "_sub.mp4") -> str:
+    """Tên file trong DONE/ của thành phẩm <gốc><hau>: gốc kiểu mới → tên cố định dễ hiểu
+    (TEN_DONE: _sub.mp4 → youtube.mp4, _1h.mp4 → tiktok.mp4, _short.mp4 → short.mp4);
+    gốc kiểu cũ → <tên>_x0.8<hau> như trước."""
     B = Path(base)
-    for p in (B.parent / DONE_TEN / (B.name + hau), B.with_name(B.name + hau)):
+    if kieu_moi(B.name):
+        return TEN_DONE.get(hau) or hau.lstrip("_")
+    return B.name + hau
+
+
+def video_xong(base, hau: str = "_sub.mp4") -> Path | None:
+    """Video thành phẩm của gốc `base` (…/<tên>_x0.8 | …/video_x0.8): DONE/<ten_done>, rồi
+    DONE/<gốc><hau>, không có thì <gốc><hau> cạnh đồ trung gian (bố cục cũ). None = chưa dựng."""
+    B = Path(base)
+    for p in (B.parent / DONE_TEN / ten_done(B, hau), B.parent / DONE_TEN / (B.name + hau),
+              B.with_name(B.name + hau)):
         if p.is_file():
             return p
     return None
 
 
 def don_vao_done(base, hau: str = "_sub.mp4") -> Path | None:
-    """Đưa <B><hau> vừa dựng vào DONE/ cùng thư mục; bản thử để nguyên. Trả đường dẫn
-    cuối cùng (None = không có file). Không đưa được (file đang mở…) thì để chỗ cũ."""
+    """Đưa <B><hau> vừa dựng vào DONE/ cùng thư mục (tên theo ten_done); bản thử để nguyên.
+    Trả đường dẫn cuối cùng (None = không có file). Không đưa được (file đang mở…) thì để chỗ cũ."""
     B = Path(base)
     src = B.with_name(B.name + hau)
     if la_thu(B):
         return src if src.is_file() else None
-    dst = B.parent / DONE_TEN / src.name
+    dst = B.parent / DONE_TEN / ten_done(B, hau)
     if not src.is_file():
         return dst if dst.is_file() else None
     try:

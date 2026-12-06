@@ -22,16 +22,17 @@
                 hx-vals='{{ {"base": r.base, "loai": k} | tojson }}'
                 hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
                 title="▶ Mở {{ r[k ~ '_path'] }} bằng trình phát video của Windows">▶ Xem</button>
-        <button type="button" class="mini copylink" data-copy="{{ r[k ~ '_path'] }}"
-                data-nhan="Đã copy đường dẫn: {{ r[k ~ '_path'] }}"
-                title="📋 Copy đường dẫn file {{ nhan }} vào clipboard&#10;{{ r[k ~ '_path'] }}">📋</button>
+        {# 06/12/2026: 📋 copy THƯ MỤC DONE/ (r.done_dir), không copy tới file .mp4 — giống nút 📋 Link bản ngang. #}
+        <button type="button" class="mini copylink" data-copy="{{ r.done_dir }}"
+                data-nhan="Đã copy thư mục DONE: {{ r.done_dir }}"
+                title="📋 Copy đường dẫn thư mục DONE/ chứa {{ nhan }} vào clipboard&#10;{{ r.done_dir }}&#10;Dán vào hộp Open rồi chọn file {{ r[k ~ '_ten'] }}">📋</button>
         {% if dung %}
           <span class="nhanthu dangdung" title="{{ nhan }} đang được dựng lại / đã xếp trong hàng đợi — file đang có là bản cũ">⏳</span>
         {% else %}
           <button type="button" class="mini renderlai" hx-post="/buoc"
                   hx-vals='{{ {"base": r.base, "key": k} | tojson }}'
                   hx-target="#queue" hx-swap="innerHTML" hx-disabled-elt="this"
-                  hx-confirm="Dựng lại {{ nhan }} của “{{ r.base.split('/')[-1] }}” theo cài đặt ĐANG LƯU của khối ④ (bấm 💾 trước nếu vừa đổi ô)?&#10;File cũ bị GHI ĐÈ, không vào Thùng rác."
+                  hx-confirm="Dựng lại {{ nhan }} của “{{ r.ten if r.ten is defined and r.ten else r.base }}” theo cài đặt ĐANG LƯU của khối ④ (bấm 💾 trước nếu vừa đổi ô)?&#10;File cũ bị GHI ĐÈ, không vào Thùng rác."
                   title="🔁 Dựng lại {{ nhan }} theo cài đặt đang lưu (kiểu sub, phóng dải, dòng kêu gọi…)">🔁</button>
         {% endif %}
       {% elif dung == 'chay' %}

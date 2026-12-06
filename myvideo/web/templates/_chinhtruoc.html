@@ -93,6 +93,13 @@
             <i class="ct-mep ct-mtrai" data-mep="trai"></i>
             <i class="ct-mep ct-mphai" data-mep="phai"></i>
           </div>
+          {# 🏷 HÌNH DÁN che logo (06/12/2026, user yêu cầu): nằm TRONG lớp phóng vì bước ④ dán
+             trước khi phóng (toạ độ px video gốc, phóng theo hình). Kéo thân = dời, kéo góc
+             dưới-phải = đổi cỡ (giữ tỉ lệ). Ẩn khi chưa chọn mẫu hoặc bản dựng. #}
+          <div class="ct-hd tat" id="ctHd" title="Kéo để dời · kéo góc dưới-phải để đổi cỡ">
+            <img id="ctHdAnh" alt="" draggable="false">
+            <i class="ct-hd-goc" data-goc="1"></i>
+          </div>
         </div>
         {# ↕ DÒNG CHỮ MẪU (03/12/2026, user yêu cầu): cho thấy phụ đề Việt sẽ nằm đâu trên
            hình — kéo lên/xuống là đặt vị trí RIÊNG cho video này. Nằm NGOÀI lớp phóng
@@ -139,6 +146,15 @@
         <input type="range" id="ctZoomK" min="0" max="100" step="5" value="{{ zoom }}">
         <p class="hint">0 = giữ nguyên. Phóng to rồi cắt về đúng khung cũ — mép hình mất bớt
            (dùng để đẩy logo / viền của video gốc ra ngoài).</p>
+        {# ↔ LẬT NGANG (06/12/2026, user: "thêm tính năng lật video, lật trái phải"): ffmpeg hflip
+           ở bước ④ (--lat), làm trước che mờ + phóng; chữ/logo không lật. Xem trước = scaleX(-1)
+           lên chính thẻ <video> (không lên lớp phóng) nên dải che kéo trên hình đã lật, toạ độ
+           đúng với bước ④. Cài đặt CHUNG (khoá lat, cùng ô ở khối ④). #}
+        <label class="ct-nhan" style="margin-top:10px; cursor:pointer" title="Soi gương trái↔phải cả video (hình đã lật thì chữ trong hình gốc đọc ngược) — chữ Việt, logo, khung viền vẽ sau nên vẫn đọc bình thường. Áp cho mọi video ở lượt dựng kế tiếp (cài đặt chung khối ④)">
+          <input type="checkbox" id="ctLat" {{ 'checked' if lat }}> <b>↔ Lật ngang (trái ↔ phải)</b><span id="ctLatSo"></span>
+        </label>
+        <p class="hint">Soi gương cả hình như kiểu "reup" — chữ trong hình gốc sẽ đọc ngược, còn phụ đề Việt,
+           logo, khung viền vẽ sau nên không lật. Bật là xem trước lật ngay.</p>
         {# ↕ VỊ TRÍ DỌC (19/11/2026, user yêu cầu): dời hình trong phần dôi ra do phóng
            (bước ④: --zoom-y). 24/11/2026 (user yêu cầu): THANH KÉO NGANG như mọi thanh
            khác của khung (trước là cột dựng đứng) — kéo PHẢI = số tăng = hình dịch LÊN,
@@ -154,6 +170,33 @@
         <p class="hint">Kéo sang <b>phải</b> = hình dịch <b>lên</b>, sang <b>trái</b> = hình dịch <b>xuống</b>
            (vd đẩy dòng sub gốc sát đáy ra ngoài khung). Chỉ dời được trong phần hình dôi ra do
            phóng to — phóng càng nhiều dời càng xa; chưa phóng thì thanh bị khoá.</p>
+      </div>
+
+      <div class="ct-o">
+        {# 🏷 HÌNH DÁN che logo/chữ góc (06/12/2026, user: "hình dán ngang dọc 3–5 mẫu có chữ
+           kêu gọi live và đăng ký kênh để che chỗ muốn che, kéo thả, áp dụng cho toàn bộ
+           video"). Mẫu PNG do hinhdan_thietke.py vẽ theo tên kênh; chọn mẫu → hiện trên hình,
+           kéo đến chỗ cần che; bước ④ dán suốt cả video (--hinhdan). Tick "dùng cho mọi
+           video" = ghi làm bản CHUNG cho video chưa có bản riêng. #}
+        <div class="ct-nhan"><b>🏷 Hình dán che logo (LIVE · ĐĂNG KÝ)</b><span id="ctHdSo"></span></div>
+        <div class="ct-hd-mau" id="ctHdMau">
+          {% for hm in hd_mau %}
+          <button type="button" class="ct-hd-nut{{ ' dang' if hd and hd.mau == hm.ten }}" data-mau="{{ hm.ten }}"
+                  data-w="{{ hm.w }}" data-h="{{ hm.h }}" title="{{ hm.ten }} ({{ 'dọc' if hm.doc else 'ngang' }} {{ hm.w }}×{{ hm.h }})">
+            <img src="{{ hm.url }}" alt="{{ hm.ten }}" draggable="false"></button>
+          {% endfor %}
+          <button type="button" class="ghost small" id="ctHdBo" title="Không dán hình lên video này">✕ Không dán</button>
+        </div>
+        <label class="chk" style="margin-top:6px" title="Video nào chưa chỉnh hình dán riêng sẽ dán đúng mẫu + chỗ này">
+          <input type="checkbox" id="ctHdChung" {{ 'checked' if hd_chung and not hd_rieng }}> dùng cho <b>mọi video</b> chưa có hình dán riêng
+        </label>
+        <div class="actions" style="margin-top:6px; gap:6px">
+          <input type="text" id="ctHdTen" placeholder="Tên kênh in lên hình dán" maxlength="40" style="flex:1; min-width:120px">
+          <button type="button" class="ghost small" id="ctHdVe" title="Vẽ lại cả bộ mẫu với tên kênh này (mẫu cũ bị thay)">🎨 Vẽ lại mẫu</button>
+        </div>
+        <p class="hint">Bấm một mẫu → hình dán hiện trên video, <b>kéo</b> đến chỗ logo/chữ cần che, kéo <b>góc dưới-phải</b>
+           để to nhỏ. Dán <b>suốt cả video</b> ở lượt dựng ④ kế tiếp (cả bản dọc). Mẫu ngang hợp góc trên,
+           mẫu dọc hợp cạnh bên. Đang dán theo bản <span id="ctHdNguon">{{ 'riêng video này' if hd_rieng else ('chung' if hd else 'nào cả') }}</span>.</p>
       </div>
 
       <div class="ct-o">
@@ -253,6 +296,18 @@
             -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
             background: rgba(255, 255, 255, .05); outline: 2px dashed #ffd400; outline-offset: -2px; }
   .ct-che.tat { display: none; }
+  /* 🏷 hình dán: vị trí/cỡ theo % khung (script đặt từ px video); ảnh co theo bề ngang. */
+  .ct-hd { position: absolute; cursor: grab; touch-action: none; outline: 2px dashed #7cf; outline-offset: 1px;
+           user-select: none; }
+  .ct-hd.tat { display: none; }
+  .ct-hd img { display: block; width: 100%; height: auto; pointer-events: none; }
+  .ct-hd-goc { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
+               background: #7cf; border: 2px solid #123; cursor: nwse-resize; }
+  .ct-hd-mau { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ct-hd-nut { padding: 3px; border: 2px solid transparent; border-radius: 6px; background: #1a1a22; cursor: pointer;
+               line-height: 0; }
+  .ct-hd-nut img { max-height: 44px; max-width: 150px; display: block; }
+  .ct-hd-nut.dang { border-color: #7cf; box-shadow: 0 0 0 2px rgba(119, 204, 255, .35); }
   .ct-mep { position: absolute; left: 0; right: 0; height: 12px; cursor: ns-resize; }
   .ct-tren { top: -6px; } .ct-duoi { bottom: -6px; }
   /* mép trái/phải: đổi CHIỀU RỘNG lớp che. Tên ct-mtrai/ct-mphai — KHÔNG dùng ct-trai/ct-phai:
@@ -351,6 +406,85 @@
     $("ctZoomSo").textContent = z ? `+${z}%` : "giữ nguyên";
     $("ctDocSo").textContent = !z ? "phóng to trước đã" : !p ? "giữa" : p > 0 ? `lên ${p}%` : `xuống ${-p}%`;
   };
+  // ↔ Lật ngang: lật CHÍNH thẻ video (lớp phóng và dải che giữ nguyên) — bước ④ hflip trước che mờ.
+  const veLat = () => {
+    const bat = $("ctLat").checked;
+    video.style.transform = bat && !DA_DUNG ? "scaleX(-1)" : "";
+    $("ctLatSo").textContent = bat ? "đang lật" : "không";
+  };
+  $("ctLat").addEventListener("change", veLat);
+  veLat();
+  // ── 🏷 Hình dán che logo ──────────────────────────────────────────────────
+  // hd = {mau, x, y, w} theo px video gốc (null = không dán). Ảnh thật của mẫu cho tỉ lệ cao.
+  let hd = {{ hd | tojson if hd else 'null' }};
+  const lopHd = $("ctHd"), anhHd = $("ctHdAnh");
+  const mauCua = ten => document.querySelector(`#ctHdMau .ct-hd-nut[data-mau="${CSS.escape(ten)}"]`);
+  const veHd = () => {
+    document.querySelectorAll("#ctHdMau .ct-hd-nut").forEach(b => b.classList.toggle("dang", !!hd && b.dataset.mau === hd.mau));
+    if (!hd || DA_DUNG) { lopHd.classList.add("tat"); $("ctHdSo").textContent = hd ? "đã dán sẵn" : "không"; return; }
+    const src = "/hinhdan/tep?f=" + encodeURIComponent(hd.mau);
+    if (!anhHd.src.endsWith(src)) anhHd.src = src;
+    lopHd.classList.remove("tat");
+    lopHd.style.left = (hd.x / W * 100) + "%";
+    lopHd.style.top = (hd.y / H * 100) + "%";
+    lopHd.style.width = (hd.w / W * 100) + "%";
+    $("ctHdSo").textContent = `${hd.mau.replace(".png", "")} · (${hd.x}, ${hd.y}) rộng ${hd.w}px`;
+  };
+  const caoHd = () => {                           // chiều cao (px video) theo tỉ lệ mẫu
+    const b = hd && mauCua(hd.mau);
+    return b && +b.dataset.w ? Math.round(hd.w * (+b.dataset.h) / (+b.dataset.w)) : Math.round(hd.w / 4);
+  };
+  document.querySelectorAll("#ctHdMau .ct-hd-nut").forEach(b => b.addEventListener("click", () => {
+    const doc = +b.dataset.h > +b.dataset.w;
+    if (!hd) {                                    // mẫu đầu tiên: góc trên-phải, ngang 30% / dọc 12% bề ngang
+      const w = Math.round(W * (doc ? 0.12 : 0.30));
+      hd = { mau: b.dataset.mau, w, x: Math.max(0, Math.round(W - w - W * 0.02)), y: Math.round(H * 0.02) };
+    } else hd = { ...hd, mau: b.dataset.mau };     // đổi mẫu: giữ chỗ và bề ngang
+    veHd();
+  }));
+  $("ctHdBo").addEventListener("click", () => { hd = null; veHd(); });
+  let keoHd = null;
+  lopHd.addEventListener("pointerdown", e => {
+    if (!hd) return;
+    keoHd = { goc: !!e.target.dataset.goc, x: e.clientX, y: e.clientY, hx: hd.x, hy: hd.y, hw: hd.w };
+    lopHd.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  lopHd.addEventListener("pointermove", e => {
+    if (!keoHd) return;
+    const khung = lopZoom.getBoundingClientRect();
+    const dx = Math.round((e.clientX - keoHd.x) / khung.width * W);
+    const dy = Math.round((e.clientY - keoHd.y) / khung.height * H);
+    if (keoHd.goc) {
+      hd.w = Math.max(24, Math.min(W - hd.x, keoHd.hw + dx));
+    } else {
+      hd.x = Math.max(0, Math.min(W - hd.w, keoHd.hx + dx));
+      hd.y = Math.max(0, Math.min(Math.max(0, H - caoHd()), keoHd.hy + dy));
+    }
+    veHd();
+  });
+  const thaHd = () => { keoHd = null; };
+  lopHd.addEventListener("pointerup", thaHd);
+  lopHd.addEventListener("pointercancel", thaHd);
+  veHd();
+  // 🎨 Vẽ lại bộ mẫu theo tên kênh → nạp lại ảnh (thêm ?v= để qua cache)
+  $("ctHdVe").addEventListener("click", async () => {
+    const nut = $("ctHdVe");
+    nut.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append("ten", $("ctHdTen").value);
+      const d = await (await fetch("/hinhdan/tao", { method: "POST", body: fd, credentials: "same-origin" })).json();
+      if (d.error) bao(d.error);
+      else {
+        const v = Date.now();
+        document.querySelectorAll("#ctHdMau .ct-hd-nut img").forEach(i => { i.src = i.src.replace(/([?&])v=\d+/, `$1v=${v}`); });
+        if (hd) anhHd.src = "/hinhdan/tep?f=" + encodeURIComponent(hd.mau) + "&v=" + v;
+        bao(`Đã vẽ lại ${d.mau.length} mẫu với tên "${d.ten}"`, true);
+      }
+    } catch (_) { bao("Không vẽ được — server còn chạy không?"); }
+    nut.disabled = false;
+  });
   const veChe = () => {
     const day = y1 - y0, rong = x1 - x0, het = rong >= W;
     che.style.top = (y0 / H * 100) + "%";
@@ -626,6 +760,7 @@
     fd.append("id", MID);
     fd.append("zoom", $("ctZoomK").value);
     fd.append("zoom_y", $("ctDocK").value);
+    fd.append("lat", $("ctLat").checked ? "1" : "0");
     fd.append("chesub", $("ctCheBat").checked ? "1" : "");
     fd.append("y0", y0);
     fd.append("y1", y1);
@@ -635,6 +770,11 @@
     fd.append("ttsdb", $("ctGiongK").value);
     fd.append("toc", TOC);
     fd.append("vitri", vitriRieng !== null ? String(vitriRieng) : "tu");   // "tu" = về tự đặt (ô rỗng thì FastAPI coi là không gửi)
+    fd.append("hd_mau", hd ? hd.mau : "khong");     // 🏷 "khong" = không dán (ô rỗng thì FastAPI coi là không gửi)
+    fd.append("hd_x", hd ? hd.x : 0);
+    fd.append("hd_y", hd ? hd.y : 0);
+    fd.append("hd_w", hd ? hd.w : 0);
+    fd.append("hd_chung", $("ctHdChung").checked ? "1" : "");
     $("ctLuu").disabled = true;
     try {
       const d = await (await fetch("/chinhtruoc/luu", { method: "POST", body: fd, credentials: "same-origin" })).json();
@@ -644,11 +784,15 @@
       const oZoom = document.querySelector("#mainform input[name=zoom]");
       const oChe = document.querySelector("#mainform input[name=chesub]");
       const oToc = document.querySelector("#mainform select[name=speed]");
+      const oLat = document.querySelector("#mainform input[name=lat]");
       if (oZoom) oZoom.value = d.zoom;
       if (oChe) oChe.checked = !!d.chesub;
+      if (oLat && d.lat !== undefined) oLat.checked = !!d.lat;
       if (oToc && d.speed) oToc.value = d.speed;
       bao("Đã lưu chỉnh trước: " + (d.speed ? "tốc độ " + d.speed + "x · " : "") + "phóng " + (d.zoom || 0) + "%"
           + (d.zoom_y && d.zoom_y !== "0" ? ` (hình ${+d.zoom_y > 0 ? "lên" : "xuống"} ${Math.abs(+d.zoom_y)}%)` : "")
+          + (d.lat ? " · lật ngang" : "")
+          + (d.hinhdan ? ` · hình dán ${d.hinhdan.mau.replace(".png", "")}` + ($("ctHdChung").checked ? " (mọi video)" : " (riêng)") : " · không hình dán")
           + " · che mờ " + (d.chesub ? "bật" : "tắt")
           + (d.vung ? ` (y ${d.vung.y0}–${d.vung.y1}`
                + (d.vung.x0 !== undefined ? `, ngang ${d.vung.x0}–${d.vung.x1}px` : ", hết bề ngang") + ")" : "")

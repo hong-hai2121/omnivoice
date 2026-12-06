@@ -115,10 +115,20 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # ↕ vị trí dọc của hình sau khi phóng (-100…+100, 0 = giữa). Chỉ khung
                 # 🎛 Chỉnh trước ghi khoá này; form chính không có ô nên không đụng tới.
                 zoom_y="0",
+                # ↔ Lật ngang hình trái↔phải (06/12/2026, ô ở khung 🎛 Chỉnh trước + khối ④): hflip.
+                lat=False,
+                # 🏷 Hình dán che logo DÙNG CHUNG (06/12/2026): {"mau","x","y","w"} cho video chưa có
+                # bản ghi riêng (ô "dùng cho mọi video" ở khung 🎛); None = không dán.
+                hinhdan_chung=None,
                 chesub=True, vesub=True,
                 # ✂ Video dài: chia đoạn ~N phút tại chỗ hết câu rồi chạy ②③④ từng
                 # đoạn và ghép (bước ① quyết định theo thời lượng; xem doan.py).
                 chiadoan=True, chiadoan_phut="30",
+                # ✂ 06/12/2026 — lối CẮT GỐC TRƯỚC (doan.py GOC_TEN / chia_goc.py): video dài
+                # ≥ 1,5 × N phút thì cắt file nguồn thành N đoạn ~chia_goc_phut tại khoảng lặng
+                # (không encode), mỗi đoạn chạy trọn ①②③④ rồi ghép. Mặc định BẬT, 60 phút.
+                # chiadoan (cách cũ 30 phút) vẫn giữ làm dự phòng cho video chưa đủ dài để cắt gốc.
+                chia_goc=True, chia_goc_phut="60",
                 # 📱 kèm bản DỌC 9:16 (<B>_doc.mp4) sau bước ④ — mặc định tắt.
                 xuatdoc=False,
                 # 05/12/2026 — hai bản DỌC dẫn xuất sau bước ④ (steps.DOC_BIEN_THE): 📱 Short
@@ -129,7 +139,8 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # tiêu đề SEO tự in TO phía TRÊN dải (user chốt 05/12/2026).
                 # Mặc định BẬT cả hai (user 05/12/2026: đây là hai sản phẩm thường lệ của mỗi
                 # phim, cùng với bản ngang YouTube) — bỏ tick ở khối ④ nếu không cần.
-                xuat_short=True, xuat_1h=True, docphong="115",
+                # doc_tocdo = tăng tốc bản dọc (user 05/12/2026: 1,15×; "1" = không đổi).
+                xuat_short=True, xuat_1h=True, docphong="115", doc_tocdo="1.15",
                 cta_short="YTB @HaiCauVietSubx / Link full ở bình luận",
                 cta_1h="Full tại YTB: @HaiCauVietSubx",
                 # 🎵 Nhạc nền nhỏ dưới tiếng chính: tên file trong myvideo/nhac
@@ -246,6 +257,16 @@ def _hex6(v) -> str:
     m = str(v or "").strip().lstrip("#")
     return m.upper() if len(m) == 6 and all(c in "0123456789abcdefABCDEF"
                                             for c in m) else ""
+
+
+def _toc_do_doc(v) -> str:
+    """Ô tăng tốc bản dọc: số 1,0–2,0 (nhận cả dấu phẩy), rỗng/sai → "1.15"."""
+    t = str(v or "").strip().replace(",", ".")
+    try:
+        x = float(t)
+    except ValueError:
+        return "1.15"
+    return f"{max(1.0, min(2.0, round(x, 2))):g}"
 
 
 def _pct(v, lo: int, hi: int) -> str:
@@ -391,7 +412,7 @@ def _tien_do() -> dict[str, dict]:
     thay = bool(s.get("thaytieng", True))
     out: dict[str, dict] = {}
     for r in st.scan_rows(thay, limit=500, vesub=bool(s.get("vesub", True))):
-        ten = st.tenchinh(Path(r["base"]).name)
+        ten = st.goc(r["base"])
         xong = [r["video"] and r["srt"], r["vi"],
                 *([r["audio"]] if thay else []), r["sub"]]
         done = sum(1 for x in xong if x)
@@ -546,7 +567,7 @@ def _tep_nguon(src: str) -> Path:
 def _hang_cho(rows: list[dict], s: dict) -> list[dict]:
     """🎛 NGUỒN CHỜ: file/link đã nạp vào ô Nguồn nhưng chưa có gì trong output →
     vẫn hiện một hàng ở bảng Kết quả (tick được để 🎛 Chỉnh trước)."""
-    co = {st.tenchinh(Path(r["base"]).name) for r in rows}
+    co = {st.goc(r["base"]) for r in rows}
     out: list[dict] = []
     for src in s.get("cho_chinh") or []:
         if not isinstance(src, str) or not src.strip():
@@ -577,7 +598,7 @@ _THU60 = "_thu60"
 
 def _la_thu(base: str) -> str:
     """Gốc là BẢN THỬ → đuôi của nó (ct.THU_DUOI | "_thu60"); video thật → ""."""
-    ten = st.tenchinh(Path(base).name)
+    ten = st.goc(base)
     return next((d for d in (ct.THU_DUOI, _THU60) if ten.endswith(d)), "")
 
 
@@ -594,7 +615,7 @@ def _tep_thu_ten(ten: str) -> list[Path]:
 
 def _tep_thu(base: str) -> list[Path]:
     """Như _tep_thu_ten, cho một GỐC trong output (gốc thật hay gốc thử đều được)."""
-    return _tep_thu_ten(Path(base).name[:len(_ct_khoa(base))])   # giữ nguyên hoa/thường
+    return _tep_thu_ten(_ten_video(base))                        # giữ nguyên hoa/thường
 
 
 # ── ▶ XEM BẢN THỬ 3 PHÚT bằng trình phát ngoài (03/12/2026) ────────────────────
@@ -663,14 +684,14 @@ def _tep_xoa(base: str) -> tuple[list[Path], bool]:
     if loai == ct.THU_DUOI:                          # hàng "chỉ có bản thử"
         return _tep_thu(base), True
     files = st.files_of(base)
-    khoa = st.tenchinh(Path(base).name)
-    con = any(r["base"] != base and st.tenchinh(Path(r["base"]).name) == khoa
+    khoa = st.goc(base)
+    con = any(r["base"] != base and st.goc(r["base"]) == khoa
               for r in st.scan_rows(limit=500))      # còn gốc khác của CHÍNH video này
     if con:
         return files, False
     them = _tep_thu(base)
     if loai == _THU60:                               # clip 60 giây đã cắt, nằm ngoài thư mục
-        them.append(OUTPUT_DIR / f"{Path(base).name[:len(khoa)]}.mp4")
+        them.append(OUTPUT_DIR / f"{st.ten_goc(base)}.mp4")
     return files + [p for p in them if p.exists() and p not in files], True
 
 
@@ -702,7 +723,9 @@ def _viec_cua(j: dict, base: str) -> bool:
     ten = Path(base).name
     # 05/12/2026: việc SEO / thumbnail đặt tên "📑 SEO — <tên>" / "🖼 Thumbnail — <tên>" (tên ở
     # VẾ SAU) — xét mọi vế, không chỉ vế đầu, kẻo cột 📑/🖼 không bao giờ hiện ⏳.
-    if any(x in (base, ten) for x in phan):
+    # 06/12/2026: tên file kiểu mới ("video_x0.8") không mang tên video → việc ghi gốc tương
+    # đối ("<tên>/video_x0.8 — …") hoặc TÊN VIDEO (st.ten_goc) — xét cả hai.
+    if any(x in (base, ten, st.ten_goc(base)) for x in phan):
         return True
     return ("🧪 thử 60s" in j["title"]
             and st.tenchinh(ten) == (Path(dau).stem + _THU60).lower())
@@ -788,7 +811,11 @@ def _khop_nguon(ten_goc: str):
     t = (ten_goc or "").lower()
 
     def khop(j: dict) -> bool:
-        dau = j["title"].split(" — ", 1)[0].replace("\\", "/").split("/")[-1].lower()
+        goc_j = j["title"].split(" — ", 1)[0].replace("\\", "/")
+        dau = goc_j.split("/")[-1].lower()
+        # 06/12/2026: gốc kiểu mới "<tên>/video_x0.8" → tên video là THƯ MỤC (st.goc).
+        if "/" in goc_j and st.doan.kieu_moi(dau):
+            return bool(t) and st.goc(goc_j) == t
         return bool(t) and (dau.startswith(t + "_x") or Path(dau).stem == t or dau == t)
     return khop
 
@@ -879,7 +906,7 @@ def _seo_popup_ctx(base: str) -> dict:
     tiêu đề · mô tả có hashtag · từ khoá dưới 450 ký tự, bên cạnh có nút copy"). Mô tả
     đã kèm hashtag ở cuối (seo_video nối sẵn); thiếu thì nối ở đây. Tên gốc + bản dịch
     sát (goc / goc_vi) đặt trên tiêu đề để user so xem có khác xa không."""
-    ten = Path(base).name
+    ten = st.ten_goc(base)
     d = _doc_seo(base)
     if not d.get("title"):
         return {"base": base, "ten": ten, "loi": f"{ten} chưa có bộ SEO — bấm 📑 Viết SEO ở bảng trước."}
@@ -895,6 +922,9 @@ def _seo_popup_ctx(base: str) -> dict:
             "tags": tags, "tags_len": len(tags), "tag_max": SEO_TAG_MAX,
             "goc": str(d.get("goc") or "").strip(), "goc_vi": str(d.get("goc_vi") or "").strip(),
             "made_at": made}
+
+
+_DOAN_NHAN = re.compile(r"· đoạn (\d+)/(\d+)")
 
 
 def _bang_ctx() -> dict:
@@ -919,21 +949,34 @@ def _bang_ctx() -> dict:
         t = _tep_thumb(r["base"]) if r["thumb"] else None
         r["thumb_path"] = str(t) if t else ""
         r["tt"] = _trangthai_hang(r["base"], tt)       # cột ⏱ Trạng thái (04/12/2026)
+        # 06/12/2026 — lối cắt gốc trước: đoạn đang làm / đoạn hỏng theo nhãn bước "· đoạn k/N"
+        # (steps._steps_for doan_k) → dải đoạn ở ô tên + ô ①②③④ ghi "⏳ đoạn k".
+        m_d = _DOAN_NHAN.search(r["tt"].get("buoc") or "")
+        r["doan_dang"] = int(m_d.group(1)) if (m_d and r["tt"]["kind"] == "chay") else 0
+        r["doan_loi"] = int(m_d.group(1)) if (m_d and r["tt"]["kind"] in ("loi", "dung")) else 0
         r["seo_tt"] = str(_doc_seo(r["base"]).get("title") or "") if r["seo"] else "" 
         v = _video_xong(r["base"]) if r["sub"] else None
         r["sub_path"] = str(v) if v else ""
+        # 06/12/2026: 📋 Link copy THƯ MỤC chứa thành phẩm (…/<tên>/DONE), không copy tới
+        # file .mp4 — user dán vào hộp Open của tool đăng rồi tự chọn file. Cả 3 nút
+        # (ngang / 📱 Short / 📲 <1h) dùng chung r["done_dir"]; _path vẫn giữ cho tooltip.
+        r["done_dir"] = str(v.parent) if v else ""
+        r["sub_ten"] = v.name if v else ""            # tên file cho tooltip nút 📋
         # 05/12/2026: 📱 Short / 📲 <1h — đang dựng/đã xếp (nhãn bước mở đầu bằng NUM[k])
         # + đường dẫn file trong DONE/ để nút ▶ Xem / 📋 Link.
         for k, (hau, _g, _kh, _c) in st.DOC_BIEN_THE.items():
             r[f"{k}_dung"] = _dang_buoc(r["base"], tt, st.NUM[k])
             p = st.doan.video_xong(OUTPUT_DIR / r["base"], hau) if r.get(k) else None
             r[f"{k}_path"] = str(p) if p else ""
+            r[f"{k}_ten"] = p.name if p else ""
+            if p and not r["done_dir"]:
+                r["done_dir"] = str(p.parent)
         rows.append(r)
     # ▶ Xem bản thử 3 phút (nút ở bảng, xem _ban_thu_xong): hàng nào cũng mang tên trần
     # của video (ten_goc) + bản thử đã dựng ④ chưa (thu_xong).
     for r in rows:
-        k = st.tenchinh(Path(r["base"]).name)
-        r["ten_goc"] = Path(r["base"]).name[:len(k)]
+        k = st.goc(r["base"])
+        r["ten_goc"] = st.ten_goc(r["base"])
         r["co_thu"] = k in thu
         r["thu_xong"] = bool(r["co_thu"] and _ban_thu_xong(r["ten_goc"]))
     cho = _hang_cho(rows, s)
@@ -945,10 +988,10 @@ def _bang_ctx() -> dict:
         # → nút phải hỏi lại; chưa có gì trong output thì ✕ chỉ bỏ dòng, khỏi hỏi.
         c["tep_thu"] = bool(_tep_thu_ten(c["ten_goc"]))
         c["tt"] = _trangthai_hang("", tt, _khop_nguon(c["ten_goc"]))
-    da_co = ({st.tenchinh(Path(r["base"]).name) for r in rows}
+    da_co = ({st.goc(r["base"]) for r in rows}
              | {c["khoa"] for c in cho})
-    chi_thu = [{"id": "base:" + r["base"], "ten": Path(r["base"]).name[:len(k)], "clip": False,
-                "thu_xong": bool(_ban_thu_xong(Path(r["base"]).name[:len(k)]))}
+    chi_thu = [{"id": "base:" + r["base"], "ten": _ten_video(r["base"]), "clip": False,
+                "thu_xong": bool(_ban_thu_xong(_ten_video(r["base"])))}
                for k, r in thu.items() if k not in da_co]
     # Clip 3 phút đã cắt (output/<tên>_thu3p.mp4 — cắt ngay lúc mở khung 🎛) mà video
     # không còn hàng nào: cũng phải hiện, kẻo nằm lại output mà không có chỗ bấm xoá.
@@ -1626,8 +1669,15 @@ def vungsub_xoa(base: str = Form(...)):
 def _ct_khoa(base: str) -> str:
     """Gốc trong output → khoá video (tên gốc viết thường; clip thử <tên>_thu3p
     quy về chính video <tên> — chỉnh trên bản thử là chỉnh cho video thật)."""
-    ten = st.tenchinh(Path(base).name)
+    ten = st.goc(base)
     return ten[:-len(ct.THU_DUOI)] if ten.endswith(ct.THU_DUOI) else ten
+
+
+def _ten_video(base: str) -> str:
+    """Tên video (giữ hoa/thường) của một gốc, clip thử quy về video thật — bản chữ hoa
+    của _ct_khoa; thay cho `Path(base).name[:len(khoa)]` (tên file kiểu mới không mang tên)."""
+    ten = st.ten_goc(base)
+    return ten[:-len(ct.THU_DUOI)] if ten.lower().endswith(ct.THU_DUOI) else ten
 
 
 _TOC_TAG_RE = re.compile(r"_x(\d+(?:\.\d+)?)$")
@@ -1651,7 +1701,7 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
     mid = (mid or "").strip()
     theo_ten: dict[str, list[dict]] = {}
     for r in st.scan_rows(limit=500):               # mới nhất trước
-        theo_ten.setdefault(st.tenchinh(Path(r["base"]).name), []).append(r)
+        theo_ten.setdefault(st.goc(r["base"]), []).append(r)
     toc_hang = ""
     if mid.startswith("base:"):
         rel = mid[5:]
@@ -1661,7 +1711,7 @@ def _ct_muc(mid: str, xem: str = "", tao_clip: bool = False, toc: str = "") -> d
         src = next((x for x in [*(s.get("cho_chinh") or []), *(s.get("src_history") or [])]
                     if isinstance(x, str) and _ten_nguon(x) == khoa), "")
         ten = Path(rel).name
-        goc_ten = Path(rel).name[:len(khoa)]         # tên gốc, giữ nguyên hoa/thường
+        goc_ten = _ten_video(rel)                    # tên gốc, giữ nguyên hoa/thường
         toc_hang = _toc_cua(ten)
     elif mid.startswith("src:"):
         src = mid[4:].strip().strip('"')
@@ -1913,7 +1963,9 @@ async def chay_tick(request: Request):
         if mid.startswith("base:"):
             rel = mid[5:]
             r = st._flags(rel)
-            if r["video"]:
+            # 06/12/2026: video theo lối cắt gốc trước chưa có bản ghép (r["video"] False) cũng
+            # đi ⏩ — các đoạn đã xong giữ nguyên, chỉ làm đoạn/bước còn thiếu rồi ghép.
+            if r["video"] or r.get("chia_goc"):
                 title, job_steps, err = st.resume(rel, s)
                 if err and "đủ cả rồi" in err:
                     errs.append(f"{m['ten']}: đã đủ ①②③④ + SEO + thumb"
@@ -1982,6 +2034,12 @@ def partial_chinhtruoc(request: Request, id: str = "", xem: str = "", toc: str =
         "m": m, "mid": id,
         "zoom": ct.doc_db(s.get("zoom"), 0, 100, 0),
         "zoom_y": ct.doc_db(s.get("zoom_y"), -100, 100, 0),
+        "lat": bool(s.get("lat")),
+        # 🏷 Hình dán (06/12/2026): danh sách mẫu + bản ghi riêng của video (không có → bản chung).
+        "hd_mau": _hinhdan_mau(),
+        "hd": ct.hinhdan_ap(m["khoa"], s.get("hinhdan_chung")) if m else None,
+        "hd_rieng": bool(m and (ct.hinhdan(m["khoa"]) or ct.hinhdan_tat(m["khoa"]))),
+        "hd_chung": ct.doc_hinhdan(s.get("hinhdan_chung")),
         "chesub": bool(s.get("chesub", True)),
         # Thanh tiếng gốc: -21 = nấc tận trái = "như cũ" (khoá gocdb rỗng).
         "gocdb": ct.doc_db(s.get("gocdb"), -20, 20, -21) if str(s.get("gocdb") or "").strip() else -21,
@@ -2005,6 +2063,74 @@ def _sub_dong_pct(s: dict) -> float:
         return round(size * max(0.5, min(2.0, ti)) / kieusub.ASS_PLAY_H * 100, 2)
     except Exception:
         return 6.2
+
+
+# ── 🏷 Hình dán che logo (06/12/2026 — user: "hình dán ngang dọc 3–5 mẫu có chữ kêu gọi
+# live / đăng ký kênh để che chỗ muốn che, kéo thả ở chỉnh trước, áp dụng cho toàn bộ
+# video"). Mẫu PNG ở myvideo/hinhdan/ do hinhdan_thietke.py vẽ theo tên kênh (thiếu thì vẽ
+# lúc mở khung); bản ghi vị trí theo video ở chinhtruoc.py (hinhdan) hoặc chung (hinhdan_chung).
+def _hinhdan_mau() -> list[dict]:
+    """[{ten, url, w, h, doc}] các mẫu hình dán đang có — chưa có thì vẽ bộ mặc định."""
+    import hinhdan_thietke as hdt
+    try:
+        if not hdt.danh_sach(hdt.HINHDAN_DIR):
+            hdt.ve_tat_ca(_ten_kenh_hien_thi(), out_dir=hdt.HINHDAN_DIR)
+    except Exception as e:                       # noqa: BLE001 — thiếu font/PIL thì khung vẫn mở được
+        print(f"⚠️ Không vẽ được bộ hình dán: {e}")
+    ra = []
+    for p in hdt.danh_sach(hdt.HINHDAN_DIR):
+        try:
+            from PIL import Image
+            with Image.open(p) as im:
+                w, h = im.size
+        except Exception:                          # noqa: BLE001
+            w, h = 0, 0
+        ra.append({"ten": p.name, "url": "/hinhdan/tep?f=" + quote(p.name) + f"&v={int(p.stat().st_mtime)}",
+                   "w": w, "h": h, "doc": h > w})
+    return ra
+
+
+def _ten_kenh_hien_thi() -> str:
+    """Tên kênh in lên hình dán: kenh/<kênh>/ten.txt (ghi khi bấm 🎨 Vẽ lại mẫu), không có → mặc định."""
+    import hinhdan_thietke as hdt
+    try:
+        k = kh.hien_tai()
+        if k:
+            mt = kh.thu_muc(k) / "ten.txt"
+            if mt.is_file() and mt.read_text(encoding="utf-8").strip():
+                return mt.read_text(encoding="utf-8").strip().splitlines()[0][:40]
+    except Exception:                              # noqa: BLE001
+        pass
+    return hdt.TEN_MAC_DINH
+
+
+@app.get("/hinhdan/tep")
+def hinhdan_tep(f: str = ""):
+    """Ảnh mẫu hình dán (chỉ nhận TÊN FILE trong myvideo/hinhdan/)."""
+    if not f or f != Path(f).name or not f.lower().endswith(".png"):
+        return JSONResponse({"error": "tên không hợp lệ"}, status_code=400)
+    p = st.HINHDAN_DIR / f
+    if not p.is_file():
+        return JSONResponse({"error": "không thấy mẫu"}, status_code=404)
+    return FileResponse(str(p), media_type="image/png")
+
+
+@app.post("/hinhdan/tao")
+async def hinhdan_tao(request: Request, ten: str = Form("")):
+    """🎨 Vẽ lại bộ mẫu theo tên kênh gõ ở khung (rỗng = tên hồ sơ kênh / mặc định)."""
+    import hinhdan_thietke as hdt
+    ten = (ten or "").strip()[:40] or _ten_kenh_hien_thi()
+    try:
+        ds = hdt.ve_tat_ca(ten, out_dir=hdt.HINHDAN_DIR, force=True)
+    except Exception as e:                       # noqa: BLE001
+        return JSONResponse({"error": f"Không vẽ được: {e}"}, status_code=500)
+    try:
+        k = kh.hien_tai()
+        if k:
+            (kh.thu_muc(k) / "ten.txt").write_text(ten, encoding="utf-8")
+    except Exception:                              # noqa: BLE001
+        pass
+    return JSONResponse({"ok": True, "ten": ten, "mau": [p.name for p in ds]})
 
 
 @app.get("/chinhtruoc/tep")
@@ -2087,7 +2213,9 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
                    gocdb: str = Form("-21"), ttsdb: str = Form("0"),
                    zoom_y: str = Form("0"), toc: str = Form(""),
                    x0: str = Form(""), x1: str = Form(""),
-                   vitri: str = Form(None)):
+                   vitri: str = Form(None), lat: str = Form(None),
+                   hd_mau: str = Form(None), hd_x: str = Form("0"), hd_y: str = Form("0"),
+                   hd_w: str = Form("0"), hd_chung: str = Form("")):
     """💾 Áp dụng: phóng to / bật che mờ / hai mức âm lượng ghi vào cài đặt CHUNG
     (đúng các khoá khối ④ và tab 🔊 đang dùng); dải che ghi theo TỪNG VIDEO. Tốc độ
     đang chọn ở khung (toc) ghi vào khoá speed của khối ① — lượt chạy thật dùng đúng nó.
@@ -2108,6 +2236,8 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
            "gocdb": "" if g <= -21 else str(g), "ttsdb": str(ct.doc_db(ttsdb, -20, 20, 0))}
     if toc:                                  # khung bản cũ không gửi toc → không đụng speed
         cai["speed"] = toc
+    if lat is not None:                      # ↔ lật ngang (06/12/2026); khung bản cũ không gửi → không đụng
+        cai["lat"] = lat in ("1", "true", "on")
     save_settings(cai)
     vung = None
     if m["h"]:
@@ -2133,8 +2263,27 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
     vt = ct.vitri(m["khoa"])
     if vitri is not None:
         vt = ct.luu_vitri(m["khoa"], vitri)
+    # 🏷 Hình dán (06/12/2026): hd_mau "khong" (ô rỗng FastAPI coi là không gửi) = bỏ dán; hd_chung = "1" → ghi luôn làm bản CHUNG
+    # cho mọi video chưa có bản riêng (bỏ dán + hd_chung → xoá bản chung). Khung cũ không gửi
+    # hd_mau → không đụng.
+    hd = None
+    if hd_mau is not None:
+        chung = hd_chung in ("1", "true", "on")
+        # bỏ dán mà KHÔNG tick chung → đánh dấu "tắt riêng" để video này không lấy bản chung;
+        # bỏ dán + tick chung → xoá luôn bản chung, video về trạng thái không dán.
+        hd = ct.luu_hinhdan(m["khoa"], {"mau": hd_mau, "x": hd_x, "y": hd_y, "w": hd_w},
+                            tat=not chung and bool(ct.doc_hinhdan(load_settings().get("hinhdan_chung"))))
+        if chung:
+            save_settings({"hinhdan_chung": hd})
+        if hd and hd.get("tat"):
+            hd = None
+    cai["hinhdan"] = hd
     tail.add(f"🎛 {m['ten']}: đã lưu chỉnh trước — " + (f"tốc độ {toc}x · " if toc else "") + f"phóng {z}%"
-             + (f" (dọc {int(cai['zoom_y']):+d})" if cai["zoom_y"] != "0" else "") + " · che mờ "
+             + (f" (dọc {int(cai['zoom_y']):+d})" if cai["zoom_y"] != "0" else "")
+             + (" · lật ngang" if cai.get("lat") else "")
+             + (f" · hình dán {hd['mau']} ({hd['x']},{hd['y']}) rộng {hd['w']}px"
+                + (" (dùng cho mọi video)" if hd_chung in ("1", "true", "on") else "") if hd else "")
+             + " · che mờ "
              f"{'bật' if cai['chesub'] else 'tắt'}"
              + (f" (y {vung['y0']}–{vung['y1']}"
                 + (f", ngang {vung['x0']}–{vung['x1']}/{vung['w']}px" if "x0" in vung else "") + ")"
@@ -2185,6 +2334,23 @@ async def chinhtruoc_thu(request: Request):
 
 
 # ── Chạy việc ────────────────────────────────────────────────────────────────
+def _chia_tu_form(g) -> dict:
+    kieu = g("chia_kieu")
+    if kieu not in ("goc", "sau", "khong"):
+        return dict(chiadoan=bool(g("chiadoan")),
+                    chiadoan_phut=_clamp(g("chiadoan_phut"), 10, 120, 30))
+    cu = load_settings()
+    ra = dict(chia_goc=(kieu == "goc"), chiadoan=(kieu in ("goc", "sau")),
+              chia_goc_phut=cu.get("chia_goc_phut") or "60",
+              chiadoan_phut=cu.get("chiadoan_phut") or "30")
+    # Một ô "phút" dùng chung: thuộc lối đang chọn.
+    if kieu == "goc":
+        ra["chia_goc_phut"] = _clamp(g("chia_phut"), 20, 180, 60)
+    elif kieu == "sau":
+        ra["chiadoan_phut"] = _clamp(g("chia_phut"), 10, 120, 30)
+    return ra
+
+
 def _settings_from_form(form) -> dict:
     g = form.get
     s = dict(
@@ -2220,15 +2386,20 @@ def _settings_from_form(form) -> dict:
         subvitri=_pct(g("subvitri"), 0, 100),
         subdong=g("subdong") if g("subdong") in ("1", "2") else "2",
         zoom=_pct(g("zoom"), 0, 100),
+        lat=bool(g("lat")),
         chesub=bool(g("chesub")),
-        chiadoan=bool(g("chiadoan")),
-        chiadoan_phut=_clamp(g("chiadoan_phut"), 10, 120, 30),
+        # ✂ Video dài (06/12/2026): ô chọn chia_kieu "goc" (cắt gốc trước ~60') · "sau" (nhận
+        # diện cả bài rồi chia ~30', cách cũ) · "khong". "goc" vẫn giữ chiadoan=True làm dự
+        # phòng cho video 45–89 phút (chưa đủ dài để cắt gốc). Trang cũ còn mở (không có ô
+        # chia_kieu) → đọc ô tick chiadoan như trước, chia_goc giữ nguyên đã lưu.
+        **_chia_tu_form(g),
         vesub=bool(g("vesub")),
         xuatdoc=bool(g("xuatdoc")),
         # 📱 Short / 📲 <1h: ô tick + % phóng dải dọc + hai dòng kêu gọi (bỏ { } \ của ASS,
         # tối đa 120 ký tự — dòng dài hơn tràn hai lề khung 1080).
         xuat_short=bool(g("xuat_short")), xuat_1h=bool(g("xuat_1h")),
         docphong=_pct(g("docphong"), 100, 178) or "115",
+        doc_tocdo=_toc_do_doc(g("doc_tocdo")),
         cta_short=re.sub(r"[{}\\]", "", str(g("cta_short") or "")).strip()[:120],
         cta_1h=re.sub(r"[{}\\]", "", str(g("cta_1h") or "")).strip()[:120],
         # Nhạc nền: chỉ nhận TÊN FILE trần trong kho myvideo/nhac (chặn ../).
@@ -2362,7 +2533,7 @@ async def render_lai(request: Request):
     base = str(form.get("base") or "").strip()
     if not st.is_base(base):
         return _tra(request, f"Tên không hợp lệ: {base}")
-    ten = Path(base).name
+    ten = st.ten_goc(base)
     if _dang_dung(base, q.state()):
         return _tra(request, f"{ten}: bước ④ của video này ĐÃ nằm trong hàng đợi — chờ lượt đó "
                              "xong (xem tab ⏱ Hàng đợi) rồi hãy render lại.")
@@ -2679,6 +2850,11 @@ async def seo_chay(request: Request):
                             "khối ②), chạy ở hàng đợi chính; xong thì cột 📑 SEO hiện ✔")
 
 
+def _lat_caidat(s: dict | None = None) -> bool:
+    """↔ Lật ngang đang bật ở khối ④ (06/12/2026) — popup 🖼 soi gương CSS, khung hình tải về / thumbnail hflip."""
+    return bool((s or load_settings()).get("lat"))
+
+
 def _zoom_caidat(s: dict | None = None) -> tuple[int, int]:
     """(zoom, zoom_y) đang cài ở khối ④ — popup 🖼 mô phỏng và thumbnail_video.py cắt theo."""
     s = s if s is not None else load_settings()
@@ -2714,7 +2890,7 @@ async def partial_thumb(request: Request, base: str = ""):
     ctx.update({
         "video_url": "/chinhtruoc/tep?f=" + quote(video.relative_to(OUTPUT_DIR).as_posix()),
         "la_sub": la_sub,
-        "zoom": zoom, "zoom_y": zoom_y, "k": 1 + zoom / 100,
+        "zoom": zoom, "zoom_y": zoom_y, "k": 1 + zoom / 100, "lat": _lat_caidat(),
         "ten_tai": _ten_tai_khung(base),
         "title": str(_doc_seo(base).get("title_ngan") or _doc_seo(base).get("title") or ""),
         "thumb_url": ("/chinhtruoc/tep?f=" + quote(thumb.relative_to(OUTPUT_DIR).as_posix())
@@ -2725,18 +2901,19 @@ async def partial_thumb(request: Request, base: str = ""):
 
 def _ten_tai_khung(base: str) -> str:
     """Tên file ảnh tải về (không đuôi, không mốc giây): tên video bỏ _x0.8."""
-    return st._XTAG.sub("", Path(base).name).strip("_ ") or "canh"
+    return st.ten_goc(base).strip("_ ") or "canh"
 
 
-def _lay_khung(video: Path, giay: float, zoom: int, zoom_y: int, ra: Path) -> str:
+def _lay_khung(video: Path, giay: float, zoom: int, zoom_y: int, ra: Path, lat: bool = False) -> str:
     """ffmpeg bắt MỘT khung hình của `video` tại `giay` → JPG `ra`, phóng to đúng công thức
-    bước ④ (video_gansub_cung.loc_zoom) nên trùng cái user thấy ở popup. "" = ok, khác = lỗi."""
-    vf = ""
+    bước ④ (video_gansub_cung.loc_zoom) nên trùng cái user thấy ở popup. "" = ok, khác = lỗi.
+    lat: ↔ lật ngang trước khi phóng (như --lat của bước ④)."""
+    vf = "hflip" if lat else ""
     if zoom:
         try:
             import video_gansub_cung as vg      # myvideo/ đã nằm trong sys.path (xem trên)
             w, h, sar = vg.khung_goc(video)
-            vf = vg.loc_zoom(zoom, zoom_y, w, h, sar)
+            vf = ",".join(x for x in (vf, vg.loc_zoom(zoom, zoom_y, w, h, sar)) if x)
         except Exception as e:                  # noqa: BLE001 — không phóng được thì lấy khung gốc
             print(f"⚠️ Không dựng được filter phóng to: {e} — lấy khung hình gốc.")
     try:
@@ -2768,7 +2945,7 @@ def thumb_khung(base: str = "", giay: str = ""):
         return PlainTextResponse(f"{Path(base).name}: chưa có video ① — chạy bước ① trước.", status_code=404)
     zoom, zoom_y = _zoom_caidat()
     ra = Path(tempfile.gettempdir()) / f"omnivideo_khung_{os.getpid()}_{secrets.token_hex(4)}.jpg"
-    loi = _lay_khung(video, t, zoom, zoom_y, ra)
+    loi = _lay_khung(video, t, zoom, zoom_y, ra, lat=_lat_caidat())
     if loi:
         ra.unlink(missing_ok=True)
         return PlainTextResponse(f"Không lấy được khung hình ở giây {t:.1f}: {loi}", status_code=500)
@@ -2797,7 +2974,7 @@ async def thumb_chay(request: Request):
         return _tra(request, f"Mốc giây không hợp lệ: {form.get('giay')}")
     zoom, zoom_y = _zoom_caidat()
     title, job_steps = st.thumb_steps(chon, force=bool(form.get("force")), giay=giay,
-                                      zoom=zoom, zoom_y=zoom_y)
+                                      zoom=zoom, zoom_y=zoom_y, lat=_lat_caidat())
     q.enqueue(title, job_steps)
     moc = (f"khung hình ở giây {giay:.1f}" if giay is not None else "khung hình script tự chọn (1/4 bài)")
     return _tra(request, ok=f"Đã xếp: {title} — {moc}"
@@ -2811,10 +2988,10 @@ async def mo_thumb(request: Request, base: str = Form("")):
     ảnh của Windows. Đang vẽ lại thì từ chối (file đang bị ghi đè)."""
     if not st.is_base(base):
         return _tra(request, f"Tên không hợp lệ: {base}")
-    ten = Path(base).name
+    ten = st.ten_goc(base)
     f = _tep_thumb(base)
     if f is None:
-        return _tra(request, f"{ten}: chưa có thumbnail ({ten}_thumb.jpg) — bấm 🖼 Tạo thumb trước.")
+        return _tra(request, f"{ten}: chưa có thumbnail (_thumb.jpg) — bấm 🖼 Tạo thumb trước.")
     if _dang_thumb(base, q.state()) == "chay":
         return _tra(request, f"{ten}: đang vẽ lại thumbnail — chờ xong rồi hãy mở.")
     try:
@@ -3072,18 +3249,19 @@ async def mo_video(request: Request, base: str = Form(""), loai: str = Form(""))
     `loai` = "short" / "h1" (05/12/2026): mở bản dọc dẫn xuất tương ứng trong DONE/."""
     if not st.is_base(base):
         return _tra(request, f"Tên không hợp lệ: {base}")
-    ten = Path(base).name
+    ten = st.ten_goc(base)
     if loai in st.DOC_BIEN_THE:
         hau = st.DOC_BIEN_THE[loai][0]
         f = st.doan.video_xong(OUTPUT_DIR / base, hau)
         if f is None:
-            return _tra(request, f"{ten}: chưa có {ten}{hau} — bấm nút {st.NUM[loai]} ở hàng này để dựng.")
+            return _tra(request, f"{ten}: chưa có DONE/{st.doan.ten_done(OUTPUT_DIR / base, hau)} — "
+                                 f"bấm nút {st.NUM[loai]} ở hàng này để dựng.")
         if _dang_buoc(base, q.state(), st.NUM[loai]) == "chay":
             return _tra(request, f"{ten}: {st.LABELS[loai]} đang dựng và ghi đè {f.name} — chờ xong rồi mở.")
     else:
         f = _video_xong(base)
         if f is None:
-            return _tra(request, f"{ten}: chưa có video hoàn thành (DONE/{ten}_sub.mp4) — chạy bước ④ trước.")
+            return _tra(request, f"{ten}: chưa có video hoàn thành (DONE/{st.doan.ten_done(OUTPUT_DIR / base)}) — chạy bước ④ trước.")
         if _dang_dung(base, q.state()) == "chay":
             return _tra(request, f"{ten}: bước ④ đang dựng lại và ghi đè {f.name} — chờ dựng xong "
                                  "(xem tab ⏱ Hàng đợi) rồi hãy mở.")

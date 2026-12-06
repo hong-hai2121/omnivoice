@@ -49,9 +49,8 @@ _XTAG_CUOI = re.compile(r"_x\d+(?:\.\d+)?$")
 
 
 def ten_hienthi(base: str) -> str:
-    name = base.split("/")[-1]
-    m = _XTAG_CUOI.search(name)
-    return name[: m.start()] if m else name
+    # 06/12/2026: file kiểu mới ("<tên>/video_x0.8") không mang tên video → tên THƯ MỤC (doan.py).
+    return doan.ten_hienthi(base)
 
 
 def _ffprobe_duration(video: Path) -> float:
@@ -74,14 +73,16 @@ def _grab_frame(video: Path, giay: float, out_png: Path, vf: str = "") -> bool:
     return r.returncode == 0 and out_png.is_file()
 
 
-def _loc_phong(video: Path, zoom: int, zoom_y: int) -> str:
+def _loc_phong(video: Path, zoom: int, zoom_y: int, lat: bool = False) -> str:
     """Filter PHÓNG TO đúng công thức bước ④ (video_gansub_cung.loc_zoom) — khung hình lấy ra
-    trùng với cái user thấy ở popup chọn khung (05/12/2026). zoom 0 → không filter."""
+    trùng với cái user thấy ở popup chọn khung (05/12/2026). zoom 0 → không filter.
+    lat (06/12/2026): ↔ lật ngang như bước ④ (hflip trước khi phóng)."""
+    truoc = ["hflip"] if lat else []
     if not zoom:
-        return ""
+        return ",".join(truoc)
     import video_gansub_cung as vg
     w, h, sar = vg.khung_goc(video)
-    return vg.loc_zoom(zoom, zoom_y, w, h, sar)
+    return ",".join(truoc + [vg.loc_zoom(zoom, zoom_y, w, h, sar)])
 
 
 def _title_font(size: int):
@@ -116,7 +117,8 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str] | None:
     return lines if len(lines) <= 3 else None
 
 
-def ve_thumbnail(base: str, giay: float | None, force: bool, zoom: int = 0, zoom_y: int = 0) -> int:
+def ve_thumbnail(base: str, giay: float | None, force: bool, zoom: int = 0, zoom_y: int = 0,
+                 lat: bool = False) -> int:
     from PIL import Image, ImageDraw
 
     out = OUTPUT_DIR / f"{base}_thumb.jpg"
@@ -139,12 +141,12 @@ def ve_thumbnail(base: str, giay: float | None, force: bool, zoom: int = 0, zoom
 
     tmp = OUTPUT_DIR / f"{base}_thumb_khung.png"
     try:
-        vf = _loc_phong(video, zoom, zoom_y)
+        vf = _loc_phong(video, zoom, zoom_y, lat)
     except Exception as e:                       # không đo được khung → lấy nguyên hình
         print(f"⚠️ Không phóng to được khung hình ({e}) — lấy nguyên hình.")
         vf = ""
     print(f"📸 Khung hình ở giây {giay:.1f}" + (f" · phóng to {zoom}%"
-          + (f", dọc {zoom_y:+d}" if zoom_y else "") if zoom else ""))
+          + (f", dọc {zoom_y:+d}" if zoom_y else "") if zoom else "") + (" · lật ngang" if lat else ""))
     if not _grab_frame(video, giay, tmp, vf):
         print(f"⛔ ffmpeg không bắt được khung hình ở giây {giay:.0f}.")
         return 2
@@ -219,13 +221,14 @@ def main() -> int:
     ap.add_argument("--zoom", type=int, default=0,
                     help="phóng to khung hình bấy nhiêu %% rồi cắt về khung cũ — đúng như --zoom của bước ④")
     ap.add_argument("--zoom-y", type=int, default=0, help="dời dọc trong phần dôi ra do phóng (−100…100), như bước ④")
+    ap.add_argument("--lat", action="store_true", help="↔ lật ngang khung hình, như --lat của bước ④")
     args = ap.parse_args()
     if not args.base:
         print("⛔ Thiếu --base.")
         return 2
     xau = 0
     for base in args.base:
-        if ve_thumbnail(base, args.giay, args.force, zoom=args.zoom, zoom_y=args.zoom_y) != 0:
+        if ve_thumbnail(base, args.giay, args.force, zoom=args.zoom, zoom_y=args.zoom_y, lat=args.lat) != 0:
             xau += 1
     return 0 if xau == 0 else 2
 

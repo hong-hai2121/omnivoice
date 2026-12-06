@@ -198,17 +198,28 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
           {% endfor %}
         </select>
       </label>
-      {# ✂ Video dài: bước ① cắt thành các đoạn ~N phút ngay chỗ HẾT CÂU (theo
-         nhận diện giọng nói, muộn nhất N+5 phút), ②③④ chạy từng đoạn rồi ghép —
-         bảng Kết quả vẫn một hàng cho cả bài. Video ngắn hơn N+5 phút không chia. #}
+      {# ✂ Video dài (06/12/2026 — user: "tách trước thành từng video 1h… làm xong từ đầu đến
+         cuối của từng video 1h đó xong mới ghép lại"): ba lối, một ô chọn + một ô phút.
+           goc  = CẮT GỐC TRƯỚC: file nguồn cắt -c copy thành <tên>/goc/doan01.mp4… tại khoảng
+                  lặng gần mốc ~N phút; mỗi đoạn chạy trọn ①②③④ như một video riêng rồi 🧩 ghép
+                  (chia_goc.py, steps._steps_goc). Video dưới 1,5×N phút chưa đủ để cắt gốc thì
+                  rơi về lối "sau" (30 phút) như cũ.
+           sau  = cách cũ: ① nhận diện CẢ BÀI rồi chia ~30 phút chỗ hết câu, ②③④ từng đoạn.
+           khong = không chia. Bảng Kết quả vẫn một hàng cho cả bài; lối goc có dải đoạn. #}
+      {% set chia_kieu = 'goc' if settings.chia_goc else ('sau' if settings.chiadoan else 'khong') %}
       <label class="field">
-        <span>✂ Video dài: chia đoạn</span>
-        <span style="display:flex; gap:6px; align-items:center">
-          <input type="checkbox" name="chiadoan" {{ 'checked' if settings.chiadoan }}
-                 title="Sau khi làm chậm, video dài hơn N+5 phút thì cắt thành các đoạn ~N phút tại chỗ hết câu (đợi câu đang nói kết thúc mới cắt, đoạn 30–35 phút là bình thường); ②③④ chạy từng đoạn rồi ghép lại">
-          <input name="chiadoan_phut" type="number" min="10" max="120" step="5"
-                 value="{{ settings.chiadoan_phut or '30' }}" style="width:72px"
-                 title="Độ dài đoạn mong muốn (phút, theo video đã chậm)"> phút
+        <span>✂ Video dài</span>
+        <span style="display:flex; gap:6px; align-items:center; flex-wrap:wrap">
+          <select name="chia_kieu" id="chiaKieu" data-goc="{{ settings.chia_goc_phut or '60' }}" data-sau="{{ settings.chiadoan_phut or '30' }}"
+                  title="Cắt gốc trước (khuyên dùng cho bài nhiều giờ): file nguồn được cắt thành các video ~N phút tại khoảng lặng (không encode lại), đặt ở <tên>/goc/; MỖI ĐOẠN chạy trọn ①②③④ như một video riêng, xong hết mới ghép — bước ① không phải nạp cả bài vào RAM, hỏng đoạn nào làm lại đoạn đó, bảng hiện đang làm đến đoạn nào.&#10;Chia sau nhận diện (cách cũ): ① nghe cả bài rồi chia ~N phút đúng chỗ hết câu, ②③④ chạy từng đoạn.&#10;Không chia: chạy nguyên khối.">
+            <option value="goc" {{ 'selected' if chia_kieu == 'goc' }}>Cắt gốc trước thành đoạn ~N phút, mỗi đoạn chạy trọn ①②③④ rồi ghép</option>
+            <option value="sau" {{ 'selected' if chia_kieu == 'sau' }}>Nhận diện cả bài rồi chia ~N phút chỗ hết câu (cách cũ)</option>
+            <option value="khong" {{ 'selected' if chia_kieu == 'khong' }}>Không chia</option>
+          </select>
+          <span style="display:inline-flex; gap:4px; align-items:center">N =
+          <input name="chia_phut" id="chiaPhut" type="number" min="10" max="180" step="5"
+                 value="{{ (settings.chia_goc_phut or '60') if chia_kieu == 'goc' else (settings.chiadoan_phut or '30') }}" style="width:72px"
+                 title="Cỡ đoạn mong muốn (phút). Cắt gốc trước: phút theo video GỐC, chia đều rồi dời tới khoảng lặng gần nhất (đoạn 55–65 phút là bình thường); video ngắn hơn 1,5×N phút không cắt gốc mà chia theo cách cũ 30 phút. Cách cũ: phút theo video đã chậm, muộn nhất N+5 phút."> phút</span>
         </span>
       </label>
       <label class="field">
@@ -484,7 +495,7 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
     <div class="phead">
       <span class="num">4</span><h2>Vẽ sub cứng + thay tiếng</h2>
       <p class="hint">Burn phụ đề theo KIỂU chọn bên dưới vào
-        <code>_x0.7.mp4</code> → <code>_sub.mp4</code>; NVENC trước, lỗi tự lùi CPU.
+        <code>video_x0.7.mp4</code> → <code>DONE/youtube.mp4</code>; NVENC trước, lỗi tự lùi CPU.
         Ba việc (vẽ sub · che mờ · thay tiếng) bỏ được từng cái — bỏ cả vẽ sub
         lẫn che mờ thì hình giữ NGUYÊN, chỉ ghép lại tiếng (không encode lại).</p>
     </div>
@@ -519,6 +530,12 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
         <input name="docphong" type="number" min="100" max="178" step="5"
                value="{{ settings.docphong if settings.docphong else '115' }}" style="width:72px"
                title="Phóng dải video trong khung dọc 1080×1920: 100% = dải 1080×608 không cắt; 115% = cao 700, cắt bớt hai mép; 178% = dải vuông 1080×1080. Phụ đề Việt ngồi trên dải mờ che sub gốc như bản ngang."> %
+      </label>
+      <label class="field">
+        <span>⏩ Tăng tốc hai bản dọc (lần) — 1 = như phim, 1.15 = nhanh 15% (giữ giọng không bị chói)</span>
+        <input name="doc_tocdo" type="number" min="1" max="2" step="0.05"
+               value="{{ settings.doc_tocdo if settings.doc_tocdo else '1.15' }}" style="width:72px"
+               title="Cả hình lẫn tiếng của bản Short và bản <1h chạy nhanh hơn X lần (atempo giữ cao độ). Mốc 2:50 / 55 phút tính SAU khi tăng tốc nên bản Short chứa được nhiều nội dung hơn. Bản ngang YouTube không đổi."> ×
       </label>
       <label class="field">
         <span>📣 Chữ DƯỚI dải video ở Short — «dòng đậm / dòng nhỏ», ngăn bằng " / " (trống = không vẽ)</span>
@@ -750,6 +767,15 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
           bị phóng theo; dải che mờ vẫn che đúng chỗ.</span>
         <input name="zoom" type="number" min="0" max="100" step="5"
                value="{{ settings.zoom }}" placeholder="0 = giữ nguyên">
+      </label>
+      {# ↔ Lật ngang (06/12/2026): cùng khoá `lat` với ô ở khung 🎛 Chỉnh trước — bước ④ --lat (hflip). #}
+      <label class="field">
+        <span>↔ Lật ngang hình (trái ↔ phải) — soi gương cả video như kiểu "reup"; chữ trong hình
+          gốc đọc ngược, còn phụ đề Việt / logo / khung viền vẽ sau nên không lật. Xem trước và
+          bật/tắt nhanh ở khung 🎛 Chỉnh trước.</span>
+        <span style="display:flex; gap:6px; align-items:center">
+          <input type="checkbox" name="lat" {{ 'checked' if settings.lat }}> lật ngang
+        </span>
       </label>
       {# 🎵 Nhạc nền: kho là thư mục myvideo/nhac — bỏ file vào là ô này thấy.
          Mặc định "(không)" — chưa chọn thì bước ④ không đụng gì tới tiếng. #}
@@ -1094,6 +1120,19 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   document.body.addEventListener("htmx:afterSwap", toTick);
   document.body.addEventListener("htmx:oobAfterSwap", toTick);
 
+  // ✂ Video dài (06/12/2026): một ô "N phút" dùng chung cho hai lối chia — đổi lối thì ô
+  // nhảy sang số đã lưu của lối đó (goc 60 / sau 30); chọn "Không chia" thì mờ ô.
+  const chiaKieu = document.getElementById("chiaKieu"), chiaPhut = document.getElementById("chiaPhut");
+  if (chiaKieu && chiaPhut) {
+    const datChia = () => {
+      chiaPhut.disabled = chiaKieu.value === "khong";
+      if (chiaKieu.value === "goc") chiaPhut.value = chiaKieu.dataset.goc || "60";
+      else if (chiaKieu.value === "sau") chiaPhut.value = chiaKieu.dataset.sau || "30";
+    };
+    chiaKieu.addEventListener("change", datChia);
+    chiaPhut.disabled = chiaKieu.value === "khong";
+  }
+
   // 📋 Copy (04/12/2026): nút mang data-copy (đường dẫn video hoàn thành ở cột ④, bộ SEO
   // ở cột 📑) → chép vào clipboard, báo ở góc phải (data-nhan) và đổi chữ nút 1,5 giây.
   // Bảng vẽ lại 5 giây/lần nên bắt click ở cấp trang. navigator.clipboard chỉ có ở trang
@@ -1128,16 +1167,22 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
   // vẽ lại 5 giây/lần nên user vừa bấm mở là lượt vẽ kế đóng lại — nhớ trạng thái
   // ở đây rồi đặt lại sau mỗi lượt vẽ. Sự kiện toggle không nổi bọt → bắt ở pha
   // capture; chỉ ghi nhận khi do người bấm (không phải do chính đoạn này đặt lại).
-  let fileMo = sessionStorage.getItem("mvidFileMo") === "1";
-  const datFileMo = () => { const d = document.getElementById("fileMoi"); if (d && d.open !== fileMo) d.open = fileMo; };
+  // 06/12/2026: thêm "ⓘ Giải thích" dưới bảng Kết quả (#giaiThichBang) — cùng cơ chế.
+  const nhoMo = { fileMoi: "mvidFileMo", giaiThichBang: "mvidGiaiThichBang" };
+  const trangMo = {};
+  for (const id in nhoMo) trangMo[id] = sessionStorage.getItem(nhoMo[id]) === "1";
+  const datMo = () => {
+    for (const id in nhoMo) { const d = document.getElementById(id); if (d && d.open !== trangMo[id]) d.open = trangMo[id]; }
+  };
   document.addEventListener("toggle", e => {
-    if (e.target.id !== "fileMoi" || e.target.open === fileMo) return;
-    fileMo = e.target.open;
-    sessionStorage.setItem("mvidFileMo", fileMo ? "1" : "0");
+    const id = e.target.id;
+    if (!(id in nhoMo) || e.target.open === trangMo[id]) return;
+    trangMo[id] = e.target.open;
+    sessionStorage.setItem(nhoMo[id], trangMo[id] ? "1" : "0");
   }, true);
-  datFileMo();
-  document.body.addEventListener("htmx:afterSwap", datFileMo);
-  document.body.addEventListener("htmx:oobAfterSwap", datFileMo);
+  datMo();
+  document.body.addEventListener("htmx:afterSwap", datMo);
+  document.body.addEventListener("htmx:oobAfterSwap", datMo);
 
   // (3) Nút 🎛 Chỉnh trước (đầu bảng, cạnh 📂 Mở thư mục): mở khung xem trước
   //     của video ĐANG TICK ngay dưới bảng. Tick nhiều thì lấy hàng trên cùng.

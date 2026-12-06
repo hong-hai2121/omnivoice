@@ -93,7 +93,8 @@ def vung(ten: str) -> dict | None:
     """Vùng che đã chỉnh tay cho video `ten` (tên gốc viết thường) → {"y0","y1","w","h"}."""
     v = _doc().get((ten or "").lower())
     if isinstance(v, dict) and all(isinstance(v.get(k), int) for k in ("y0", "y1")):
-        return {k: x for k, x in v.items() if k != VITRI_KHOA}   # vitri là chuyện khác (xem vitri())
+        # vitri / hinhdan là chuyện khác (xem vitri(), hinhdan()) — không lẫn vào dải che.
+        return {k: x for k, x in v.items() if k not in (VITRI_KHOA, HD_KHOA)}
     return None
 
 
@@ -125,8 +126,10 @@ def luu_vung(ten: str, y0: int, y1: int, w: int, h: int, x0=None, x1=None) -> di
         # Vị trí chữ của video này (khoá vitri, xem luu_vitri) sống chung bản ghi — lưu
         # dải che không được xoá mất nó (bản ghi mang theo, giá trị trả về thì không).
         ghi = dict(v)
-        if isinstance(cu, dict) and cu.get(VITRI_KHOA) is not None:
-            ghi[VITRI_KHOA] = cu[VITRI_KHOA]
+        if isinstance(cu, dict):
+            for k in (VITRI_KHOA, HD_KHOA):          # vị trí chữ + hình dán của video sống chung bản ghi
+                if cu.get(k) is not None:
+                    ghi[k] = cu[k]
         d[(ten or "").lower()] = ghi
         _ghi(d)
     return v
@@ -141,8 +144,9 @@ def bo_vung(ten: str) -> None:
         cu = d.get(k)
         if cu is None:
             return
-        if isinstance(cu, dict) and cu.get(VITRI_KHOA) is not None:
-            d[k] = {VITRI_KHOA: cu[VITRI_KHOA]}
+        giu = {kk: cu[kk] for kk in (VITRI_KHOA, HD_KHOA) if isinstance(cu, dict) and cu.get(kk) is not None}
+        if giu:
+            d[k] = giu
         else:
             d.pop(k, None)
         _ghi(d)
@@ -156,6 +160,73 @@ def bo_vung(ten: str) -> None:
 # gửi số này thành --vitri (đè số chung); chay_doan chuyển nguyên cờ xuống từng
 # đoạn nên cả video dài cùng một vị trí. None = tự đặt (theo dải che / số chung).
 VITRI_KHOA = "vitri"
+
+# ── 🏷 Hình dán che logo theo từng video (06/12/2026) ─────────────────────────
+# User: "hình dán ngang dọc có chữ kêu gọi live / đăng ký kênh để che chỗ muốn che, kéo
+# thả ở chỉnh trước, áp dụng cho toàn bộ video". Bản ghi {"mau": tên PNG trong
+# myvideo/hinhdan/, "x", "y", "w": pixel VIDEO gốc (w = bề rộng dán, cao theo tỉ lệ PNG)}
+# sống chung bản ghi của video (cạnh dải che / vitri). Bước ④ nhận --hinhdan FILE:x:y:w
+# (steps._steps_for), dán SUỐT CẢ BÀI sau che mờ, trước phóng. Không có bản ghi riêng
+# thì steps lấy "hinhdan_chung" trong cài đặt (ô "dùng cho mọi video" ở khung 🎛).
+HD_KHOA = "hinhdan"
+
+
+def doc_hinhdan(d) -> dict | None:
+    """dict bất kỳ → {"mau","x","y","w"} hợp lệ, hoặc None."""
+    if not isinstance(d, dict):
+        return None
+    mau = str(d.get("mau") or "").strip()
+    if not mau or mau != Path(mau).name or not mau.lower().endswith(".png"):
+        return None
+    try:
+        x, y, w = int(float(d.get("x", 0))), int(float(d.get("y", 0))), int(float(d.get("w", 0)))
+    except (TypeError, ValueError):
+        return None
+    if w < 8:
+        return None
+    return {"mau": mau, "x": max(0, x), "y": max(0, y), "w": w}
+
+
+def hinhdan(ten: str) -> dict | None:
+    """Hình dán đã đặt riêng cho video `ten`; None = chưa có (steps rơi về hinhdan_chung)."""
+    v = _doc().get((ten or "").lower())
+    return doc_hinhdan(v.get(HD_KHOA)) if isinstance(v, dict) else None
+
+
+def hinhdan_tat(ten: str) -> bool:
+    """Video `ten` đã bấm "✕ Không dán" RIÊNG (không lấy bản chung) chưa."""
+    v = _doc().get((ten or "").lower())
+    return bool(isinstance(v, dict) and isinstance(v.get(HD_KHOA), dict) and v[HD_KHOA].get("tat"))
+
+
+def hinhdan_ap(ten: str, chung=None) -> dict | None:
+    """Hình dán SẼ dán cho video `ten`: bản riêng → (tắt riêng → None) → bản chung → None."""
+    r = hinhdan(ten)
+    if r:
+        return r
+    if hinhdan_tat(ten):
+        return None
+    return doc_hinhdan(chung)
+
+
+def luu_hinhdan(ten: str, hd, tat: bool = False) -> dict | None:
+    """Ghi (dict hợp lệ) hoặc xoá (None / không hợp lệ) hình dán của video `ten`; dải che
+    và vị trí chữ đang lưu giữ nguyên. `tat=True` (và hd không hợp lệ) = ghi dấu "không dán
+    riêng video này" để KHÔNG rơi về bản chung. Trả bản ghi đã ghi (None = đã bỏ)."""
+    x = doc_hinhdan(hd) or ({"tat": True} if tat else None)
+    with _KHOA:
+        d = _doc()
+        k = (ten or "").lower()
+        cu = d.get(k) if isinstance(d.get(k), dict) else {}
+        moi = {kk: vv for kk, vv in cu.items() if kk != HD_KHOA}
+        if x is not None:
+            moi[HD_KHOA] = x
+        if moi:
+            d[k] = moi
+        else:
+            d.pop(k, None)
+        _ghi(d)
+    return x
 
 
 def doc_vitri(v) -> int | None:

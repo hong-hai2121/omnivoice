@@ -1075,9 +1075,11 @@ body.p-video .chk input[type=checkbox] { position: absolute; left: 7px; top: 4px
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
     gap: 0 12px; align-items: start;
   }
-  /* Danh sách "File mới trong output" (15 dòng) cao gấp đôi bảng Kết quả, đẩy 4
-     khối bước xuống tận màn hình thứ hai → cho cuộn trong khung. */
-  body.rong #bang > .panel:last-child .tablewrap { max-height: 236px; overflow-y: auto; }
+  /* Bảng 📼 Kết quả cuộn trong khung cho 4 khối bước khỏi trôi xuống màn thứ hai.
+     (Quy tắc này vốn viết cho "File mới trong output" khi nó còn nằm trong #bang; khối
+     ấy đã dời sang #bangfile nên .panel:last-child chính là bảng Kết quả.)
+     06/12/2026 — user: "khung danh sách video mở rộng ra gấp 2,5 lần": 236 → 590px. */
+  body.rong #bang > .panel:last-child .tablewrap { max-height: 590px; overflow-y: auto; }
 }
 /* 1400–1599: cột ④ mới rộng ~620–730px → thu cột ảnh xem thử lại (280px thay vì
    320px) cho cột chọn kiểu/font/màu còn đủ chỗ. Không xếp dọc: ảnh rộng trọn cột
@@ -1126,8 +1128,29 @@ body.p-video .chk input[type=checkbox] { position: absolute; left: 7px; top: 4px
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 26%);
     gap: 0 12px; align-items: start;
   }
-  body.rong #bang > .panel:last-child .tablewrap { max-height: 320px; }
+  body.rong #bang > .panel:last-child .tablewrap { max-height: 800px; }
 }
+
+/* ✂ DẢI ĐOẠN (06/12/2026, lối cắt gốc trước — user: "biểu thị tập đó đang làm đến đoạn nào"):
+   dưới tên video, mỗi đoạn một ô vuông nhỏ ghi số đoạn; màu nói đoạn đó tới đâu:
+   xong (xanh, đủ ①②③④) · dang (màu chủ đạo, nhấp nháy — đang chạy) · loi (đỏ) ·
+   phan (viền màu chủ đạo, nền nhạt — đã xong vài bước) · chua (xám). Tooltip ghi từng bước.
+   Nút 📋 Thư mục gốc copy đường dẫn <tên>/goc (không tới từng .mp4). */
+.doanstrip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: 4px; }
+.doanstrip .dnhan { font-size: 11px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+.dchip {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px;
+  padding: 0 4px; border-radius: 5px; font-size: 11px; font-weight: 700; line-height: 1;
+  border: 1px solid var(--line); background: var(--sunken); color: var(--muted); cursor: default;
+}
+.dchip.phan { background: var(--accent-soft); color: var(--accent); border-color: var(--accent2); }
+.dchip.xong { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+.dchip.dang { background: var(--accent); color: var(--card); border-color: var(--accent); animation: ttnhay 1.4s ease-in-out infinite; }
+.dchip.loi  { background: var(--danger); color: #fff; border-color: var(--danger); }
+.doanstrip button.mini { margin-left: 4px; }
+/* Ô ①②③④ của video cắt gốc chưa ghép: "3/5" = số đoạn đã xong bước này / tổng đoạn. */
+.dso { font-size: 11.5px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.dso.du { color: var(--ok); }
 
 /* 🎛 Chỉnh trước (18/11/2026): hàng NGUỒN CHỜ ở bảng Kết quả — file/link vừa nạp, chưa chạy bước nào. */
 tr.hangcho td { background: var(--sunken); }
@@ -1178,10 +1201,17 @@ details.filemoi[open] > summary { margin-bottom: 10px; }
 .cli-msg.loi { align-self: flex-start; background: var(--danger-soft); color: var(--danger); border-bottom-left-radius: 4px; }
 .cli-msg.cho { align-self: flex-start; color: var(--muted); font-style: italic; }
 .cli-msg small { display: block; margin-bottom: 4px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+/* Đoạn giải thích dài dưới một bảng THU GỌN thành một dòng "ⓘ Giải thích…" (06/12/2026,
+   user: "mấy cái giải thích ⏱ Trạng thái… có thể thu gọn và hiển thị"). Bảng Kết quả vẽ
+   lại 5 giây/lần nên index.html nhớ trạng thái mở/đóng theo id. */
 .hintmore { margin-top: 10px; }
-.hintmore > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.hintmore > summary { cursor: pointer; font-size: 12.5px; color: var(--muted); list-style: none; }
+.hintmore > summary::-webkit-details-marker { display: none; }
+.hintmore > summary::before { content: "▸ "; }
+.hintmore[open] > summary::before { content: "▾ "; }
 .hintmore > summary:hover { color: var(--accent); }
 .hintmore[open] > summary { margin-bottom: 6px; }
+.hintmore > .hint { margin-top: 0; }
 .luunote { align-self: center; }
 .luunote:empty { display: none; }
 .savenote { font-size: 12.5px; font-weight: 600; color: var(--ok); }
