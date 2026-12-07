@@ -247,6 +247,32 @@ def api_gptcli_info(nha: str = "gpt"):
     return cli_tab.thong_tin(nha)
 
 
+@app.get("/api/gptcli-login")
+def api_gptcli_login_state():
+    """Khối đăng nhập Gemini CLI: trạng thái phiên (link, giây còn lại, lượt, lỗi) + profile Chrome."""
+    import cli_tab
+    return cli_tab.dang_nhap_trang_thai()
+
+
+@app.post("/api/gptcli-login")
+async def api_gptcli_login(request: Request):
+    """Nút 🔄 Đổi tài khoản. form.viec trống/bat_dau: đăng xuất CLI (form nha) rồi mở đăng nhập
+    lại (cli_tab.doi_tai_khoan — Gemini: phiên trên web; GPT: cửa sổ console). viec khác
+    (ma / mo / lam_moi / huy): điều khiển phiên Gemini (cli_tab.dang_nhap_viec). Trả 200 kể cả
+    khi lỗi (ok=False + error) để JS hiện lên thẻ."""
+    import cli_tab
+    form = await request.form()
+    viec = str(form.get("viec") or "bat_dau")
+    if viec == "bat_dau":
+        kq = cli_tab.doi_tai_khoan(form.get("nha"))
+        log(f"🔄 {kq['ten']}: {kq.get('message') or kq.get('error')}")
+    else:
+        kq = cli_tab.dang_nhap_viec(form)
+        if viec != "ma" or not kq["ok"]:
+            log(f"🔄 Gemini CLI ({viec}): {kq.get('message') or kq.get('error')}")
+    return kq
+
+
 @app.post("/gpt-cli/luu")
 async def gpt_cli_save(request: Request):
     """Ô cài đặt của tab CLI (tự lưu khi đổi): model / mức cố gắng của CLI đang xem, và ô

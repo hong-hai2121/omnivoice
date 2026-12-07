@@ -231,6 +231,11 @@ class ChinhTruocTests(unittest.TestCase):
             self.assertIn('id="ctHd"', h)                                     # lớp kéo thả trên hình
             self.assertIn('data-mau="live_ngang.png"', h)                     # nút chọn mẫu
             self.assertIn('id="ctHdChung"', h)
+            # 06/12/2026 (user): ô hình dán nằm CUỐI khung (sau ô giọng đọc), có nút ⓘ giải thích.
+            self.assertGreater(h.index("🏷 Hình dán che logo"), h.index("🗣 Âm lượng giọng đọc"))
+            self.assertIn('id="ctGiaiThich"', h)
+            self.assertIn("#ctPanel:not(.gt) .ct-o > p.hint", h)
+            self.assertIn('class="hint ct-gt" id="ctTrangThai"', h)
             r = self.c.get("/hinhdan/tep?f=live_ngang.png")
             self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/png"))
             self.assertEqual(self.c.get("/hinhdan/tep?f=../web_settings.json").status_code, 400)
@@ -372,7 +377,8 @@ class ChinhTruocTests(unittest.TestCase):
         # Khung: thanh chiều rộng + thanh vị trí ngang + hai nút có chữ + mép kéo trái/phải.
         panel = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
         for can in ('id="ctRongK"', 'id="ctNgangK"', 'data-mep="trai"', 'data-mep="phai"',
-                    "↔ Chiều rộng lớp che mờ", "↔ Phủ hết bề ngang", "↺ Về giữa"):
+                    "↔ Chiều rộng lớp che mờ", "↔ Phủ hết bề ngang", "↺ Về giữa",
+                    "📌 Chữ đè lên dải che", 'addEventListener("htmx:confirm"'):   # 06/12/2026: nút 📌 + 🧪 tự lưu trước
             self.assertIn(can, panel)
         # Mép kéo trái/phải KHÔNG được mang tên lớp của hai cột khung (ct-trai / ct-phai): trùng tên
         # là luật CSS của mép (rộng 12px) bóp luôn hai cột — đã gặp lúc viết, ảnh chụp mới lộ ra.

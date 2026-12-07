@@ -205,6 +205,79 @@ def mo_ta_cli(info):
             f"— {info['login']}")
 
 
+# ── Đổi tài khoản (nút 🔄 ở tab CLI dịch, 07/12/2026) ────────────────────────
+# Hai CLI đều đăng nhập ngoài app: codex giữ token trong ~/.codex, agy trong Windows
+# Credential Manager. "Đổi tài khoản" = đăng xuất (xoá token) rồi MỞ MỘT CỬA SỔ CONSOLE
+# trên máy chạy `codex login` / `agy` — màn hình đăng nhập của CLI là tương tác (mở trình
+# duyệt Google / ChatGPT, chờ callback) nên không nhét vào web được; web chỉ theo dõi
+# /api/gptcli-info tới khi thấy đăng nhập lại.
+def dang_xuat(nha=None):
+    """Xoá token đăng nhập của CLI → (đã xoá?, dòng báo). Không có binary → GptCliError."""
+    nha = nha_hien_tai(nha)
+    if nha == "gemini":
+        return _gemini().dang_xuat()
+    path, _ = tim_codex()
+    try:
+        rc, out, err = _chay(path, ["logout"], timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise GptCliError(f"Không chạy được `codex logout`: {e}") from None
+    line = " ".join((out + " " + err).split())[:160]
+    return rc == 0, (line or ("đã đăng xuất ChatGPT" if rc == 0 else f"codex logout mã {rc}"))
+
+
+def lenh_dang_nhap(nha=None):
+    """argv mở màn hình đăng nhập tương tác của CLI: `codex login` | `agy` (agy chưa đăng
+    nhập thì tự hỏi đăng nhập; đã đăng nhập thì gõ /login trong đó)."""
+    nha = nha_hien_tai(nha)
+    if nha == "gemini":
+        return _lenh(_gemini().tim_agy()[0])
+    return _lenh(tim_codex()[0]) + ["login"]
+
+
+def _thu_muc_dang_nhap():
+    d = os.path.join(tempfile.gettempdir(), "omni_cli_dangnhap")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def mo_dang_nhap(nha=None):
+    """Mở cửa sổ console mới chạy lệnh đăng nhập của CLI; trả dòng lệnh đã chạy (để hiện
+    lên tab). Cửa sổ do file .cmd tạm dựng: đặt tiêu đề, in hướng dẫn, chạy CLI, giữ cửa
+    sổ (pause) cho user đọc kết quả. Chỉ Windows (web chạy ngay trên máy user)."""
+    nha = nha_hien_tai(nha)
+    argv = lenh_dang_nhap(nha)
+    lenh = subprocess.list2cmdline(argv)
+    if os.name != "nt":
+        raise GptCliError(f"Chỉ mở được cửa sổ đăng nhập trên Windows — tự chạy `{lenh}` trong terminal.")
+    ten = TEN_NHA[nha]
+    huong_dan = ("Dang nhap Google: lam theo man hinh (trinh duyet mo trang Google, chon tai khoan MOI)."
+                 if nha == "gemini" else
+                 "Dang nhap ChatGPT: lam theo man hinh (trinh duyet mo trang ChatGPT, chon tai khoan MOI).")
+    d = _thu_muc_dang_nhap()
+    cmd = os.path.join(d, f"dang_nhap_{nha}.cmd")
+    # Batch viết không dấu: cmd đọc file theo code page máy, chữ có dấu dễ thành rác.
+    with open(cmd, "w", encoding="ascii", errors="replace", newline="\r\n") as f:
+        f.write("\r\n".join([
+            "@echo off",
+            f"title Dang nhap {ten} - dong cua so nay khi xong",
+            f"echo === {ten}: {huong_dan}",
+            "echo === Xong thi quay lai tab web: the \"Dang nhap\" tu doi sang da dang nhap.",
+            "echo.",
+            "call " + lenh,          # call: codex là codex.cmd — không call thì batch dừng luôn ở đó
+            "echo.",
+            "echo === Da thoat CLI. Dong cua so nay.",
+            "pause",
+        ]) + "\r\n")
+    _mo_console(["cmd.exe", "/c", cmd], d)
+    return lenh
+
+
+def _mo_console(argv, cwd):
+    """Mở cửa sổ console mới chạy argv (tách riêng để test thay bằng hàm giả)."""
+    subprocess.Popen(argv, cwd=cwd, creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+
+
 # ── Cài đặt model / mức cố gắng (tab 🤖 GPT CLI, 29/10/2026) ─────────────────
 # Lưu trong taogiong_pipeline.json — cùng file với ô cách dịch (gemini_backend) nên
 # web myvoice, web myvideo (dich_srt) và GUI đọc chung; goi() đọc lại mỗi lệnh nên đổi

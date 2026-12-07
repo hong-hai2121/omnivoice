@@ -9,6 +9,7 @@ Hai bảng web mỗi bên có template + route riêng (khung trang khác nhau) n
   • thong_tin(nha) — thẻ trạng thái (binary · đăng nhập · model sẽ dùng · cách dịch);
                      KHÔNG gọi model.
   • luu(form)      — lưu model / mức cố gắng của một CLI và/hoặc CÁCH DỊCH MẶC ĐỊNH.
+  • doi_tai_khoan(nha) — nút 🔄: đăng xuất CLI + mở cửa sổ console đăng nhập lại.
 Bộ nhắn thử (GptCliTester) vẫn ở myvoice/web/gptcli_test.py — myvideo nạp file đó.
 
 nha = "gpt" (codex, ChatGPT → cách dịch "cli") | "gemini" (agy, Google → "gemini_cli").
@@ -73,6 +74,73 @@ def thong_tin(nha) -> dict:
     except gc.GptCliError as e:
         out.update(ok=False, error=str(e))
     return out
+
+
+def doi_tai_khoan(nha) -> dict:
+    """Nút 🔄 Đổi tài khoản (07/12/2026): đăng xuất CLI đang xem (xoá token) rồi mở đăng nhập
+    lại — tài khoản của agy là RIÊNG của CLI, đổi trong app Antigravity IDE không ăn sang đây.
+      • gemini → kieu "web": mở phiên dich_geminicli.PHIEN (agy -p dưới ConPTY, chỉ in link):
+        web hiện link + chọn profile Chrome + ô dán mã; trả thêm state() của phiên.
+      • gpt    → kieu "console": mở cửa sổ console chạy `codex login` như cũ.
+    Trả {ok, nha, ten, kieu, da_dang_xuat, dang_xuat, message, …}; lỗi → {ok: False, error}."""
+    nha = chuan_nha(nha)
+    ten = gc.TEN_NHA[nha]
+    try:
+        da_xoa, dong = gc.dang_xuat(nha)
+        if nha == "gemini":
+            phien = gc._gemini().PHIEN
+            phien.start()
+            # state() trộn TRƯỚC: khoá ok / error / message của câu trả lời phải thắng khoá cùng tên của phiên.
+            return {**phien.state(), "ok": True, "nha": nha, "ten": ten, "kieu": "web", "da_dang_xuat": da_xoa,
+                    "dang_xuat": dong, "message": f"{dong} — đang lấy link đăng nhập…"}
+        lenh = gc.mo_dang_nhap(nha)
+    except (gc.GptCliError, RuntimeError, OSError) as e:
+        return {"ok": False, "nha": nha, "ten": ten, "error": str(e)}
+    return {"ok": True, "nha": nha, "ten": ten, "kieu": "console", "da_dang_xuat": da_xoa,
+            "dang_xuat": dong, "lenh": lenh,
+            "message": f"{dong} — đã mở cửa sổ `{lenh}`: chọn tài khoản mới trong trình duyệt, "
+                       "xong quay lại đây."}
+
+
+def dang_nhap_trang_thai() -> dict:
+    """GET của khối đăng nhập Gemini: state() phiên + danh sách profile Chrome (web vẽ ô chọn)."""
+    import chrome_profile
+    phien = gc._gemini().PHIEN
+    return {"ok": True, "nha": "gemini", **phien.state(),
+            "profiles": chrome_profile.danh_sach(), "chrome": bool(chrome_profile.chrome_exe())}
+
+
+def dang_nhap_viec(form) -> dict:
+    """POST khối đăng nhập Gemini (form.viec):
+      ma      — dán mã (form.ma: mã hoặc cả link có code=) vào agy đang chờ;
+      mo      — mở link hiện tại bằng Chrome profile form.profile (thư mục như "Profile 83");
+      lam_moi — bỏ link cũ lấy link mới;   huy — dừng phiên.
+    Trả state() kèm message; lỗi → {ok: False, error, …state}."""
+    import chrome_profile
+    phien = gc._gemini().PHIEN
+    viec = str(form.get("viec") or "")
+    try:
+        if viec == "ma":
+            phien.dan_ma(form.get("ma"))
+            msg = "đã gửi mã — chờ agy đổi token (vài giây)…"
+        elif viec == "mo":
+            st = phien.state()
+            if not st["url"]:
+                raise RuntimeError("Link chưa có hoặc đã hết hạn — đợi link mới rồi bấm lại.")
+            lenh = chrome_profile.mo(st["url"], str(form.get("profile") or "") or None)
+            phien.log(f"mở link bằng Chrome: {lenh[:160]}")
+            msg = "đã mở Chrome — chọn tài khoản, lấy mã rồi dán vào ô dưới"
+        elif viec == "lam_moi":
+            phien.lam_moi()
+            msg = "đang lấy link mới…"
+        elif viec == "huy":
+            phien.huy()
+            msg = "đã huỷ"
+        else:
+            raise RuntimeError(f"Việc không hợp lệ: {viec!r}")
+    except (RuntimeError, OSError) as e:
+        return {**phien.state(), "ok": False, "error": str(e)}
+    return {**phien.state(), "ok": True, "message": msg}
 
 
 def luu(form):

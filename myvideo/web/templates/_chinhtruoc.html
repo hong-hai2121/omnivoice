@@ -33,6 +33,9 @@
       elif m.loai == 'clip' %}đang xem: clip gốc {{ thu_phut }} phút đầu — cắt từ file nguồn, chưa nhận diện / lồng tiếng{% if toc and toc != '1.0' %}; đang phát chậm {{ toc }}x để xem thử nhịp{% endif %}{%
       elif m.loai == 'nguon' %}đang xem: file nguồn gốc — video thật, đủ độ dài{% if toc and toc != '1.0' %}; đang phát chậm {{ toc }}x để xem thử nhịp{% endif %}{% endif %}</span>
     <span class="spacer"></span>
+    {# ⓘ 06/12/2026 (user): mọi đoạn chữ giải thích trong khung ẩn sẵn, bấm nút này mới hiện;
+       nhớ trạng thái (sessionStorage) vì khung nạp lại mỗi lần mở. #}
+    <button type="button" class="ghost small" id="ctGiaiThich" title="Hiện / ẩn các đoạn chữ giải thích cách dùng từng thanh kéo trong khung này">ⓘ Hiện giải thích</button>
     <button type="button" class="ghost small" id="ctDong" title="Đóng khung xem trước">✕ Đóng</button>
   </div>
   {# 🐢 TỐC ĐỘ SAU KHI LÀM CHẬM (20/11/2026, user yêu cầu): cùng một cài đặt với ô ở khối
@@ -135,13 +138,13 @@
           else %}🧪 Chạy thử {{ thu_phut }} phút{% if toc %} ở tốc độ {{ toc }}x{% endif %} (nhận diện + dịch + lồng tiếng + dựng sub){% endif %}</button>
         {% endif %}
       </div>
-      <p class="hint" id="ctTrangThai">{% if m.loai == 'dung' %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã dựng ④ — đang xem đúng cái video thật sẽ ra. Chưa ưng chỗ nào thì kéo lại thanh đó, bấm 💾 rồi 🔁 dựng lại.{%
+      <p class="hint ct-gt" id="ctTrangThai">{% if m.loai == 'dung' %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã dựng ④ — đang xem đúng cái video thật sẽ ra. Chưa ưng chỗ nào thì kéo lại thanh đó, bấm 💾 rồi 🔁 dựng lại.{%
         elif m.loai == 'thu' and m.audio_url %}✅ Bản thử{% if toc %} {{ toc }}x{% endif %} đã lồng tiếng (chưa dựng ④) — chỉnh hai thanh âm lượng rồi bấm 💾.{%
         elif m.loai == 'that' and m.audio_url %}✅ Video này đã có giọng đọc — chỉnh xong bấm 💾, rồi chạy lại bước ④ ở bảng trên.{%
         elif not m.src %}Không biết file nguồn của video này nên không chạy thử được — dán lại file gốc vào ô Nguồn rồi mở 🎛 từ hàng đó.{%
         elif m.loai == 'clip' and not m.co_thu %}✂ {% if toc %}Tốc độ {{ toc }}x chưa có bản thử — đang xem{% else %}Đã cắt sẵn{% endif %} clip gốc {{ thu_phut }} phút đầu, chưa nhận diện hay lồng tiếng gì. Chỉnh hình + tiếng gốc trước, rồi bấm 🧪 để nhận diện và lồng tiếng cho chính clip này{% if toc %} ở {{ toc }}x{% endif %}.{%
         else %}Chỉnh hình + tiếng gốc trước; muốn nghe cả giọng đọc thì bấm 🧪.{% endif %}</p>
-      <p class="hint">{% if m.co_thu %}🔁 mỗi lần bấm là <b>làm lại bản thử{% if toc %} {{ toc }}x{% endif %} từ đầu</b> theo cài đặt đang có (tiếng gốc, model, giọng đọc, sub, che mờ…),
+      <p class="hint ct-gt">{% if m.co_thu %}🔁 mỗi lần bấm là <b>làm lại bản thử{% if toc %} {{ toc }}x{% endif %} từ đầu</b> theo cài đặt đang có (tiếng gốc, model, giọng đọc, sub, che mờ…),
         xong thì khung tự chuyển sang bản mới.{% else %}🧪 chạy xong thì khung tự chuyển sang bản đã dựng (có sub chữ, che mờ, tiếng).{% endif %}
         {% if toc %}Mỗi tốc độ giữ một bản thử riêng — đổi tốc độ không xoá bản đã làm.{% endif %}
         💾 lưu {% if toc %}tốc độ / {% endif %}phóng to / che mờ / âm lượng vào cài đặt chung (áp cho mọi lượt dựng sau đó), riêng dải che và vị trí chữ lưu theo từng video.</p>
@@ -177,33 +180,6 @@
         <p class="hint">Kéo sang <b>phải</b> = hình dịch <b>lên</b>, sang <b>trái</b> = hình dịch <b>xuống</b>
            (vd đẩy dòng sub gốc sát đáy ra ngoài khung). Chỉ dời được trong phần hình dôi ra do
            phóng to — phóng càng nhiều dời càng xa; chưa phóng thì thanh bị khoá.</p>
-      </div>
-
-      <div class="ct-o">
-        {# 🏷 HÌNH DÁN che logo/chữ góc (06/12/2026, user: "hình dán ngang dọc 3–5 mẫu có chữ
-           kêu gọi live và đăng ký kênh để che chỗ muốn che, kéo thả, áp dụng cho toàn bộ
-           video"). Mẫu PNG do hinhdan_thietke.py vẽ theo tên kênh; chọn mẫu → hiện trên hình,
-           kéo đến chỗ cần che; bước ④ dán suốt cả video (--hinhdan). Tick "dùng cho mọi
-           video" = ghi làm bản CHUNG cho video chưa có bản riêng. #}
-        <div class="ct-nhan"><b>🏷 Hình dán che logo (LIVE · ĐĂNG KÝ)</b><span id="ctHdSo"></span></div>
-        <div class="ct-hd-mau" id="ctHdMau">
-          {% for hm in hd_mau %}
-          <button type="button" class="ct-hd-nut{{ ' dang' if hd and hd.mau == hm.ten }}" data-mau="{{ hm.ten }}"
-                  data-w="{{ hm.w }}" data-h="{{ hm.h }}" title="{{ hm.ten }} ({{ 'dọc' if hm.doc else 'ngang' }} {{ hm.w }}×{{ hm.h }})">
-            <img src="{{ hm.url }}" alt="{{ hm.ten }}" draggable="false"></button>
-          {% endfor %}
-          <button type="button" class="ghost small" id="ctHdBo" title="Không dán hình lên video này">✕ Không dán</button>
-        </div>
-        <label class="chk" style="margin-top:6px" title="Video nào chưa chỉnh hình dán riêng sẽ dán đúng mẫu + chỗ này">
-          <input type="checkbox" id="ctHdChung" {{ 'checked' if hd_chung and not hd_rieng }}> dùng cho <b>mọi video</b> chưa có hình dán riêng
-        </label>
-        <div class="actions" style="margin-top:6px; gap:6px">
-          <input type="text" id="ctHdTen" placeholder="Tên kênh in lên hình dán" maxlength="40" style="flex:1; min-width:120px">
-          <button type="button" class="ghost small" id="ctHdVe" title="Vẽ lại cả bộ mẫu với tên kênh này (mẫu cũ bị thay)">🎨 Vẽ lại mẫu</button>
-        </div>
-        <p class="hint">Bấm một mẫu → hình dán hiện trên video, <b>kéo</b> đến chỗ logo/chữ cần che, kéo <b>góc dưới-phải</b>
-           để to nhỏ. Dán <b>suốt cả video</b> ở lượt dựng ④ kế tiếp (cả bản dọc). Mẫu ngang hợp góc trên,
-           mẫu dọc hợp cạnh bên. Đang dán theo bản <span id="ctHdNguon">{{ 'riêng video này' if hd_rieng else ('chung' if hd else 'nào cả') }}</span>.</p>
       </div>
 
       <div class="ct-o">
@@ -259,6 +235,10 @@
                title="Kéo PHẢI = chữ lên cao · kéo TRÁI = chữ xuống sát đáy (đáy dòng chữ cách đáy khung bấy nhiêu % chiều cao)">
         <div class="hint ct-dau"><span>⬇ sát đáy</span><span>giữa</span><span>lên cao ⬆</span></div>
         <div class="actions" style="margin-top:4px">
+          {# 📌 06/12/2026 (user): bấm là dòng chữ nhảy lên đúng dải che mờ đang có (ghi thành số
+             riêng của video, kéo dải sau đó thì bấm lại). Khác ↺ Tự đặt: cái đó bỏ số riêng. #}
+          <button type="button" class="small" id="ctVitriChe"
+                  title="Đưa dòng chữ phụ đề lên đúng dải che mờ đang có (đáy chữ ngồi trên mép dưới dải) và ghi thành số riêng của video này. Dời dải che rồi thì bấm lại">📌 Chữ đè lên dải che</button>
           <button type="button" class="ghost small" id="ctVitriTu"
                   title="Bỏ số riêng của video này — bước ④ tự đặt như cũ: ngồi trên dải che mờ nếu có che, không che thì lề mặc định (hoặc số chung ở khối ④ nếu có đặt)">↺ Tự đặt (theo dải che)</button>
         </div>
@@ -284,6 +264,33 @@
           else %}Chưa có giọng đọc cho video này — bấm <b>🧪 Chạy thử {{ thu_phut }} phút</b> bên dưới; xong thì khung này tự báo.{% endif %}</p>
       </div>
 
+      {# 06/12/2026 user: ô hình dán dời xuống CUỐI khung (ít dùng hơn phóng/che/âm lượng). #}
+      <div class="ct-o">
+        {# 🏷 HÌNH DÁN che logo/chữ góc (06/12/2026, user: "hình dán ngang dọc 3–5 mẫu có chữ
+           kêu gọi live và đăng ký kênh để che chỗ muốn che, kéo thả, áp dụng cho toàn bộ
+           video"). Mẫu PNG do hinhdan_thietke.py vẽ theo tên kênh; chọn mẫu → hiện trên hình,
+           kéo đến chỗ cần che; bước ④ dán suốt cả video (--hinhdan). Tick "dùng cho mọi
+           video" = ghi làm bản CHUNG cho video chưa có bản riêng. #}
+        <div class="ct-nhan"><b>🏷 Hình dán che logo (LIVE · ĐĂNG KÝ)</b><span id="ctHdSo"></span></div>
+        <div class="ct-hd-mau" id="ctHdMau">
+          {% for hm in hd_mau %}
+          <button type="button" class="ct-hd-nut{{ ' dang' if hd and hd.mau == hm.ten }}" data-mau="{{ hm.ten }}"
+                  data-w="{{ hm.w }}" data-h="{{ hm.h }}" title="{{ hm.ten }} ({{ 'dọc' if hm.doc else 'ngang' }} {{ hm.w }}×{{ hm.h }})">
+            <img src="{{ hm.url }}" alt="{{ hm.ten }}" draggable="false"></button>
+          {% endfor %}
+          <button type="button" class="ghost small" id="ctHdBo" title="Không dán hình lên video này">✕ Không dán</button>
+        </div>
+        <label class="chk" style="margin-top:6px" title="Video nào chưa chỉnh hình dán riêng sẽ dán đúng mẫu + chỗ này">
+          <input type="checkbox" id="ctHdChung" {{ 'checked' if hd_chung and not hd_rieng }}> dùng cho <b>mọi video</b> chưa có hình dán riêng
+        </label>
+        <div class="actions" style="margin-top:6px; gap:6px">
+          <input type="text" id="ctHdTen" placeholder="Tên kênh in lên hình dán" maxlength="40" style="flex:1; min-width:120px">
+          <button type="button" class="ghost small" id="ctHdVe" title="Vẽ lại cả bộ mẫu với tên kênh này (mẫu cũ bị thay)">🎨 Vẽ lại mẫu</button>
+        </div>
+        <p class="hint">Bấm một mẫu → hình dán hiện trên video, <b>kéo</b> đến chỗ logo/chữ cần che, kéo <b>góc dưới-phải</b>
+           để to nhỏ. Dán <b>suốt cả video</b> ở lượt dựng ④ kế tiếp (cả bản dọc). Mẫu ngang hợp góc trên,
+           mẫu dọc hợp cạnh bên. Đang dán theo bản <span id="ctHdNguon">{{ 'riêng video này' if hd_rieng else ('chung' if hd else 'nào cả') }}</span>.</p>
+      </div>
     </div>
   </div>
   {% endif %}
@@ -336,6 +343,11 @@
   .ct-cho.an { display: none; }
   .ct-dk { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
   .ct-dk input[type=range] { flex: 1; }
+  /* ⓘ chữ giải thích (p.hint trong các ô + dưới video + dòng chú thích hàng tốc độ) ẩn sẵn;
+     #ctPanel.gt (nút ⓘ) mới hiện. Nhãn hai đầu thanh kéo (.ct-dau) và giờ phát không phải giải thích. */
+  #ctPanel:not(.gt) .ct-o > p.hint, #ctPanel:not(.gt) p.hint.ct-gt,
+  #ctPanel:not(.gt) .ct-tocdo > span.hint:last-child { display: none; }
+  #ctPanel.gt #ctGiaiThich { background: var(--accent-soft); color: var(--accent); border-color: var(--accent2); }
   .ct-o { padding: 8px 10px; margin-bottom: 8px; background: var(--sunken); border: 1px solid var(--line);
           border-radius: var(--r-sm); }
   .ct-o input[type=range] { width: 100%; }
@@ -381,6 +393,17 @@
   const BASE_DO = {{ m.base_do | tojson }};
   const panel = document.getElementById("ctPanel");
   const $ = id => document.getElementById(id);
+  // ⓘ Hiện / ẩn giải thích (06/12/2026) — nhớ trong sessionStorage.
+  const veGiaiThich = () => {
+    const mo = sessionStorage.getItem("mvidCtGiaiThich") === "1";
+    $("ctPanel").classList.toggle("gt", mo);
+    $("ctGiaiThich").textContent = mo ? "ⓘ Ẩn giải thích" : "ⓘ Hiện giải thích";
+  };
+  $("ctGiaiThich").addEventListener("click", () => {
+    sessionStorage.setItem("mvidCtGiaiThich", sessionStorage.getItem("mvidCtGiaiThich") === "1" ? "0" : "1");
+    veGiaiThich();
+  });
+  veGiaiThich();
   const video = $("ctVideo"), giong = $("ctGiong"), lopZoom = $("ctZoom"), che = $("ctChe");
   const bao = (msg, ok) => (typeof nhan === "function" ? nhan(msg, ok) : alert(msg));
   let y0 = {{ m.y0 }}, y1 = {{ m.y1 }};
@@ -546,6 +569,14 @@
     veSub();
   });
   $("ctVitriTu").addEventListener("click", () => { vitriRieng = null; veSub(); });
+  // 📌 Chữ đè lên dải che: cùng công thức bước ④ "ngồi trên dải che" nhưng ghi thành số riêng.
+  const vitriTheoChe = () => Math.max(10, Math.round(1080 * (H - y1) / H) + 6) / 1080 * 100;
+  $("ctVitriChe").addEventListener("click", () => {
+    $("ctCheBat").checked = true;
+    vitriRieng = Math.max(0, Math.min(100, Math.round(vitriTheoChe())));
+    veChe(); veSub();
+    bao(`📌 Chữ đã đặt lên dải che: cách đáy ${vitriRieng}% (bấm 💾 hoặc 🧪 để ghi)`, true);
+  });
   // Kéo thẳng dòng chữ mẫu trên hình (dọc): quy chuột ra % chiều cao KHUNG.
   let keoSub = null;
   if (subMau) {
@@ -762,7 +793,10 @@
   $("ctTua").addEventListener("change", () => { dangTua = false; });
 
   // ── 💾 Áp dụng ──────────────────────────────────────────────────────────
-  $("ctLuu").addEventListener("click", async () => {
+  // luuChinh(imLang): ghi mọi thanh đang kéo (dải che + bề ngang, chữ, hình dán, âm lượng…).
+  // 06/12/2026 (user: "chiều rộng lớp che và vị trí không được lưu"): bấm 🧪/🔁 mà chưa 💾
+  // thì bản thử dựng theo số CŨ và khung nạp lại sau đó cũng về số cũ → 🧪 tự lưu trước.
+  const luuChinh = async (imLang) => {
     const fd = new FormData();
     fd.append("id", MID);
     fd.append("zoom", $("ctZoomK").value);
@@ -785,7 +819,7 @@
     $("ctLuu").disabled = true;
     try {
       const d = await (await fetch("/chinhtruoc/luu", { method: "POST", body: fd, credentials: "same-origin" })).json();
-      if (d.error) { bao(d.error); return; }
+      if (d.error) { bao(d.error); return false; }
       // Hai ô cùng khoá ở khối ④ của form chính phải theo số mới — không thì lần
       // bấm ▶ Chạy / 💾 Lưu kế tiếp form chính ghi đè lại bằng số cũ đang hiện.
       const oZoom = document.querySelector("#mainform input[name=zoom]");
@@ -796,6 +830,7 @@
       if (oChe) oChe.checked = !!d.chesub;
       if (oLat && d.lat !== undefined) oLat.checked = !!d.lat;
       if (oToc && d.speed) oToc.value = d.speed;
+      if (imLang) { bao("💾 Đã lưu các mức đang chỉnh (dải che, chữ, âm lượng…) rồi mới chạy thử.", true); return true; }
       bao("Đã lưu chỉnh trước: " + (d.speed ? "tốc độ " + d.speed + "x · " : "") + "phóng " + (d.zoom || 0) + "%"
           + (d.zoom_y && d.zoom_y !== "0" ? ` (hình ${+d.zoom_y > 0 ? "lên" : "xuống"} ${Math.abs(+d.zoom_y)}%)` : "")
           + (d.lat ? " · lật ngang" : "")
@@ -806,10 +841,20 @@
           + " · chữ cách đáy " + (d.vitri !== undefined && d.vitri !== null ? d.vitri + "% (riêng video này, cả bài)" : "tự đặt")
           + " · tiếng gốc " + (d.gocdb === "" ? "như cũ" : d.gocdb + " dB")
           + " · giọng đọc " + d.ttsdb + " dB — áp vào lượt dựng kế tiếp", true);
+      return true;
     } catch (_) {
       bao("Không lưu được — server còn chạy không?");
+      return false;
     } finally {
       $("ctLuu").disabled = false;
+    }
+  };
+  $("ctLuu").addEventListener("click", () => luuChinh(false));
+  // 🧪 / 🔁: htmx hỏi "htmx:confirm" trước khi gửi → chặn lại, lưu xong mới cho đi (issueRequest).
+  if ($("ctThu")) $("ctThu").addEventListener("htmx:confirm", e => {
+    if (e.detail && e.detail.issueRequest && !e.detail._daLuu) {
+      e.preventDefault();
+      luuChinh(true).then(ok => { if (ok) { e.detail._daLuu = true; e.detail.issueRequest(true); } });
     }
   });
 

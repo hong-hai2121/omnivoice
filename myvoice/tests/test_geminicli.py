@@ -32,6 +32,16 @@ if args[:1] == ["--version"]:
     print("agy 7.7.7"); sys.exit(0)
 if args[:1] == ["models"]:
     print("gemini-9-thu-high\tGemini 9 Thu (High)\nkhac-model\tKhong phai Gemini"); sys.exit(0)
+if os.environ.get("STUB_LOGIN"):          # giả màn đăng nhập OOB của agy: in link, chờ mã gõ vào
+    print("Authentication required. Please visit the URL to log in:\n"
+          "  https://accounts.google.com/o/oauth2/auth?client_id=stub&state=" + os.environ["STUB_LOGIN"]
+          + "\n\nWaiting for authentication (timeout 60s)...\n"
+          "Or, paste the authorization code here and press Enter:", flush=True)
+    ma = input().strip()
+    if ma == "4/0A-MA-DUNG":
+        print(json.dumps({"status": "SUCCESS", "response": "OK"})); sys.exit(0)
+    print('Error: authentication failed: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."')
+    print("error: authentication failed or timed out"); sys.exit(1)
 if os.environ.get("STUB_FAIL"):
     print(json.dumps({"status": "ERROR", "error": "invalid model selection: x"})); sys.exit(1)
 prompt = args[args.index("-p") + 1]
@@ -177,6 +187,146 @@ class DriverVaSrtTests(_AgyBase):
         self.assertEqual(vi, [f"Dich {i}" for i in range(1, len(TEXTS) + 1)])
         self.assertGreater(len(self.prompts()), 1)                 # nhiều lô, mỗi lô một lệnh agy
         self.assertFalse(os.path.exists(self.codex_log))
+
+
+class DangNhapTests(_AgyBase):
+    """Đọc email trong mục token + nút 🔄 Đổi tài khoản (cli_tab.doi_tai_khoan). Kho mật
+    khẩu Windows KHÔNG được đụng: stub (OMNI_GEMINI_CLI) làm dang_xuat bỏ qua bước xoá;
+    cửa sổ console thay bằng Popen giả."""
+
+    def test_email_tu_muc_token(self):
+        blob = json.dumps({"auth_method": "consumer", "id_token_email": "ai@do.vn",
+                           "token": "x", "writer_id": "w"}).encode()
+        self.assertEqual(dich_geminicli._email(blob), "ai@do.vn")
+        import base64
+        jwt = "h." + base64.urlsafe_b64encode(b'{"email":"cu@do.vn"}').decode().rstrip("=") + ".s"
+        self.assertEqual(dich_geminicli._email(json.dumps({"id_token": jwt}).encode()), "cu@do.vn")
+        self.assertEqual(dich_geminicli._email(b"rac"), "")
+
+    def _popen_gia(self):
+        goi = []
+        p = patch.object(dich_gptcli, "_mo_console", side_effect=lambda *a, **k: goi.append((a, k)))
+        p.start()
+        self.addCleanup(p.stop)
+        return goi
+
+    def setUp(self):
+        super().setUp()
+        self._dung_phien()                 # PHIEN là một cho cả tiến trình: dọn trước và sau mỗi ca
+        self.addCleanup(self._dung_phien)
+
+    def _dung_phien(self):
+        phien = dich_geminicli.PHIEN
+        phien.huy()
+        het = time.time() + 10
+        while phien.state()["running"] and time.time() < het:
+            time.sleep(0.05)
+
+    def _cho(self, phien, dk, giay=20):
+        het = time.time() + giay
+        while time.time() < het:
+            s = phien.state()
+            if dk(s):
+                return s
+            time.sleep(0.1)
+        self.fail(f"hết {giay} s chờ phiên: {phien.state()}")
+
+    def test_phien_dang_nhap_gemini_tren_web(self):
+        """🔄 Gemini: phiên agy -p dưới ConPTY — có link (không mở trình duyệt), mã sai → lượt mới
+        + lời báo, mã đúng (dán cả link callback) → xong. Stub .py đóng vai agy."""
+        import cli_tab
+        goi = self._popen_gia()
+        with patch.dict(os.environ, {"STUB_LOGIN": "abc"}):
+            kq = cli_tab.doi_tai_khoan("gemini")
+            self.assertTrue(kq["ok"], kq)
+            self.assertEqual(kq["kieu"], "web")
+            self.assertEqual(goi, [])                      # không mở cửa sổ console nào
+            phien = dich_geminicli.PHIEN
+            s = self._cho(phien, lambda s: bool(s["url"]))
+            self.assertIn("accounts.google.com", s["url"])
+            self.assertIn("state=abc", s["url"])
+            self.assertEqual(s["lan"], 1)
+            self.assertGreater(s["con_giay"], 50)
+            st = cli_tab.dang_nhap_trang_thai()
+            self.assertEqual(st["url"], s["url"])
+            self.assertIn("profiles", st)
+            # mã sai → stub thoát mã 1 → lượt 2, lời báo mã không đúng
+            kq = cli_tab.dang_nhap_viec({"viec": "ma", "ma": "sai"})
+            self.assertTrue(kq["ok"], kq)
+            s = self._cho(phien, lambda s: s["lan"] == 2 and bool(s["url"]))
+            self.assertIn("Mã không đúng", s["error"])
+            self.assertTrue(s["running"])
+            # mã đúng dán dưới dạng cả link callback → rút code → xong
+            kq = cli_tab.dang_nhap_viec({"viec": "ma", "ma": "https://antigravity.google/oauth-callback?code=4%2F0A-MA-DUNG&state=abc"})
+            self.assertTrue(kq["ok"], kq)
+            s = self._cho(phien, lambda s: s["done"])
+            self.assertTrue(s["thanh_cong"], s)
+            self.assertFalse(s["running"])
+            self.assertEqual(s["ma_da_gui"], 1)             # đếm theo lượt: mã đúng là mã đầu của lượt 2
+            # xong rồi dán tiếp → báo không có phiên
+            kq = cli_tab.dang_nhap_viec({"viec": "ma", "ma": "x"})
+            self.assertFalse(kq["ok"])
+            self.assertIn("Không có phiên", kq["error"])
+
+    def test_phien_huy_va_viec_sai(self):
+        import cli_tab
+        with patch.dict(os.environ, {"STUB_LOGIN": "xyz"}):
+            kq = cli_tab.doi_tai_khoan("gemini")
+            self.assertTrue(kq["ok"], kq)
+            phien = dich_geminicli.PHIEN
+            self._cho(phien, lambda s: bool(s["url"]))
+            self.assertFalse(cli_tab.dang_nhap_viec({"viec": "bay"})["ok"])
+            kq = cli_tab.doi_tai_khoan("gemini")           # phiên đang chạy → không mở chồng
+            self.assertFalse(kq["ok"])
+            self.assertIn("Đang có phiên", kq["error"])
+            kq = cli_tab.dang_nhap_viec({"viec": "huy"})
+            self.assertTrue(kq["ok"])
+            s = self._cho(phien, lambda s: s["done"])
+            self.assertFalse(s["thanh_cong"])
+            self.assertFalse(s["running"])
+
+    def test_rut_ma(self):
+        rut = dich_geminicli.DangNhapAgy.rut_ma
+        self.assertEqual(rut("  4/0Abc  "), "4/0Abc")
+        self.assertEqual(rut("4%2F0Abc"), "4/0Abc")
+        self.assertEqual(rut("https://antigravity.google/oauth-callback?code=4%2F0Abc&state=s"), "4/0Abc")
+        self.assertEqual(rut(""), "")
+
+    def test_chrome_profile_doc_local_state(self):
+        import chrome_profile
+        ls = Path(self.tmp.name) / "Local State"
+        ls.write_text(json.dumps({"profile": {"last_used": "Profile 9", "info_cache": {
+            "Default": {"name": "Hải", "user_name": "a@b.vn"},
+            "Profile 9": {"name": "youtube", "user_name": ""}}}}), encoding="utf-8")
+        ds = chrome_profile.danh_sach(str(ls))
+        self.assertEqual([p["dir"] for p in ds], ["Profile 9", "Default"])
+        self.assertTrue(ds[0]["gan_nhat"])
+        self.assertEqual(ds[1]["email"], "a@b.vn")
+        self.assertEqual(chrome_profile.danh_sach(str(ls) + ".khong_co"), [])
+        with patch.object(chrome_profile.subprocess, "Popen") as po:
+            lenh = chrome_profile.mo("https://x", "Profile 9", exe=r"C:\chrome.exe")
+        self.assertEqual(po.call_args[0][0], [r"C:\chrome.exe", "--profile-directory=Profile 9", "https://x"])
+        self.assertIn("--profile-directory=", lenh)
+
+    def test_doi_tai_khoan_gpt_logout_roi_login(self):
+        import cli_tab
+        goi = self._popen_gia()
+        kq = cli_tab.doi_tai_khoan("gpt")
+        self.assertTrue(kq["ok"], kq)
+        self.assertTrue(kq["lenh"].endswith(" login"))
+        args = Path(self.log + ".args").read_text(encoding="utf-8").splitlines()
+        self.assertIn("logout", args[-1])                 # stub codex nhận lệnh logout
+        noi_dung = Path(goi[0][0][0][2]).read_text(encoding="ascii")
+        self.assertIn("codex_stub.py login", noi_dung.replace('"', ""))
+
+    def test_khong_co_agy_bao_loi_khong_mo_cua_so(self):
+        import cli_tab
+        goi = self._popen_gia()
+        with patch.dict(os.environ, {"OMNI_GEMINI_CLI": str(Path(self.tmp.name) / "khong_co.py")}):
+            kq = cli_tab.doi_tai_khoan("gemini")
+        self.assertFalse(kq["ok"])
+        self.assertIn("không chạy được", kq["error"])
+        self.assertEqual(goi, [])
 
 
 class TesterTests(_AgyBase):

@@ -33,9 +33,10 @@
   const tenMuc = e => e ? (MUC[e] || e) : 'mặc định';
 
   async function docInfo() {
+    let s = null;
     try {
       const r = await fetch('/api/gptcli-info' + Q, { credentials: 'same-origin' });
-      const s = await r.json();
+      s = await r.json();
       if (s.ok) {
         the('st-codex', 'ok', '✅ ' + s.lenh + ' ' + s.version, s.path);
         the('st-login', s.logged_in ? 'ok' : 'warn',
@@ -54,6 +55,168 @@
                : 'muốn dùng ' + TEN + ' thì chọn ở ô "Dịch mặc định" đầu trang');
     } catch (e) {
       the('st-codex', 'loi', 'Không lấy được trạng thái', String(e));
+    }
+    return s;
+  }
+
+  // 🔄 Đổi tài khoản (07/12/2026). GPT: server đăng xuất rồi mở cửa sổ console `codex login`;
+  // ở đây đọc lại thẻ "Đăng nhập" mỗi 2 s tới khi thấy đăng nhập lại (tối đa 5 phút).
+  // Gemini: phiên đăng nhập NGAY TRÊN WEB (#cli-dangnhap) — server chạy agy chỉ in link; web
+  // hiện link + ô chọn profile Chrome + ô dán mã, hỏi GET /api/gptcli-login mỗi giây.
+  let doiTimer = null;
+  const dn = $('cli-dangnhap');
+  const PROFILE_KEY = 'cli_chrome_profile';
+  let dnTimer = null, dnLanThay = 0, dnProfilesVe = false;
+
+  function dnPost(viec, them) {
+    const fd = new FormData();
+    fd.set('nha', NHA);
+    fd.set('viec', viec);
+    Object.entries(them || {}).forEach(([k, v]) => fd.set(k, v));
+    return fetch('/api/gptcli-login', { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(r => r.json());
+  }
+  function dnVeProfiles(list) {
+    const sel = $('dn-profile');
+    if (dnProfilesVe || !list || !list.length) return;
+    dnProfilesVe = true;
+    const nho = localStorage.getItem(PROFILE_KEY) || '';
+    sel.innerHTML = '';
+    list.forEach(p => {
+      const o = document.createElement('option');
+      o.value = p.dir;
+      o.textContent = p.ten + (p.email ? ' — ' + p.email : '') + (p.gan_nhat ? ' (dùng gần nhất)' : '');
+      if (p.dir === nho) o.selected = true;
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', () => localStorage.setItem(PROFILE_KEY, sel.value));
+  }
+  function dnVe(s) {
+    dnVeProfiles(s.profiles);
+    const url = s.url || '';
+    $('dn-url').textContent = url || (s.done ? '' : '⌛ đang lấy link…');
+    $('dn-mo').disabled = $('dn-copy').disabled = !url || !s.running;
+    $('dn-gui').disabled = $('dn-ma').disabled = !url || !s.running;
+    $('dn-lammoi').disabled = $('dn-huy').disabled = !s.running;
+    $('dn-link-info').textContent = url ? ('lượt ' + s.lan + ' · link còn ' + s.con_giay + ' s')
+                                        : (s.running ? 'lượt ' + s.lan : '');
+    $('dn-log').textContent = (s.lines || []).join('\n');
+    const tt = $('dn-trangthai');
+    if (s.done) {
+      tt.textContent = s.thanh_cong ? ('✅ Đã đăng nhập xong' + (s.email ? ' — ' + s.email : '') + '.')
+                                    : ('❌ ' + (s.error || 'Chưa đăng nhập.'));
+    } else if (s.dang_doi_ma) {
+      tt.textContent = '⌛ Đã gửi mã, chờ agy đổi token…';
+    } else if (s.error) {
+      tt.textContent = '⚠️ ' + s.error + (url ? ' Link mới đã sẵn — bấm 🌐 Mở.' : '');
+    } else if (url) {
+      tt.textContent = 'Mở link bằng profile Chrome muốn dùng, đăng nhập, copy mã Google đưa rồi dán vào ô Bước 2 — trong ' + s.con_giay + ' s.';
+    } else {
+      tt.textContent = '⌛ đang lấy link đăng nhập…';
+    }
+    if (url && s.lan !== dnLanThay) {              // link mới (lượt mới) → xoá mã cũ trong ô
+      dnLanThay = s.lan;
+      $('dn-ma').value = '';
+    }
+  }
+  async function dnDoc() {
+    clearTimeout(dnTimer);
+    let s;
+    try {
+      s = await (await fetch('/api/gptcli-login', { credentials: 'same-origin' })).json();
+    } catch (e) {
+      $('dn-trangthai').textContent = '❌ Không đọc được phiên: ' + e;
+      dnTimer = setTimeout(dnDoc, 2000);
+      return;
+    }
+    dnVe(s);
+    if (s.running) { dnTimer = setTimeout(dnDoc, 1000); return; }
+    if (s.done) {
+      $('cli-doi-acc').disabled = false;
+      status.textContent = s.thanh_cong ? '✅ Đã đăng nhập lại' + (s.email ? ' — ' + s.email : '') : '❌ ' + (s.error || 'chưa đăng nhập');
+      docInfo();
+    }
+  }
+  function dnBatDau(s) {
+    dn.hidden = false;
+    dnLanThay = 0;
+    dnVe(s);
+    dnDoc();
+  }
+  if (dn) {
+    $('dn-mo').addEventListener('click', async () => {
+      const s = await dnPost('mo', { profile: $('dn-profile').value });
+      $('dn-trangthai').textContent = s.ok ? '🌐 ' + s.message : '❌ ' + s.error;
+    });
+    $('dn-copy').addEventListener('click', async () => {
+      const url = $('dn-url').textContent;
+      try { await navigator.clipboard.writeText(url); $('dn-link-info').textContent = '📋 đã copy link'; }
+      catch (e) { $('dn-trangthai').textContent = 'Không copy được tự động — bôi đen link ở trên rồi Ctrl+C.'; }
+    });
+    const gui = async () => {
+      const ma = $('dn-ma').value.trim();
+      if (!ma) { $('dn-trangthai').textContent = '⚠️ Dán mã Google đưa vào ô trước.'; return; }
+      $('dn-gui').disabled = true;
+      const s = await dnPost('ma', { ma });
+      $('dn-trangthai').textContent = s.ok ? '⌛ ' + s.message : '❌ ' + s.error;
+      if (s.ok) $('dn-ma').value = '';
+      dnDoc();
+    };
+    $('dn-gui').addEventListener('click', gui);
+    $('dn-ma').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); gui(); } });
+    $('dn-lammoi').addEventListener('click', async () => { const s = await dnPost('lam_moi'); dnVe(s); dnDoc(); });
+    $('dn-huy').addEventListener('click', async () => { const s = await dnPost('huy'); dnVe(s); dnDoc(); });
+    // Mở trang mà phiên còn chạy (vd F5 giữa chừng) → hiện lại khối.
+    fetch('/api/gptcli-login', { credentials: 'same-origin' }).then(r => r.json())
+      .then(s => { if (s.running) { $('cli-doi-acc').disabled = true; dnBatDau(s); } }).catch(() => {});
+  }
+  function theoDoiDangNhap(het) {
+    clearTimeout(doiTimer);
+    doiTimer = setTimeout(async () => {
+      const s = await docInfo();
+      if (s && s.ok && s.logged_in) {
+        status.textContent = '✅ Đã đăng nhập lại — ' + (s.login || '');
+        $('cli-doi-acc').disabled = false;
+        return;
+      }
+      if (Date.now() > het) {
+        status.textContent = '⚠️ Chưa thấy đăng nhập lại — đăng nhập xong thì bấm 🔌 Kiểm tra kết nối.';
+        $('cli-doi-acc').disabled = false;
+        return;
+      }
+      theoDoiDangNhap(het);
+    }, 2000);
+  }
+  async function doiTaiKhoan() {
+    const tk = GEMINI ? 'Google' : 'ChatGPT';
+    if (!confirm('Đăng xuất tài khoản ' + tk + ' của ' + TEN + ' ngay bây giờ và '
+                 + (GEMINI ? 'lấy link đăng nhập lại (hiện ngay dưới nút, không tự mở trình duyệt)?'
+                           : 'mở cửa sổ đăng nhập lại?') + '\n'
+                 + 'Việc dịch đang chạy bằng ' + TEN + ' sẽ lỗi cho tới khi đăng nhập xong.')) return;
+    const nut = $('cli-doi-acc');
+    nut.disabled = true;
+    status.textContent = GEMINI ? '⌛ đang đăng xuất và lấy link đăng nhập…' : '⌛ đang đăng xuất và mở cửa sổ đăng nhập…';
+    try {
+      const fd = new FormData();
+      fd.set('nha', NHA);
+      const r = await fetch('/api/gptcli-login', { method: 'POST', body: fd, credentials: 'same-origin' });
+      const s = await r.json();
+      if (!r.ok || !s.ok) {
+        status.textContent = '❌ ' + (s.error || ('HTTP ' + r.status));
+        nut.disabled = false;
+        return;
+      }
+      await docInfo();                              // thẻ "Đăng nhập" đổi sang ⚠️ ngay
+      if (s.kieu === 'web' && dn) {                 // Gemini: phiên trên web
+        status.textContent = '🔄 ' + s.message;
+        dnBatDau(s);
+        return;
+      }
+      status.textContent = '🔄 ' + s.message + ' Đang chờ đăng nhập…';
+      theoDoiDangNhap(Date.now() + 5 * 60 * 1000);
+    } catch (e) {
+      status.textContent = '❌ ' + e;
+      nut.disabled = false;
     }
   }
 
@@ -135,6 +298,7 @@
   });
   $('cli-check').addEventListener('click', () => start('check'));
   $('cli-send').addEventListener('click', () => start('send'));
+  $('cli-doi-acc').addEventListener('click', doiTaiKhoan);
   docInfo();
   refresh();
 })();

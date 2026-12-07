@@ -125,6 +125,28 @@ class GptCliRoutesTests(_StubBase):
         self.assertEqual((s["version"], s["backend"], s["model_nguon"]),
                          ("9.9.9", "firefox", "codex tự chọn"))
 
+    def test_doi_tai_khoan_route(self):
+        """POST /api/gptcli-login: codex stub nhận `logout`, cửa sổ console (Popen) thay bằng giả."""
+        r = self.client.get("/gpt-cli", params=self.tok)
+        self.assertIn("cli-doi-acc", r.text)
+        with patch.object(dich_gptcli, "_mo_console") as popen:
+            r = self.client.post("/api/gptcli-login", params=self.tok, data={"nha": "gpt"})
+        self.assertEqual(r.status_code, 200)
+        s = r.json()
+        self.assertTrue(s["ok"], s)
+        self.assertEqual(s["kieu"], "console")
+        self.assertTrue(s["lenh"].endswith(" login"))
+        self.assertEqual(popen.call_count, 1)
+        self.assertEqual(popen.call_args[0][0][:2], ["cmd.exe", "/c"])
+        self.assertIn("logout", Path(self.log + ".args").read_text(encoding="utf-8"))
+        # GET trạng thái phiên Gemini: không có phiên → done/running False, có danh sách profile
+        st = self.client.get("/api/gptcli-login", params=self.tok).json()
+        self.assertTrue(st["ok"])
+        self.assertFalse(st["running"])
+        self.assertIn("profiles", st)
+        r = self.client.post("/api/gptcli-login", params=self.tok, data={"nha": "gemini", "viec": "ma", "ma": "x"})
+        self.assertFalse(r.json()["ok"])
+
     def test_luu_model_muc_khong_dung_cach_dich(self):
         d = self.luu(model="__khac__", model_khac="gpt-6-luna", effort="high")
         self.assertEqual((d["gptcli_model"], d["gptcli_effort"]), ("gpt-6-luna", "high"))

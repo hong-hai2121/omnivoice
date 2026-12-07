@@ -58,6 +58,7 @@
     <span class="num">1</span><h2>Trạng thái</h2>
     <span class="spacer"></span>
     <button type="button" id="cli-check">🔌 Kiểm tra kết nối</button>
+    <button type="button" id="cli-doi-acc" title="Đăng xuất {{ 'Google' if la_gemini else 'ChatGPT' }} của {{ ten }} rồi mở cửa sổ đăng nhập lại">🔄 Đổi tài khoản {{ 'Google' if la_gemini else 'ChatGPT' }}</button>
     <span class="muted small" id="cli-status"></span>
   </div>
   <div class="cli-stats">
@@ -68,6 +69,40 @@
   </div>
   <p class="hint">🔌 gửi thêm một lệnh thử ngắn bằng đúng model ở khối ② (~5–20 s) — bắt luôn lỗi
      model không hợp tài khoản / chưa đăng nhập. Trả lời hiện ở khối ③.</p>
+  {% if la_gemini %}
+  <p class="hint" id="cli-doi-acc-hint">🔄 <b>Đổi tài khoản</b>: đăng xuất <code>agy</code> ngay (xoá mục đăng nhập trong Windows
+     Credential Manager) rồi hiện <b>link đăng nhập Google</b> ngay dưới đây — KHÔNG tự mở trình duyệt: anh chọn
+     <b>profile Chrome</b> đang đăng nhập tài khoản muốn dùng rồi bấm 🌐 Mở (hoặc 📋 Copy link dán vào cửa sổ Chrome
+     nào tuỳ ý). Đăng nhập xong trang Google đưa một <b>mã</b>, dán mã vào ô “Mã Google đưa” → ✔. Mỗi link chỉ sống
+     <b>60 giây</b> (agy quy định); hết giờ hệ thống tự lấy link mới, cứ mở lại và lấy mã mới. Tài khoản này là
+     <b>riêng của CLI</b>: đổi tài khoản trong app Antigravity IDE không ăn sang đây.</p>
+  {# Khối phiên đăng nhập — JS hiện khi bấm 🔄 (hoặc khi mở trang mà phiên đang chạy). #}
+  <div id="cli-dangnhap" class="cli-dangnhap" hidden>
+    <div class="actions" style="flex-wrap:wrap;gap:.5rem;align-items:center">
+      <b>Bước 1 · Mở link bằng Chrome:</b>
+      <select id="dn-profile" title="Profile Chrome đang đăng nhập tài khoản Google muốn dùng"></select>
+      <button type="button" id="dn-mo">🌐 Mở link trong profile này</button>
+      <button type="button" id="dn-copy">📋 Copy link</button>
+      <span class="muted small" id="dn-link-info"></span>
+    </div>
+    <pre class="copybox small" id="dn-url" style="white-space:pre-wrap;word-break:break-all;max-height:4.5em;overflow:auto"></pre>
+    <div class="actions" style="flex-wrap:wrap;gap:.5rem;align-items:center">
+      <b>Bước 2 · Mã Google đưa:</b>
+      <input type="text" id="dn-ma" placeholder="dán mã (hoặc cả link có code=…) rồi Enter" style="min-width:26rem" autocomplete="off">
+      <button type="button" class="primary" id="dn-gui">✔ Dán mã</button>
+      <button type="button" id="dn-lammoi" title="Bỏ link này, lấy link mới ngay">🔁 Link mới</button>
+      <button type="button" id="dn-huy">✖ Huỷ</button>
+    </div>
+    <p class="muted small" id="dn-trangthai"></p>
+    <details class="hintmore"><summary>📜 Nhật ký phiên đăng nhập</summary>
+      <pre class="copybox" id="dn-log"></pre></details>
+  </div>
+  {% else %}
+  <p class="hint" id="cli-doi-acc-hint">🔄 <b>Đổi tài khoản</b>: đăng xuất {{ ten }} ngay (<code>codex logout</code>) rồi mở một
+     <b>cửa sổ đen</b> trên máy chạy <code>codex login</code> — trình duyệt mở trang ChatGPT, chọn tài khoản mới, xong
+     đóng cửa sổ đó; thẻ “Đăng nhập” ở trên tự đổi sang ✅. Việc dịch đang chạy bằng {{ ten }} sẽ lỗi trong lúc
+     chưa đăng nhập lại.</p>
+  {% endif %}
 </div>
 
 {# ② Cài đặt: HAI form riêng cùng gửi về /gpt-cli/luu (ô ẩn nha cho biết tab nào), tự lưu khi
@@ -166,8 +201,10 @@
     <li>Cài Antigravity CLI (lệnh <code>agy</code>) — mở PowerShell chạy:
       <code>irm https://antigravity.google/cli/install.ps1 | iex</code>. Máy đã cài Antigravity IDE thì
       <code>agy</code> có sẵn ở <code>~/.gemini/bin</code>.</li>
-    <li>Đăng nhập Google: mở terminal chạy <code>agy</code>, làm theo màn hình (trình duyệt mở trang Google
-      một lần) rồi đóng cửa sổ đó. Đăng nhập này dùng chung với tool “Ghép video Flow” và Antigravity IDE.</li>
+    <li>Đăng nhập Google: bấm <b>🔄 Đổi tài khoản Google</b> ở khối ①, mở link bằng profile Chrome muốn dùng, dán mã
+      Google đưa vào ô (trong 60 s). Cách cũ: mở terminal chạy <code>agy</code> — nhưng nó tự mở trình duyệt mặc
+      định, không chọn được profile. Đăng nhập này là của riêng <code>agy</code> — không liên quan tài khoản đang
+      dùng trong app Antigravity IDE.</li>
     <li>Bấm <b>🔌 Kiểm tra kết nối</b> ở khối ①; thấy ✅ thì chọn <b>✨ Gemini CLI</b> ở ô ⭐ Dịch mặc định đầu trang.</li>
   </ol>
   <p class="hint">Vì sao là <code>agy</code> chứ không phải lệnh <code>gemini</code>: Google ngừng phục vụ Gemini CLI cũ
@@ -179,7 +216,8 @@
   {% else %}
   <ol>
     <li>Cài Codex CLI: <code>npm i -g @openai/codex</code> (cần Node.js).</li>
-    <li>Đăng nhập tài khoản ChatGPT trong terminal: <code>codex login</code> (mở trình duyệt một lần).</li>
+    <li>Đăng nhập tài khoản ChatGPT: bấm <b>🔄 Đổi tài khoản ChatGPT</b> ở khối ① (hoặc chạy <code>codex login</code>
+      trong terminal) — mở trình duyệt một lần.</li>
     <li>Bấm <b>🔌 Kiểm tra kết nối</b> ở khối ①; thấy ✅ thì chọn <b>🤖 GPT CLI</b> ở ô ⭐ Dịch mặc định đầu trang.</li>
   </ol>
   <p class="hint">Máy có nhiều bản codex trên PATH thì ứng dụng tự lấy bản <b>mới nhất</b> (bản cũ hay báo
