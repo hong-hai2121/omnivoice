@@ -655,6 +655,12 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                     ot = kenh_hoso.thu_muc(kenh) / "outro.mp4"
                     if s.get("logo_kenh") and lg and lg.is_file():
                         argv += ["--logo", str(lg)]
+                        # 🏷 Vị trí + cỡ logo kéo thả ở khung 🎛 (07/12/2026): bản RIÊNG của
+                        # video → bản CHUNG (logo_vitri) → không gửi = góc phải trên như cũ.
+                        # % khung thành phẩm nên bản dọc / từng đoạn dùng chung một cờ.
+                        lv = ct.logo_ap(khoa_ct, s.get("logo_vitri"))
+                        if lv:
+                            argv += ["--logo-vitri", f"{lv['x']:g}:{lv['y']:g}:{lv['w']:g}"]
                     if s.get("khung_kenh") and kv.is_file():
                         argv += ["--khung-vien", str(kv)]
                     if s.get("outro_kenh") and ot.is_file():

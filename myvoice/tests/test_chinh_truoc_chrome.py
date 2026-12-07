@@ -189,6 +189,111 @@ class ChinhTruocChromeTests(unittest.TestCase):
         self.assertEqual(self.loi, [])
         pg.context.close()
 
+    def _doi_cuon_xong(self, pg):
+        """Trang cuộn MƯỢT khung vào tầm nhìn — đo toạ độ lúc còn cuộn thì chuột rơi lệch."""
+        truoc = None
+        pg.wait_for_timeout(300)                      # cuộn mượt có thể chưa kịp bắt đầu
+        for _ in range(30):
+            pg.wait_for_timeout(150)
+            y = pg.evaluate("() => window.scrollY")
+            if y == truoc:
+                return
+            truoc = y
+
+    def test_logo_kenh_keo_tha_va_to_nho_tren_hinh(self):
+        """🏷 Logo kênh (07/12/2026, user: "phần Chỉnh trước có thể kéo thả logo và to nhỏ kích cỡ
+        logo kênh"): lớp logo hiện ở góc phải trên đúng cỡ mặc định; kéo thân → dời, kéo góc
+        dưới-phải → đổi bề rộng (giữ tỉ lệ PNG); 💾 ghi % khung vào bản riêng; ↺ về mặc định."""
+        from PIL import Image
+        kenh_dir = self.tmp / "kenh"
+        (kenh_dir / "thu").mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (200, 100), (255, 0, 0, 255)).save(kenh_dir / "thu" / "logo.png")
+        with patch.object(sv.kh, "KENH_DIR", kenh_dir), patch.object(sv.kh, "SETTINGS_FILE", sv.SETTINGS_FILE):
+            sv.save_settings({"kenh": "thu", "logo_kenh": True, "logo_file": "logo.png"})
+            pg = self._trang()
+            self._mo(pg, "clip")
+            pg.wait_for_function("() => document.getElementById('ctLgAnh').naturalWidth > 0", timeout=10000)
+            do = lambda: pg.evaluate("""() => {                              // noqa: E731
+              const lg = document.getElementById('ctLg'), man = document.getElementById('ctMan');
+              const a = lg.getBoundingClientRect(), b = man.getBoundingClientRect();
+              return {hien: getComputedStyle(lg).display !== 'none', so: document.getElementById('ctLgSo').textContent,
+                      x: (a.left - b.left) / b.width * 100, y: (a.top - b.top) / b.height * 100,
+                      w: a.width / b.width * 100, h: a.height / b.height * 100,
+                      mac: document.getElementById('ctLgMac').disabled};
+            }""")
+            d0 = do()
+            # mặc định như bước ④ với khung 640×360: rộng 76px (11,9%), lề 12px → x ≈ 86,25%, y ≈ 3,3%
+            self.assertTrue(d0["hien"])
+            self.assertIn("mặc định", d0["so"])
+            self.assertTrue(d0["mac"])                                        # ↺ mờ khi đang mặc định
+            self.assertAlmostEqual(d0["w"], 76 / 640 * 100, delta=0.6)
+            self.assertAlmostEqual(d0["x"], (640 - 76 - 12) / 640 * 100, delta=0.6)
+            self.assertAlmostEqual(d0["h"], d0["w"] / 2 * 640 / 360, delta=0.8)   # PNG 2:1 → cao = w/2 theo px
+            # Kéo thân sang trái 1/4 khung, xuống 1/4 khung. Trang còn đang cuộn khung vào tầm nhìn
+            # (scroll mượt) → đợi cuộn xong rồi mới đo toạ độ, không thì chuột rơi xuống video.
+            pg.locator("#ctLg").hover()
+            self._doi_cuon_xong(pg)
+            lg = pg.locator("#ctLg").bounding_box()
+            man = pg.locator("#ctMan").bounding_box()
+            pg.mouse.move(lg["x"] + lg["width"] / 2, lg["y"] + lg["height"] / 2)
+            pg.mouse.down()
+            pg.mouse.move(lg["x"] + lg["width"] / 2 - man["width"] / 4, lg["y"] + lg["height"] / 2 + man["height"] / 4, steps=8)
+            pg.mouse.up()
+            d1 = do()
+            self.assertAlmostEqual(d1["x"], d0["x"] - 25, delta=0.8)
+            self.assertAlmostEqual(d1["y"], d0["y"] + 25, delta=0.8)
+            self.assertAlmostEqual(d1["w"], d0["w"], delta=0.3)
+            self.assertFalse(d1["mac"])
+            self.assertIn("rộng", d1["so"])
+            # Kéo góc dưới-phải sang phải 1/5 khung → bề rộng tăng 20 điểm %, chỗ góc trái trên giữ.
+            # Logo vừa kéo xuống có thể lọt dưới mép màn 730px → cuộn góc vào tầm nhìn rồi mới đo.
+            pg.locator("#ctLg .ct-lg-goc").hover()
+            self._doi_cuon_xong(pg)
+            man = pg.locator("#ctMan").bounding_box()
+            goc = pg.locator("#ctLg .ct-lg-goc").bounding_box()
+            pg.mouse.move(goc["x"] + goc["width"] / 2, goc["y"] + goc["height"] / 2)
+            pg.mouse.down()
+            pg.mouse.move(goc["x"] + goc["width"] / 2 + man["width"] / 5, goc["y"] + goc["height"] / 2, steps=8)
+            pg.mouse.up()
+            d2 = do()
+            self.assertAlmostEqual(d2["w"], d1["w"] + 20, delta=0.8)
+            self.assertAlmostEqual(d2["x"], d1["x"], delta=0.3)
+            self.assertAlmostEqual(d2["h"], d2["w"] / 2 * 640 / 360, delta=0.8)
+            # 💾 → bản riêng ghi % khung; ô 🏷 khối ④ của form chính vẫn tick
+            pg.click("#ctLuu")
+            for _ in range(50):
+                if ct.logo("tap moi"):
+                    break
+                pg.wait_for_timeout(100)
+            lgd = ct.logo("tap moi")
+            self.assertIsNotNone(lgd)
+            self.assertAlmostEqual(lgd["x"], d2["x"], delta=0.8)
+            self.assertAlmostEqual(lgd["w"], d2["w"], delta=0.8)
+            self.assertEqual(pg.locator("#ctLgNguon").text_content(), "riêng video này")
+            # ↺ mặc định → về góc phải trên ngay trên hình; 💾 → xoá bản riêng
+            pg.click("#ctLgMac")
+            d3 = do()
+            self.assertAlmostEqual(d3["x"], d0["x"], delta=0.3)
+            self.assertAlmostEqual(d3["w"], d0["w"], delta=0.3)
+            pg.click("#ctLuu")
+            for _ in range(50):
+                if not ct.logo("tap moi"):
+                    break
+                pg.wait_for_timeout(100)
+            self.assertIsNone(ct.logo("tap moi"))
+            # Tắt ô → lớp ẩn
+            pg.uncheck("#ctLgBat")
+            self.assertFalse(do()["hien"])
+            pg.check("#ctLgBat")
+            # Bản ĐÃ DỰNG ④ (khung mở mặc định vào đây): lớp logo VẪN kéo được, có ghi chú logo cũ còn trong video
+            self._mo(pg, "")
+            d4 = do()
+            self.assertTrue(d4["hien"])
+            self.assertIn("dựng lại", d4["so"])
+            self.assertEqual(self.loi, [])
+            pg.context.close()
+        sv.save_settings({"kenh": "", "logo_kenh": False, "logo_file": ""})
+
 
 if __name__ == "__main__":
     unittest.main()

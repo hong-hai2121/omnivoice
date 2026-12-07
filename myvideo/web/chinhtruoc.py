@@ -94,7 +94,7 @@ def vung(ten: str) -> dict | None:
     v = _doc().get((ten or "").lower())
     if isinstance(v, dict) and all(isinstance(v.get(k), int) for k in ("y0", "y1")):
         # vitri / hinhdan là chuyện khác (xem vitri(), hinhdan()) — không lẫn vào dải che.
-        return {k: x for k, x in v.items() if k not in (VITRI_KHOA, HD_KHOA)}
+        return {k: x for k, x in v.items() if k not in (VITRI_KHOA, HD_KHOA, LG_KHOA)}
     return None
 
 
@@ -127,7 +127,7 @@ def luu_vung(ten: str, y0: int, y1: int, w: int, h: int, x0=None, x1=None) -> di
         # dải che không được xoá mất nó (bản ghi mang theo, giá trị trả về thì không).
         ghi = dict(v)
         if isinstance(cu, dict):
-            for k in (VITRI_KHOA, HD_KHOA):          # vị trí chữ + hình dán của video sống chung bản ghi
+            for k in (VITRI_KHOA, HD_KHOA, LG_KHOA):  # vị trí chữ + hình dán + logo của video sống chung bản ghi
                 if cu.get(k) is not None:
                     ghi[k] = cu[k]
         d[(ten or "").lower()] = ghi
@@ -221,6 +221,59 @@ def luu_hinhdan(ten: str, hd, tat: bool = False) -> dict | None:
         moi = {kk: vv for kk, vv in cu.items() if kk != HD_KHOA}
         if x is not None:
             moi[HD_KHOA] = x
+        if moi:
+            d[k] = moi
+        else:
+            d.pop(k, None)
+        _ghi(d)
+    return x
+
+
+# ── 🏷 Vị trí + cỡ LOGO KÊNH theo từng video (07/12/2026) ─────────────────────
+# User: "phần Chỉnh trước có thể kéo thả logo và to nhỏ kích cỡ logo kênh". Logo kênh
+# (kenh/<tên>/logo*.png, ô 🏷 khối ④) xưa nay đóng cố định góc phải trên rộng 12%. Bản ghi
+# {"x", "y", "w"} là PHẦN TRĂM khung thành phẩm (x, y = góc trái trên; w = bề rộng) — dùng
+# % chứ không px vì logo vẽ SAU phóng/dọc: bản dọc áp % lên DẢI VIDEO giữa khung. Bước ④
+# nhận --logo-vitri X:Y:W (steps._steps_for). Không có bản riêng → "logo_vitri" trong cài
+# đặt (ô "dùng cho mọi video") → không có → góc phải trên như cũ.
+LG_KHOA = "logo"
+
+
+def doc_logo(d) -> dict | None:
+    """dict bất kỳ → {"x","y","w"} (% , 2 chữ số lẻ) hợp lệ, hoặc None (= vị trí mặc định)."""
+    if not isinstance(d, dict):
+        return None
+    try:
+        x, y, w = (round(float(str(d.get(k, "")).replace(",", ".")), 2) for k in ("x", "y", "w"))
+    except (TypeError, ValueError):
+        return None
+    if not (0 <= x <= 100 and 0 <= y <= 100 and 1 <= w <= 100):
+        return None
+    return {"x": x, "y": y, "w": w}
+
+
+def logo(ten: str) -> dict | None:
+    """Vị trí logo đặt riêng cho video `ten`; None = chưa có (steps rơi về logo_vitri chung)."""
+    v = _doc().get((ten or "").lower())
+    return doc_logo(v.get(LG_KHOA)) if isinstance(v, dict) else None
+
+
+def logo_ap(ten: str, chung=None) -> dict | None:
+    """Vị trí logo SẼ dùng cho video `ten`: bản riêng → bản chung → None (góc phải trên)."""
+    return logo(ten) or doc_logo(chung)
+
+
+def luu_logo(ten: str, lg) -> dict | None:
+    """Ghi (dict hợp lệ) hoặc xoá (None / không hợp lệ → về mặc định/bản chung) vị trí logo
+    của video `ten`; dải che, vị trí chữ, hình dán đang lưu giữ nguyên. Trả bản ghi đã ghi."""
+    x = doc_logo(lg)
+    with _KHOA:
+        d = _doc()
+        k = (ten or "").lower()
+        cu = d.get(k) if isinstance(d.get(k), dict) else {}
+        moi = {kk: vv for kk, vv in cu.items() if kk != LG_KHOA}
+        if x is not None:
+            moi[LG_KHOA] = x
         if moi:
             d[k] = moi
         else:

@@ -406,6 +406,26 @@ def doc_hinhdan_arg(v: str):
     return (p, max(0, x), max(0, y), w)
 
 
+def doc_logo_vitri_arg(v: str):
+    """--logo-vitri "X:Y:W" (07/12/2026, khung 🎛 kéo thả logo kênh) → (x, y, w) PHẦN TRĂM
+    hay None. x, y = góc trái trên của logo tính theo % bề ngang / chiều cao KHUNG THÀNH
+    PHẨM (bản dọc: theo DẢI VIDEO giữa khung), w = bề rộng logo theo % bề ngang. Không
+    hợp lệ → None (= góc phải trên như cũ)."""
+    v = (v or "").strip().strip('"')
+    if not v:
+        return None
+    phan = v.split(":")
+    if len(phan) != 3:
+        return None
+    try:
+        x, y, w = (float(t.replace(",", ".")) for t in phan)
+    except ValueError:
+        return None
+    if not (0 <= x <= 100 and 0 <= y <= 100 and 1 <= w <= 100):
+        return None
+    return (x, y, w)
+
+
 def loc_che(vung, bat=""):
     """Chuỗi filter LÀM MỜ vùng che: tách hình, cắt đúng vùng, gblur, dán lại chỗ cũ.
     Không có x0/x1 → cắt cả bề ngang (crop=iw…, overlay=0:…) — đúng chuỗi cũ từng ký tự.
@@ -466,8 +486,13 @@ def chay_ffmpeg(cmd, cwd, tong_s: float = 0.0) -> int:
 def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
          zoom=0, doc=False, nhac=None, nhac_db=-18.0, logo=None, khung_vien=None,
          goc_db=None, goc_norm=False, tts_db=0.0, che_khoang=None, luuy_ass=None,
-         zoom_y=0, den=None, doc_phong=0, cta_ass=None, toc_do=1.0, lat=False, hinhdan=None):
+         zoom_y=0, den=None, doc_phong=0, cta_ass=None, toc_do=1.0, lat=False, hinhdan=None,
+         logo_vitri=None):
     """Dựng video kết quả. Các phần đều tuỳ chọn, bỏ hết cũng chạy:
+    `logo_vitri` (07/12/2026, kéo thả logo ở khung 🎛): (x, y, w) PHẦN TRĂM — logo đặt góc
+    trái trên tại (x% bề ngang, y% chiều cao) khung thành phẩm, rộng w% bề ngang; bản DỌC
+    tính theo DẢI VIDEO (x, y, w theo dải 1080×cao, y cộng thêm đỉnh dải). None = góc
+    phải trên rộng 12% như cũ.
     `hinhdan` (06/12/2026, 🏷 hình dán che logo ở khung 🎛): (png, x, y, w) — PNG dán SUỐT CẢ
     BÀI tại (x, y) pixel hình gốc, thu về rộng w; đè SAU che mờ, TRƯỚC phóng/dọc nên che
     được logo gốc và đi theo hình khi phóng; không bị lật khi --lat (hflip đứng đầu chuỗi).
@@ -587,6 +612,9 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
     if logo or khung_vien:
         cw, ch = (1080, 1920) if doc else (kw, kh)
         logo_w = max(48, round(cw * 0.12 / 2) * 2)
+        if logo_vitri:
+            # Kéo thả ở khung 🎛: bề rộng theo % bề ngang (dọc: % bề ngang dải = DOC_W).
+            logo_w = max(8, round(cw * logo_vitri[2] / 100 / 2) * 2)
         pad = max(12, cw // 100)
         if khung_vien:
             # Có khung viền: logo lùi vào trong (~4,5% cạnh ngắn) khỏi đè dải viền.
@@ -729,13 +757,26 @@ def burn(video, out_path, ass_path=None, audio=None, force_cpu=False, vung=None,
             if vi_logo is not None:
                 # Khung dọc: logo vào góc phải trên CỦA DẢI VIDEO (không có viền ở đó
                 # nên lề 3% bề ngang), khung ngang: góc phải trên khung như cũ.
-                if doc:
-                    le_tr = round(DOC_W * DOC_LE_TRONG)
-                    lx, ly = le_tr, doc_dai_vi_tri(doc_phong)[0] + le_tr
+                if logo_vitri:
+                    # Vị trí kéo thả (07/12/2026): toạ độ TUYỆT ĐỐI góc trái trên. Bản dọc:
+                    # x/w theo bề ngang dải (= khung), y theo chiều cao dải + đỉnh dải.
+                    px, py, _pw = logo_vitri
+                    if doc:
+                        dinh = doc_dai_vi_tri(doc_phong)[0]
+                        lx = round(DOC_W * px / 100)
+                        ly = dinh + round(doc_band_cao(doc_phong) * py / 100)
+                    else:
+                        lx, ly = round(cw * px / 100), round(ch * py / 100)
+                    o_lg = f"{lx}:{ly}"
                 else:
-                    lx = ly = pad
+                    if doc:
+                        le_tr = round(DOC_W * DOC_LE_TRONG)
+                        lx, ly = le_tr, doc_dai_vi_tri(doc_phong)[0] + le_tr
+                    else:
+                        lx = ly = pad
+                    o_lg = f"W-w-{lx}:{ly}"
                 fc += [f"[{vi_logo}:v]scale={logo_w}:-1[lg]",
-                       f"{cur}[lg]overlay=W-w-{lx}:{ly}[v3]"]
+                       f"{cur}[lg]overlay={o_lg}[v3]"]
                 cur = "[v3]"
             fc.append(f"{cur}{nhanh_v or 'null'}[vout]")
             maps = ["-map", "[vout]"] + maps
@@ -962,6 +1003,11 @@ def main():
     parser.add_argument("--logo", default="",
                         help="Đóng ảnh PNG này (logo kênh) góc phải trên suốt "
                              "video, rộng ~12%% khung. Bỏ trống = không logo.")
+    parser.add_argument("--logo-vitri", default="", metavar="X:Y:W",
+                        help="Vị trí + cỡ logo kênh kéo thả ở khung 🎛 Chỉnh trước: X:Y = góc "
+                             "trái trên theo %% bề ngang : %% chiều cao khung thành phẩm (bản "
+                             "dọc: theo dải video), W = bề rộng theo %% bề ngang. Bỏ trống = "
+                             "góc phải trên rộng 12%% như cũ.")
     parser.add_argument("--khung-vien", default="",
                         help="Đè ảnh PNG KHUNG VIỀN này (lòng trong suốt, 16:9) lên "
                              "toàn khung hình suốt video — trên hình, dưới chữ. "
@@ -1209,8 +1255,13 @@ def main():
     if logo and not Path(logo).is_file():
         print(f"⚠️ Không thấy logo: {logo} — dựng không logo.")
         logo = None
+    logo_vitri = doc_logo_vitri_arg(args.logo_vitri) if logo else None
+    if logo and args.logo_vitri and not logo_vitri:
+        print(f"⚠️ --logo-vitri không hợp lệ ({args.logo_vitri}) — logo về góc phải trên.")
     if logo:
-        print(f"🏷 Logo kênh: {Path(logo).name} (góc phải trên)")
+        print(f"🏷 Logo kênh: {Path(logo).name} ("
+              + (f"tại {logo_vitri[0]:g}%:{logo_vitri[1]:g}% rộng {logo_vitri[2]:g}% — kéo ở khung 🎛"
+                 if logo_vitri else "góc phải trên") + ")")
     khung_vien = args.khung_vien or None
     if khung_vien and not Path(khung_vien).is_file():
         print(f"⚠️ Không thấy khung viền: {khung_vien} — dựng không khung.")
@@ -1294,7 +1345,7 @@ def main():
                   goc_db=goc_db, goc_norm=goc_norm,
                   tts_db=tts_db, che_khoang=che_khoang, luuy_ass=luuy_ass,
                   zoom_y=zoom_y, den=den, doc_phong=doc_phong, cta_ass=cta_ass,
-                  toc_do=toc_do, lat=bool(args.lat), hinhdan=hinhdan)
+                  toc_do=toc_do, lat=bool(args.lat), hinhdan=hinhdan, logo_vitri=logo_vitri)
     finally:
         for _p in (luuy_ass, cta_ass):
             if _p is not None:

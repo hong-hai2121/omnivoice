@@ -249,6 +249,9 @@ OPTS_DEFAULTS = dict(
     # gốc lúc dựng, phóng to ngang_nguon_zoom % rồi cắt giữa, kéo thời lượng khớp
     # giọng đọc) thay vì ghép clip videongang/. Mặc định tắt = ghép clip như cũ.
     ngang_tu_nguon=False, ngang_nguon_zoom=120,
+    # 07/12/2026: ↔ lật ngang video nguồn (hflip, soi gương trái↔phải như myvideo bước ④) —
+    # chỉ có tác dụng khi bật ngang_tu_nguon; logo/hiệu ứng dán sau nên không lật.
+    ngang_nguon_lat=False,
     # 08/11/2026: ✂ che chữ Trung cháy sẵn trong clip — bật: cắt 8 % mép trên + 13 % mép
     # dưới, lót dải đen mỏng (ngang) / dải dọc 1080×852 (dọc). Mặc định TẮT = giữ nguyên
     # khung hình gốc 1:1, không cắt, không phóng (user chốt: "để tỷ lệ cũ không phóng to").
@@ -2597,7 +2600,7 @@ class _NullWidget:
     configure = config
 
 
-def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False):
+def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False, ngang_nguon_lat=False):
     import torch
     from omnivoice.models.omnivoice import OmniVoice
     from omnivoice.utils.common import get_best_device
@@ -2986,7 +2989,8 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                         ngang_source_video, output_path.parent)
                     if ngang_src_video:
                         logging.info(f"🎞 Video ngang dùng VIDEO NGUỒN đã tải: {ngang_src_video.name} "
-                                     f"(tắt tiếng gốc, phóng to {int(ngang_nguon_zoom or 100)}%).")
+                                     f"(tắt tiếng gốc, phóng to {int(ngang_nguon_zoom or 100)}%"
+                                     + (", ↔ lật ngang" if ngang_nguon_lat else "") + ").")
                     else:
                         logging.warning(f"⚠️ Bật 'lấy video tải xuống làm video nguồn' nhưng {ly_do} "
                                         "→ ghép clip videongang/ như cũ.")
@@ -3002,6 +3006,7 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                         source_dir=ngang_src_dirs, goc_out=goc_out,
                                         source_video=ngang_src_video,
                                         source_zoom=float(ngang_nguon_zoom or 100) / 100.0,
+                                        source_flip=bool(ngang_nguon_lat),
                                         che_chu=bool(che_chu_trung))
                 progress_var.set(100)
                 ngang_video_path = video_out
@@ -3942,6 +3947,12 @@ class App(tk.Tk):
                     textvariable=self.var_ngang_nguon_zoom).pack(side="left")
         ttk.Label(nguon_row, text="% (cắt giữa, tắt tiếng gốc, kéo khớp giọng đọc)",
                   style="Hint.TLabel").pack(side="left", padx=(4, 0))
+        # ↔ Lật ngang video nguồn (07/12/2026): ffmpeg hflip soi gương trái↔phải như
+        # myvideo bước ④ — chỉ áp khi dùng video nguồn; logo/hiệu ứng dán sau không lật.
+        self.var_ngang_nguon_lat = tk.BooleanVar(
+            value=bool(self._opt_settings.get("ngang_nguon_lat", False)))
+        ttk.Checkbutton(nguon_row, text="↔  Lật ngang (trái ↔ phải)",
+                        variable=self.var_ngang_nguon_lat).pack(side="left", padx=(12, 0))
 
         # ── Phụ đề cho video ngang (YouTube) — BẬT/TẮT được ──────────────────
         # Dùng lại video_gansub.py: Whisper nghe audio CỦA CHÍNH VIDEO để lấy mốc
@@ -6253,6 +6264,7 @@ class App(tk.Tk):
                 ngang_source=self.var_ngang_source.get(),
                 ngang_tu_nguon=self.var_ngang_tu_nguon.get(),
                 ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
+                ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
                 effect=self._current_effect(),
                 make_video_doc=self.var_make_video_doc.get(),
                 doc_speed=self.var_doc_speed.get(),
@@ -7398,6 +7410,7 @@ class App(tk.Tk):
             ngang_speed=ngang_speed, ngang_source=self.var_ngang_source.get(),
             ngang_tu_nguon=self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
             ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
+            ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
             doc_from_ngang=self.var_doc_from_ngang.get(),
             doc_from_subfolder=self.var_doc_from_subfolder.get(),
             doc_no_effect=self.var_doc_no_effect.get(),
@@ -7673,6 +7686,7 @@ class App(tk.Tk):
             # dẫn (ngang_source_video), thiếu thì run_tts tự tra manifest theo thư mục.
             ngang_tu_nguon=ts.get("ngang_tu_nguon", False),
             ngang_nguon_zoom=ts.get("ngang_nguon_zoom", 120),
+            ngang_nguon_lat=ts.get("ngang_nguon_lat", False),   # ↔ lật ngang video nguồn
             ngang_source_video=ts.get("ngang_source_video"),
             pitch=ts.get("pitch", 0.0),            # tông giọng (bán cung) áp lên audio gốc
             fx=ts.get("fx"),                       # bộ lọc giọng (tiếng vang / thiếu niên)
@@ -9001,6 +9015,7 @@ class App(tk.Tk):
                     "ngang_source": ngang_source,               # nguồn clip video ngang theo chủ đề
                     "ngang_tu_nguon": self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
                     "ngang_nguon_zoom": self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
+                    "ngang_nguon_lat": self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
                     "pitch": pitch,                             # tông giọng (bán cung) áp lên audio gốc
                     "fx": fx,                                   # bộ lọc giọng (tiếng vang / thiếu niên)
                     # Quy tắc đặt tên 3 video (giống bản tự động).
@@ -9310,6 +9325,7 @@ class App(tk.Tk):
                 ngang_source=self.var_ngang_source.get(),
                 ngang_tu_nguon=self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
                 ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
+                ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
                 ngang_out=ngang_out,
                 make_video_doc=(kind == "doc"),
                 doc_speed=self._parse_speed(self.var_doc_speed),

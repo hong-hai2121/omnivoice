@@ -512,7 +512,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 progress=None, skip_existing=False, output: Path | None = None,
                 source_dir=None, logo: Path | None = None, goc_out: Path | None = None,
                 source_video: Path | None = None, source_zoom: float = 1.0,
-                che_chu: bool = False) -> Path:
+                source_flip: bool = False, che_chu: bool = False) -> Path:
     """
     Dựng video ngang không khung + logo nhỏ từ một file audio cụ thể.
 
@@ -556,6 +556,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         nén khớp audio (ti_le_keo), phần thiếu/thừa lặp hoặc cắt. Không đọc được file
         → ghép clip kho như cũ. source_zoom: phóng to nội dung bấy nhiêu lần rồi cắt
         (1.2 = 120%) — thay cho ZOOM mặc định của kho clip.
+    source_flip: (07/12/2026, ô ↔ "Lật ngang") True → hflip video nguồn (soi gương trái↔
+        phải, như --lat bước ④ myvideo) ngay đầu chuỗi lọc: hiệu ứng, phóng/cắt, logo làm
+        sau nên không bị lật; video gốc cho bản dọc (goc_out) tách sau hflip nên cũng lật.
+        Chỉ áp khi dùng source_video; kho clip bỏ qua.
     """
     # Trả về sớm nếu đã có sẵn (chế độ dùng lại) — tránh dựng lại tốn thời gian.
     audio_file = Path(audio_file)
@@ -649,9 +653,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
     log(f"Chế độ     : {mode}  (" + ("giữ 1:1, không phóng" if zoom <= 1.0 + 1e-6 else
         f"phóng {zoom:.3g}x lanczos + làm nét nhẹ") + ")")
     log(f"Audio      : {audio_file.name}  ({audio_dur:.2f}s)")
+    lat = bool(source_flip) and nguon is not None
     if nguon:
         log(f"Video nguồn: {nguon.name} ({nguon_dur:.2f}s) → kéo x{keo:.3f} = {total:.2f}s, "
-            f"tắt tiếng gốc, phóng to {zoom * 100:.0f}%"
+            f"tắt tiếng gốc, phóng to {zoom * 100:.0f}%" + (", ↔ lật ngang" if lat else "")
             + ("" if total >= audio_dur - 0.05 else " (ngắn hơn audio → lặp lại từ đầu)"))
     else:
         log(f"Kho video  : {len(videos)} clip -> ghép {len(seq)} đoạn ({total:.2f}s)")
@@ -667,7 +672,9 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
     if nguon:
         # Kéo/nén thời lượng (setpts) rồi ép fps cho đều khung hình; tiếng gốc không
         # map ra đầu ra nên tự TẮT (file tải về giữ nguyên tiếng).
-        pre = f"[0:v]setpts=PTS*{keo:.6f},fps={NGUON_FPS}[nguon];"
+        # ↔ hflip đứng ĐẦU chuỗi (trước hiệu ứng / phóng / logo) → chỉ hình gốc bị lật.
+        pre = ("[0:v]" + ("hflip," if lat else "")
+               + f"setpts=PTS*{keo:.6f},fps={NGUON_FPS}[nguon];")
         src_label = "[nguon]"
     if effect:
         vw, vh = get_resolution(seq[0])   # các clip đã chuẩn hoá cùng độ phân giải
@@ -777,6 +784,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 "frame": "", "bg": "", "canvas": [cw, ch],
                 "inner": [0, 0, cw, ch], "box": [0, 0, cw, ch], "audio": audio_file.name,
                 "source_video": nguon.name if nguon else "",
+                "lat": lat,                      # ↔ đã lật ngang hình gốc
             }, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception as e:
             log(f"[Cảnh báo] Không ghi được {goc_out.with_suffix('.json').name}: {e}")

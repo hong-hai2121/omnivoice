@@ -1509,6 +1509,7 @@ def tts_settings() -> tuple[dict | None, str]:
         # tiếng gốc lúc dựng, phóng to % rồi cắt giữa; tắt = ghép clip videongang/.
         ngang_tu_nguon=bool(opts.get("ngang_tu_nguon")),
         ngang_nguon_zoom=_i(opts.get("ngang_nguon_zoom"), 120, 100, 200),
+        ngang_nguon_lat=bool(opts.get("ngang_nguon_lat")),   # ↔ lật ngang video nguồn (07/12/2026)
         # ✂ Che chữ Trung cháy sẵn (08/11/2026): bật = cắt mép + dải đen / dải dọc 852;
         # mặc định TẮT = giữ nguyên khung hình gốc 1:1.
         che_chu_trung=bool(opts.get("che_chu_trung", False)),

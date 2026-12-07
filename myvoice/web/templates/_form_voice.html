@@ -269,6 +269,10 @@
          dựng video mới tắt tiếng gốc, phóng to N% cắt giữa, kéo thời lượng khớp giọng. #}
       {{ chk('ngang_tu_nguon', '🎞 Lấy video tải xuống làm video nguồn (thay ghép clip)', opts,
              'Chỉ có tác dụng khi tập có video tải về (link Bilibili → Downloads/<mã BV>.mp4, hoặc file video chọn từ máy). Tiếng gốc chỉ tắt lúc dựng video — bước nhận diện và dịch vẫn nghe tiếng gốc trước đó. Hình được kéo/nén cho vừa độ dài giọng đọc (kẹp 0,5–2×; lệch hơn thì lặp/cắt). Không có video → ghép clip theo “Nguồn clip ngang”.') }}
+      {# ↔ Lật ngang video nguồn (07/12/2026): ffmpeg hflip như bước ④ myvideo — chỉ khi bật 🎞;
+         chữ trong hình gốc đọc ngược, logo / hiệu ứng / phụ đề dán sau nên không lật. #}
+      {{ chk('ngang_nguon_lat', '↔ Lật ngang video nguồn (trái ↔ phải)', opts,
+             'Chỉ có tác dụng khi bật 🎞 (video tải xuống làm nguồn). Soi gương trái↔phải cả hình gốc như kiểu “reup” — chữ Trung trong hình đọc ngược, còn logo, hiệu ứng, phụ đề vẽ sau nên vẫn bình thường. Bản dọc / TikTok / Short dựng từ video gốc nên cũng lật theo. Tắt = giữ hướng gốc.') }}
       {# ✂ Che chữ Trung cháy sẵn (08/11/2026). Mặc định TẮT: giữ nguyên khung hình gốc 1:1,
          không cắt, không phóng. Bật: cắt 8 % mép trên + 13 % mép dưới (phụ đề + watermark),
          ngang lót dải đen mỏng (logo nằm trong dải dưới), dọc dải 1080×852 thay vì 1080×1080. #}

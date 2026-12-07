@@ -282,6 +282,77 @@ class ChinhTruocTests(unittest.TestCase):
             self.assertEqual((d["ok"], d["ten"], len(d["mau"]) >= 3), (True, "Kênh Mới", True))
         ct.luu_hinhdan("tap moi", None)
 
+    def test_5f_logo_kenh_keo_tha_rieng_chung_va_xuong_buoc_4(self):
+        """🏷 Logo kênh kéo thả (07/12/2026, user: "phần Chỉnh trước có thể kéo thả logo và to nhỏ
+        kích cỡ logo kênh"): khung có lớp #ctLg + ô bật/tắt + ↺ mặc định + "mọi video"; lưu
+        lg_* (% khung) → bản riêng → bước ④ nhận --logo-vitri X:Y:W cạnh --logo (bản dọc theo
+        luôn); tick chung → bản chung; "mac" → về mặc định (rơi về chung); khung cũ → không đụng."""
+        from PIL import Image
+        kenh_dir = self.tmp / "kenh"
+        (kenh_dir / "thu").mkdir(parents=True, exist_ok=True)
+        Image.new("RGBA", (100, 50), (255, 0, 0, 255)).save(kenh_dir / "thu" / "logo.png")
+        with patch.object(sv.kh, "KENH_DIR", kenh_dir), patch.object(sv.kh, "SETTINGS_FILE", sv.SETTINGS_FILE):
+            sv.save_settings({"kenh": "thu", "logo_kenh": True, "logo_file": "logo.png"})
+            h = self.c.get("/partials/chinhtruoc?id=" + self.mid).text
+            for can in ('id="ctLg"', 'id="ctLgBat" checked', 'id="ctLgMac"', 'id="ctLgChung"',
+                        "Logo kênh — kéo thả, to nhỏ", 'LG_TILE = 0.5', '"/kenh/logo?ten=logo.png'):
+                self.assertIn(can, h)
+            self.assertIn('id="ctLgNguon">mặc định<', h)
+            self.assertEqual(self.c.get("/kenh/logo?ten=logo.png").status_code, 200)
+            luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170", "gocdb": "-21", "ttsdb": "0"}
+            base = st.base_for(str(self.src), "0.7")
+            argv_cua = lambda: st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **sv.load_settings()})[0].argv  # noqa: E731
+            a0 = argv_cua()
+            self.assertIn("--logo", a0)
+            self.assertNotIn("--logo-vitri", a0)                              # chưa kéo → góc phải trên như cũ
+            # 1) bản RIÊNG (số thập phân, dấu phẩy cũng nhận)
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "12,5", "lg_y": "7", "lg_w": "20", "lg_bat": "1"}).json()
+            self.assertEqual(d["logo_vitri"], {"x": 12.5, "y": 7.0, "w": 20.0})
+            self.assertTrue(d["logo_kenh"])
+            self.assertEqual(ct.logo("tap moi"), {"x": 12.5, "y": 7.0, "w": 20.0})
+            self.assertEqual(ct.vung("tap moi")["y0"], 120)                   # dải che vẫn lưu cùng lượt
+            a1 = argv_cua()
+            self.assertEqual(a1[a1.index("--logo-vitri") + 1], "12.5:7:20")
+            self.assertEqual(a1.index("--logo-vitri"), a1.index("--logo") + 2)
+            self.assertIsNone(sv.load_settings().get("logo_vitri"))
+            doc = st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **sv.load_settings(), "doc_short": True})[0].argv
+            self.assertIn("--logo-vitri", doc)
+            self.assertIn('id="ctLgNguon">riêng video này<', self.c.get("/partials/chinhtruoc?id=" + self.mid).text)
+            # khung cũ không gửi lg_x / lg_bat → không đụng
+            d = self.c.post("/chinhtruoc/luu", data=luu).json()
+            self.assertNotIn("logo_kenh", d)
+            self.assertEqual(ct.logo("tap moi")["x"], 12.5)
+            # 2) bản CHUNG + tắt ô logo: video khác (chưa có bản riêng) cũng lấy chỗ này
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "50", "lg_y": "60", "lg_w": "10", "lg_chung": "1", "lg_bat": "0"}).json()
+            self.assertFalse(d["logo_kenh"])
+            self.assertEqual(sv.load_settings()["logo_vitri"], {"x": 50.0, "y": 60.0, "w": 10.0})
+            self.assertNotIn("--logo", argv_cua())                            # ô tắt → không logo, không vị trí
+            sv.save_settings({"logo_kenh": True})
+            khac = self.tmp / "Khac.mp4"
+            a_khac = st._steps_for(["gan"], str(khac), st.base_for(str(khac), "0.7"), {**sv.DEFAULTS, **sv.load_settings()})[0].argv
+            self.assertEqual(a_khac[a_khac.index("--logo-vitri") + 1], "50:60:10")
+            # 3) ↺ mặc định (không tick) → xoá bản riêng, video này rơi về bản chung
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "mac", "lg_bat": "1"}).json()
+            self.assertIsNone(ct.logo("tap moi"))
+            self.assertEqual(d["logo_vitri"], {"x": 50.0, "y": 60.0, "w": 10.0})
+            self.assertIn('id="ctLgNguon">chung<', self.c.get("/partials/chinhtruoc?id=" + self.mid).text)
+            # 4) ↺ mặc định + tick chung → xoá luôn bản chung → không còn cờ
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "mac", "lg_chung": "1", "lg_bat": "1"}).json()
+            self.assertIsNone(d["logo_vitri"])
+            self.assertIsNone(sv.load_settings()["logo_vitri"])
+            self.assertNotIn("--logo-vitri", argv_cua())
+            # 5) số lạ → bỏ, không ghi
+            self.assertIsNone(ct.doc_logo({"x": 101, "y": 0, "w": 10}))
+            self.assertIsNone(ct.doc_logo({"x": 0, "y": 0, "w": 0.5}))
+            # 6) hồ sơ chưa có logo → khung báo rõ, không lớp kéo thả có ảnh
+            sv.save_settings({"logo_file": "", "kenh": "trong"})
+            (kenh_dir / "trong").mkdir(exist_ok=True)
+            h = self.c.get("/partials/chinhtruoc?id=" + self.mid).text
+            self.assertIn("chưa có file", h)
+            self.assertIn('const LG_URL = ""', h)
+        sv.save_settings({"kenh": "", "logo_kenh": False, "logo_file": "", "logo_vitri": None})
+        ct.luu_logo("tap moi", None)
+
     def test_5c_vi_tri_chu_rieng_video_de_so_chung_va_xuong_buoc_4(self):
         """↕ Vị trí chữ (03/12/2026): user không có dải che thì không chỉnh được chỗ chữ cho
         riêng video. Khung 🎛 gửi vitri → lưu theo video, bước ④ nhận --vitri (đè số chung

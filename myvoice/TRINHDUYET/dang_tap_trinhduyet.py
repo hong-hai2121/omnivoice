@@ -48,19 +48,22 @@ MAX_TITLE, MAX_DESC = 100, 5000
 BAN_FULL, BAN_NGAN = "full", "ngan"
 TIKTOK_CONTENT_URL = "https://www.tiktok.com/tiktokstudio/content"
 
-_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full\s+ở)\s*", re.IGNORECASE)
+_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full(\s+ở)?(?=\s|$))\s*", re.IGNORECASE)
 _BRAND_CHUNK_RE = re.compile(r"\s*\|?\s*mimi\s*audio(\s*số\s*\d+)?\s*", re.IGNORECASE)
+_EP_HEAD_RE = re.compile(r"^\s*số\s*\d+\s*\|?\s*", re.IGNORECASE)   # 'Số 12 |' kiểu mới 08/12/2026
 _SHORTS_RE = re.compile(r"#shorts\b", re.IGNORECASE)
 _NOTE_RE = re.compile(r"\s*\(\s*\d+\s*ký tự\s*\)\s*$", re.IGNORECASE)
 
 
 # ------------------------------------------------------------------ hàm thuần (có test)
 def title_key(title: str) -> str:
-    """Khoá so trùng = TÊN TRUYỆN: bỏ '#Shorts', '[Full]'/'Full ở', 'Mimi audio Số n', '|', ghi chú '(61 ký tự)'."""
+    """Khoá so trùng = TÊN TRUYỆN: bỏ '#Shorts', '[Full]'/'Full ở'/'Full', 'Mimi audio Số n' (cũ),
+    'Số n |' (mới), '|', ghi chú '(61 ký tự)'."""
     t = _SHORTS_RE.sub(" ", title or "")
     t = _NOTE_RE.sub("", t)
     t = _TITLE_HEAD_RE.sub("", t)
     t = _BRAND_CHUNK_RE.sub(" ", t)
+    t = _EP_HEAD_RE.sub("", t)
     return " ".join(t.lower().strip().strip("|").split())
 
 

@@ -138,6 +138,15 @@ class SettingsFlowTests(unittest.TestCase):
         self.assertTrue(ts["ngang_tu_nguon"])
         self.assertEqual(ts["ngang_nguon_zoom"], 200)
 
+    def test_lat_default_off_and_carried(self):
+        """↔ Lật ngang video nguồn (07/12/2026): mặc định tắt, đi theo cài đặt tới runner."""
+        self.assertFalse(gui.OPTS_DEFAULTS["ngang_nguon_lat"])
+        opts = dict(gui.OPTS_DEFAULTS, ngang_tu_nguon=True, ngang_nguon_lat=True)
+        with patch.object(core, "load_options", return_value=opts),              patch.object(core, "load_web_settings", return_value={"mode": "default"}):
+            ts, err = core.tts_settings()
+        self.assertEqual(err, "")
+        self.assertTrue(ts["ngang_nguon_lat"])
+
     def test_parse_nguon_zoom(self):
         f = gui.App._parse_nguon_zoom
         self.assertEqual(f(""), 120)
@@ -183,6 +192,44 @@ class SettingsFlowTests(unittest.TestCase):
             run_episode.step_tts(FakeApp(), Path(tempfile.gettempdir()), "07", state,
                                  "https://www.youtube.com/watch?v=x")
         self.assertNotIn("ngang_source_video", seen)
+
+
+class BuildVideoFlipTests(unittest.TestCase):
+    """build_video(source_video=…, source_flip=…): hflip đứng đầu chuỗi lọc, chỉ khi dùng
+    video nguồn. Không chạy ffmpeg thật: bắt lệnh rồi tạo file đầu ra giả."""
+
+    def _build(self, flip, nguon=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        audio = d / "a.wav"; audio.write_bytes(b"0")
+        video = d / "goc.mp4"; video.write_bytes(b"0")
+        out = d / "YOUTUBE.mp4"
+        seen = {}
+
+        def fake_run(cmd, dur, log, progress=None):
+            seen["cmd"] = cmd
+            out.write_bytes(b"0")
+            return 0, ""
+
+        with patch.object(video_khung, "get_duration", return_value=10.0),              patch.object(video_khung, "get_resolution", return_value=(1920, 1080)),              patch.object(video_khung, "random_logo", return_value=d / "logo.png"),              patch.object(video_khung, "lop_logo",
+                          return_value=(d / "l.png", False, "không logo")),              patch.object(video_khung, "has_nvenc", return_value=False),              patch.object(video_khung, "gom_clip_kho", return_value=([video], "kho")),              patch.object(video_khung, "probe_durations", return_value={video: 10.0}),              patch.object(video_khung.clip_da_lay, "chon_co_nho",
+                          return_value=([video], 10.0, None, "")),              patch.object(video_khung, "run_ffmpeg_progress", side_effect=fake_run):
+            video_khung.build_video(audio, log=lambda *_: None, output=out,
+                                    source_video=video if nguon else None,
+                                    source_flip=flip)
+        cmd = seen["cmd"]
+        return cmd[cmd.index("-filter_complex") + 1]
+
+    def test_flip_puts_hflip_first_for_source_video(self):
+        filt = self._build(flip=True)
+        self.assertTrue(filt.startswith("[0:v]hflip,setpts="), filt)
+
+    def test_no_flip_by_default(self):
+        self.assertNotIn("hflip", self._build(flip=False))
+
+    def test_flip_ignored_for_clip_library(self):
+        self.assertNotIn("hflip", self._build(flip=True, nguon=False))
 
 
 if __name__ == "__main__":

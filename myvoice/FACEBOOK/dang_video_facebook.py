@@ -79,7 +79,8 @@ BAN_FULL = "full"                 # facebook.mp4 — audio trọn tập
 BAN_NGAN = "ngan"                 # tiktok.mp4   — cắt ngắn giống TikTok
 BAN_LABELS = {BAN_FULL: "bản FULL (facebook.mp4)",
               BAN_NGAN: "bản CẮT NGẮN giống TikTok (tiktok.mp4)"}
-TIKTOK_TITLE_HEAD = "Full ở"      # = thumbnail_gui.TIKTOK_TITLE_HEAD (mở đầu tiêu đề TikTok)
+TIKTOK_TITLE_HEAD = "Full"        # = thumbnail_gui.TIKTOK_TITLE_HEAD (08/12/2026; trước là 'Full ở' —
+                                  # glob 'Full *.mp4' vẫn bắt được tên file cũ 'Full ở …')
 # = thumbnail_gui.FACEBOOK_TITLE_HEAD — mở đầu TÊN FILE bản dọc đầy đủ sau khi đăng
 # YouTube ('[Full] Mimi audio Số 111 - Tên truyện.mp4'), xem find_video_full.
 FACEBOOK_TITLE_HEAD = "[Full]"
@@ -95,11 +96,14 @@ def norm_ban(value) -> str:
 # theo %. Chạm trần rồi mới dừng thì đã ăn mã 4/17/32/613 và bị chặn cả giờ.
 USAGE_LIMIT_PCT = 75
 
-# Số tập trong bài đăng, bắt CẢ HAI kiểu đang có trên Page:
+# Số tập trong bài đăng, bắt CẢ BA kiểu đang có trên Page:
 #   bài đăng tay cũ:  "Full ở Mimi audio Số 42 - …"   (không hashtag)
 #   bài script đăng:  "#MimiAudioSo42" (đứng đầu mô tả SEO)
+#   kiểu mới 08/12/2026: "Số 42 | …" / "Full Số 42 | …" đứng đầu dòng (bắt buộc có '|' sau số
+#   để không nhầm "số 3 lần" trong nội dung)
 EP_PATTERNS = (re.compile(r"#MimiAudioSo(\d+)", re.IGNORECASE),
-               re.compile(r"Mimi\s*audio\s*S[oố]\s*(\d+)", re.IGNORECASE))
+               re.compile(r"Mimi\s*audio\s*S[oố]\s*(\d+)", re.IGNORECASE),
+               re.compile(r"(?:^|\n)\s*(?:\[full\]\s*|full\s+(?:ở\s+)?)?S[oố]\s*(\d+)\s*\|", re.IGNORECASE))
 
 # Console Windows hay là cp1252 — ép UTF-8 trước khi in tiếng Việt/emoji.
 for _s in (sys.stdout, sys.stderr):
@@ -299,7 +303,7 @@ def _parse_fbtime(s) -> datetime:
 
 
 def _ep_of(text: str) -> int | None:
-    """Số tập đọc từ nội dung bài đăng (#MimiAudioSo42 / "Mimi audio Số 42")."""
+    """Số tập đọc từ nội dung bài đăng (#MimiAudioSo42 / "Mimi audio Số 42" / "Số 42 |")."""
     for pat in EP_PATTERNS:
         m = pat.search(text or "")
         if m:
@@ -1054,7 +1058,7 @@ def caption_for(core, folder: Path, episode: str,
     if head:
         desc = f"{head}\n\n{seo['desc']}" if seo.get("desc") else head
         return head, desc
-    head = f"Mimi audio Số {n} #MimiAudioSo{episode}"
+    head = f"Số {n} #MimiAudioSo{episode}"
     if norm_ban(ban) == BAN_NGAN:
         head = f"{TIKTOK_TITLE_HEAD} {head}"
     return head, head

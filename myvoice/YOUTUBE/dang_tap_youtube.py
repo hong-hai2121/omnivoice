@@ -47,7 +47,7 @@ MAX_STEM = 120            # cắt tên cho đường dẫn không chạm giới 
 FACEBOOK_TITLE_HEAD = "[Full]"
 # Nhãn mở đầu đã có sẵn trong tiêu đề ('[Full]' / 'Full ở') — bỏ rồi mới gắn lại,
 # để đặt tên nhiều lần không bị nhân đôi (= thumbnail_gui._TITLE_HEAD_RE).
-_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full\s+ở)\s*", re.IGNORECASE)
+_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full(\s+ở)?(?=\s|$))\s*", re.IGNORECASE)
 
 # Chốt chống đăng trùng TÊN TRUYỆN (xem upload_episode). Chỉ tắt khi thật sự muốn
 # hai video cùng tên trên kênh — đặt biến môi trường này =1 trước khi chạy.
@@ -194,7 +194,7 @@ def rename_doc(folder, name, stem, log):
 
 
 def short_title(blocks, max_title) -> str:
-    """Tiêu đề cho Short: kiểu TikTok ('Full ở Mimi audio Số 12 | …') + '#Shorts'.
+    """Tiêu đề cho Short: kiểu TikTok ('Full Số 12 | …') + '#Shorts'.
 
     Tiêu đề TikTok dài hơn bản YouTube đúng 'Full ở ' nên có tập vượt mốc 100 ký
     tự dù bản YouTube vẫn lọt. Thử lần lượt từ bản đầy đủ nhất xuống, lấy cái đầu

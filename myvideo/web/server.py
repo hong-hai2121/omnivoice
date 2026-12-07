@@ -120,6 +120,9 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # 🏷 Hình dán che logo DÙNG CHUNG (06/12/2026): {"mau","x","y","w"} cho video chưa có
                 # bản ghi riêng (ô "dùng cho mọi video" ở khung 🎛); None = không dán.
                 hinhdan_chung=None,
+                # 🏷 Vị trí + cỡ LOGO KÊNH dùng chung (07/12/2026, kéo thả ở khung 🎛): {"x","y","w"} %
+                # khung thành phẩm cho video chưa có bản riêng; None = góc phải trên rộng 12%.
+                logo_vitri=None,
                 chesub=True, vesub=True,
                 # ✂ Video dài: chia đoạn ~N phút tại chỗ hết câu rồi chạy ②③④ từng
                 # đoạn và ghép (bước ① quyết định theo thời lượng; xem doan.py).
@@ -2112,6 +2115,9 @@ def partial_chinhtruoc(request: Request, id: str = "", xem: str = "", toc: str =
         "hd": ct.hinhdan_ap(m["khoa"], s.get("hinhdan_chung")) if m else None,
         "hd_rieng": bool(m and (ct.hinhdan(m["khoa"]) or ct.hinhdan_tat(m["khoa"]))),
         "hd_chung": ct.doc_hinhdan(s.get("hinhdan_chung")),
+        # 🏷 Logo kênh kéo thả (07/12/2026): ảnh logo đang chọn của hồ sơ + bản ghi vị trí
+        # riêng (không có → chung → None = góc phải trên 12%). logo_url rỗng = hồ sơ chưa có logo.
+        **_logo_ct(m, s),
         "chesub": bool(s.get("chesub", True)),
         # Thanh tiếng gốc: -21 = nấc tận trái = "như cũ" (khoá gocdb rỗng).
         "gocdb": ct.doc_db(s.get("gocdb"), -20, 20, -21) if str(s.get("gocdb") or "").strip() else -21,
@@ -2124,6 +2130,27 @@ def partial_chinhtruoc(request: Request, id: str = "", xem: str = "", toc: str =
         "sub_dong_pct": _sub_dong_pct(s),
         "subdong": 1 if str(s.get("subdong")) == "1" else 2,
     })
+
+
+def _logo_ct(m, s: dict) -> dict:
+    """Dữ liệu logo kênh cho khung 🎛: url ảnh (rỗng = chưa có), bật/tắt ở khối ④, tỉ lệ
+    cao/rộng của PNG (vẽ khung kéo đúng tỉ lệ), bản ghi vị trí đang áp + nguồn của nó."""
+    kenh = kh.hien_tai()
+    lg = kh.logo_path(kenh, s.get("logo_file") or "") if kenh else None
+    url, ti_le = "", 1.0
+    if lg and lg.is_file():
+        url = "/kenh/logo?ten=" + quote(lg.name) + f"&v={int(lg.stat().st_mtime)}"
+        try:
+            from PIL import Image
+            with Image.open(lg) as im:
+                ti_le = round(im.height / max(1, im.width), 4)
+        except Exception:
+            ti_le = 1.0
+    rieng = ct.logo(m["khoa"]) if m else None
+    chung = ct.doc_logo(s.get("logo_vitri"))
+    return {"logo_url": url, "logo_ten": lg.name if lg else "", "logo_bat": bool(s.get("logo_kenh")),
+            "logo_tile": ti_le, "lg": rieng or chung, "lg_rieng": bool(rieng), "lg_chung": chung,
+            "lg_kenh": kenh}
 
 
 def _sub_dong_pct(s: dict) -> float:
@@ -2287,8 +2314,14 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
                    x0: str = Form(""), x1: str = Form(""),
                    vitri: str = Form(None), lat: str = Form(None),
                    hd_mau: str = Form(None), hd_x: str = Form("0"), hd_y: str = Form("0"),
-                   hd_w: str = Form("0"), hd_chung: str = Form("")):
+                   hd_w: str = Form("0"), hd_chung: str = Form(""),
+                   lg_x: str = Form(None), lg_y: str = Form("0"), lg_w: str = Form("0"),
+                   lg_chung: str = Form(""), lg_bat: str = Form(None)):
     """💾 Áp dụng: phóng to / bật che mờ / hai mức âm lượng ghi vào cài đặt CHUNG
+    lg_x/lg_y/lg_w (07/12/2026) = vị trí + cỡ LOGO KÊNH kéo thả (% khung thành phẩm): số →
+    ghi riêng video (lg_chung = "1" → ghi luôn làm bản chung); lg_x = "mac" → về mặc định
+    (xoá bản riêng; kèm lg_chung → xoá cả bản chung). lg_bat = "1"/"0" → bật/tắt ô 🏷 Đóng
+    logo kênh của khối ④. Khung bản cũ không gửi lg_x/lg_bat → không đụng.
     (đúng các khoá khối ④ và tab 🔊 đang dùng); dải che ghi theo TỪNG VIDEO. Tốc độ
     đang chọn ở khung (toc) ghi vào khoá speed của khối ① — lượt chạy thật dùng đúng nó.
     x0/x1 = mép trái/phải của lớp che (pixel video) khi nó hẹp hơn bề ngang; không gửi
@@ -2310,6 +2343,8 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
         cai["speed"] = toc
     if lat is not None:                      # ↔ lật ngang (06/12/2026); khung bản cũ không gửi → không đụng
         cai["lat"] = lat in ("1", "true", "on")
+    if lg_bat is not None:                   # 🏷 ô Đóng logo kênh (07/12/2026) — cùng khoá với khối ④
+        cai["logo_kenh"] = lg_bat in ("1", "true", "on")
     save_settings(cai)
     vung = None
     if m["h"]:
@@ -2350,11 +2385,28 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
         if hd and hd.get("tat"):
             hd = None
     cai["hinhdan"] = hd
+    # 🏷 Vị trí logo kênh (07/12/2026): "mac" = về mặc định; số = ghi riêng (+ chung nếu tick).
+    lg = None
+    if lg_x is not None:
+        lg_c = lg_chung in ("1", "true", "on")
+        if (lg_x or "").strip().lower() == "mac":
+            ct.luu_logo(m["khoa"], None)
+            if lg_c:
+                save_settings({"logo_vitri": None})
+        else:
+            lg = ct.luu_logo(m["khoa"], {"x": lg_x, "y": lg_y, "w": lg_w})
+            if lg and lg_c:
+                save_settings({"logo_vitri": lg})
+        lg = ct.logo_ap(m["khoa"], load_settings().get("logo_vitri"))
+    cai["logo_vitri"] = lg
     tail.add(f"🎛 {m['ten']}: đã lưu chỉnh trước — " + (f"tốc độ {toc}x · " if toc else "") + f"phóng {z}%"
              + (f" (dọc {int(cai['zoom_y']):+d})" if cai["zoom_y"] != "0" else "")
              + (" · lật ngang" if cai.get("lat") else "")
              + (f" · hình dán {hd['mau']} ({hd['x']},{hd['y']}) rộng {hd['w']}px"
                 + (" (dùng cho mọi video)" if hd_chung in ("1", "true", "on") else "") if hd else "")
+             + (f" · logo kênh {'bật' if cai['logo_kenh'] else 'tắt'}" if "logo_kenh" in cai else "")
+             + (f" tại {lg['x']:g}%:{lg['y']:g}% rộng {lg['w']:g}%"
+                + (" (dùng cho mọi video)" if lg_chung in ("1", "true", "on") else "") if lg else "")
              + " · che mờ "
              f"{'bật' if cai['chesub'] else 'tắt'}"
              + (f" (y {vung['y0']}–{vung['y1']}"

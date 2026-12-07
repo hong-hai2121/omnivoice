@@ -6,7 +6,7 @@
    không tải lại trang.
 
    Bản đăng (ô radio, 15/09/2026): "full" = facebook.mp4 trọn tập · "ngan" =
-   tiktok.mp4 cắt ngắn giống TikTok (tiêu đề mở đầu "Full ở" như TikTok). Lưu ở
+   tiktok.mp4 cắt ngắn giống TikTok (tiêu đề mở đầu "Full" như TikTok). Lưu ở
    web_settings.json khoá fb_ban; áp cho cả tự động lẫn nút 📘; script đọc lúc
    chạy. Đổi ô là server trả lại CẢ khối vì bảng bên dưới (video, cỡ, tiêu đề,
    tập bị bỏ vì thiếu video) đổi theo.
@@ -56,7 +56,7 @@
                  onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
           Bản full
         </label>
-        <label class="chk" title="Chính video TikTok của tập (tiktok.mp4 — cắt theo % ở khối Video TikTok, có nhạc nền), tiêu đề bài mở đầu “Full ở …” như TikTok để trỏ về bản đầy đủ trên YouTube. Tập chưa dựng TikTok thì bị bỏ qua có báo — không lặng lẽ đăng bản full thay.">
+        <label class="chk" title="Chính video TikTok của tập (tiktok.mp4 — cắt theo % ở khối Video TikTok, có nhạc nền), tiêu đề bài mở đầu “Full Số …” như TikTok để trỏ về bản đầy đủ trên YouTube. Tập chưa dựng TikTok thì bị bỏ qua có báo — không lặng lẽ đăng bản full thay.">
           <input type="radio" name="ban" value="ngan" {{ 'checked' if fb.ban == 'ngan' }}
                  onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()">
           Bản cắt ngắn giống TikTok

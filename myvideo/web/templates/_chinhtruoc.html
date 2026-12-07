@@ -116,6 +116,15 @@
            (bước ④ vẽ chữ sau khi phóng nên chữ không phóng theo). Cỡ chữ theo kiểu
            đang chọn (sub_dong_pct), đáy chữ cách đáy khung đúng % như cờ --vitri. #}
         <div class="ct-sub" id="ctSub" title="Dòng chữ mẫu — kéo lên/xuống để đặt vị trí phụ đề cho RIÊNG video này (chỉ là mẫu, video thật vẽ câu dịch)">{% for i in range(subdong | default(2)) %}<span>{{ 'Dòng phụ đề mẫu — kéo lên / xuống' if loop.first else 'để đặt vị trí chữ cho video này' }}</span>{% endfor %}</div>
+        {# 🏷 LOGO KÊNH kéo thả (07/12/2026, user: "phần Chỉnh trước có thể kéo thả logo và to nhỏ
+           kích cỡ logo kênh"): nằm NGOÀI lớp phóng vì bước ④ đóng logo SAU phóng/dọc — toạ độ
+           theo % KHUNG THÀNH PHẨM (bản dọc áp % lên dải video). Kéo thân = dời, kéo góc dưới-phải
+           = đổi cỡ (giữ tỉ lệ PNG). Ẩn khi ô 🏷 tắt hoặc hồ sơ chưa có logo; bản ĐÃ DỰNG ④ vẫn hiện
+           (khung mở mặc định vào bản dựng — user phải kéo được ngay). #}
+        <div class="ct-lg tat" id="ctLg" title="Logo kênh — kéo để dời · kéo góc dưới-phải để to/nhỏ">
+          <img id="ctLgAnh" alt="" draggable="false">
+          <i class="ct-lg-goc" data-goc="1"></i>
+        </div>
         <div class="ct-cho" id="ctCho">⏳ Đang nạp video…</div>
       </div>
       <div class="ct-dk">
@@ -264,6 +273,29 @@
           else %}Chưa có giọng đọc cho video này — bấm <b>🧪 Chạy thử {{ thu_phut }} phút</b> bên dưới; xong thì khung này tự báo.{% endif %}</p>
       </div>
 
+      {# 🏷 LOGO KÊNH (07/12/2026): bật/tắt (cùng khoá logo_kenh với khối ④), kéo thả trên hình,
+         ↺ về góc phải trên, tick "dùng cho mọi video" = ghi làm bản CHUNG (logo_vitri). #}
+      <div class="ct-o">
+        <div class="ct-nhan"><b>🏷 Logo kênh — kéo thả, to nhỏ</b><span id="ctLgSo"></span></div>
+        <label class="chk" title="Đóng logo kênh (kenh/{{ lg_kenh or '<tên>' }}/{{ logo_ten or 'logo*.png' }}) suốt video — cùng ô 🏷 Đóng LOGO kênh ở khối ④">
+          <input type="checkbox" id="ctLgBat" {{ 'checked' if logo_bat }}> đóng logo kênh lên video
+          {% if logo_ten %}<span class="hint" style="margin:0">({{ logo_ten }})</span>{% endif %}
+        </label>
+        <div class="actions" style="margin-top:6px; gap:6px; align-items:center">
+          <button type="button" class="ghost small" id="ctLgMac" title="Bỏ vị trí đã kéo — logo về góc phải trên, rộng 12% như cũ">↺ Góc phải trên (mặc định)</button>
+          <label class="chk" style="margin:0" title="Video nào chưa kéo logo riêng sẽ đặt logo đúng chỗ + cỡ này">
+            <input type="checkbox" id="ctLgChung" {{ 'checked' if lg_chung and not lg_rieng }}> dùng cho <b>mọi video</b> chưa chỉnh riêng
+          </label>
+        </div>
+        {% if not logo_url %}
+        {# không phải p.hint: cảnh báo phải thấy ngay, không chờ bấm ⓘ #}
+        <p class="ct-canh">Hồ sơ kênh {{ ('«' ~ lg_kenh ~ '»') if lg_kenh else '' }} chưa có file <code>logo*.png</code> — chọn hồ sơ ở khối 📤 Đăng bài hoặc vẽ logo bằng <code>kenh_thietke.py</code>, rồi mở lại khung này.</p>
+        {% else %}
+        <p class="hint">Logo hiện trên hình → <b>kéo</b> đến chỗ muốn, kéo <b>góc dưới-phải</b> để to/nhỏ. Vị trí tính theo
+           % khung nên bản dọc đặt logo cùng chỗ đó <b>trong dải video</b>. Đang dùng vị trí <span id="ctLgNguon">{{ 'riêng video này' if lg_rieng else ('chung' if lg else 'mặc định') }}</span>.</p>
+        {% endif %}
+      </div>
+
       {# 06/12/2026 user: ô hình dán dời xuống CUỐI khung (ít dùng hơn phóng/che/âm lượng). #}
       <div class="ct-o">
         {# 🏷 HÌNH DÁN che logo/chữ góc (06/12/2026, user: "hình dán ngang dọc 3–5 mẫu có chữ
@@ -302,7 +334,9 @@
   .ct-luoi { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
   @media (min-width: 1360px) { .ct-luoi { grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr) minmax(280px, 1fr); } }
   @media (max-width: 900px) { .ct-luoi { grid-template-columns: 1fr; } }
-  .ct-man { position: relative; width: 100%; margin: 0 auto; overflow: hidden;
+  /* overflow: clip (không phải hidden): hidden vẫn cuộn được bằng chương trình — scrollIntoView/focus
+     vào nút góc nhô ra ngoài (ct-lg-goc, ct-hd-goc) làm cả khung lệch vài px (08/12/2026). */
+  .ct-man { position: relative; width: 100%; margin: 0 auto; overflow: clip;
             background: #000; border-radius: var(--r-sm); }
   .ct-zoom { position: absolute; inset: 0; transform-origin: 50% 50%; }
   .ct-zoom video { width: 100%; height: 100%; display: block; object-fit: fill; }
@@ -317,6 +351,14 @@
   .ct-hd img { display: block; width: 100%; height: auto; pointer-events: none; }
   .ct-hd-goc { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
                background: #7cf; border: 2px solid #123; cursor: nwse-resize; }
+  /* 🏷 logo kênh: % khung thành phẩm (ngoài lớp phóng); ảnh co theo bề ngang. */
+  .ct-lg { position: absolute; cursor: grab; touch-action: none; outline: 2px dashed #ffb347; outline-offset: 1px;
+           user-select: none; z-index: 2; }
+  .ct-lg.tat { display: none; }
+  .ct-canh { margin: 6px 0 0; font-size: .9em; color: #f6c343; }
+  .ct-lg img { display: block; width: 100%; height: auto; pointer-events: none; }
+  .ct-lg-goc { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
+               background: #ffb347; border: 2px solid #321; cursor: nwse-resize; }
   .ct-hd-mau { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .ct-hd-nut { padding: 3px; border: 2px solid transparent; border-radius: 6px; background: #1a1a22; cursor: pointer;
                line-height: 0; }
@@ -515,6 +557,61 @@
     } catch (_) { bao("Không vẽ được — server còn chạy không?"); }
     nut.disabled = false;
   });
+  // ── 🏷 Logo kênh: kéo thả + to nhỏ (07/12/2026) ───────────────────────────
+  // lg = {x, y, w} PHẦN TRĂM khung thành phẩm (null = mặc định góc phải trên 12%, như bước ④).
+  // Lớp nằm ngoài lớp phóng nên quy chuột theo khung `man`. Chiều cao theo tỉ lệ PNG (LG_TILE).
+  const LG_URL = {{ logo_url | default("") | tojson }}, LG_TILE = {{ logo_tile | default(1.0) }};   // server cũ không gửi → rỗng
+  let lg = {{ lg | tojson if lg else 'null' }};
+  const lopLg = $("ctLg"), anhLg = $("ctLgAnh");
+  const lgMacDinh = () => {                       // đúng số bước ④: rộng 12% (chẵn), lề max(12, W/100) px
+    const w = Math.max(48, Math.round(W * 0.12 / 2) * 2), pad = Math.max(12, Math.floor(W / 100));
+    return { x: +((W - w - pad) / W * 100).toFixed(2), y: +(pad / H * 100).toFixed(2), w: +(w / W * 100).toFixed(2) };
+  };
+  const caoLg = v => v.w * LG_TILE * W / H;        // chiều cao logo theo % chiều cao khung
+  const veLg = () => {
+    const bat = $("ctLgBat").checked, v = lg || lgMacDinh();
+    // Hiện cả trên bản ĐÃ DỰNG ④ (07/12/2026, user mở khung là thấy bản dựng → phải kéo được ngay;
+    // logo cũ đóng cứng trong video vẫn còn cho tới khi 🔁 dựng lại).
+    if (!LG_URL || !bat) lopLg.classList.add("tat");
+    else {
+      if (!anhLg.getAttribute("src")) anhLg.src = LG_URL;
+      lopLg.classList.remove("tat");
+      lopLg.style.left = v.x + "%";
+      lopLg.style.top = v.y + "%";
+      lopLg.style.width = v.w + "%";
+    }
+    $("ctLgSo").textContent = !LG_URL ? "hồ sơ chưa có logo" : !bat ? "tắt"
+      : (lg ? `(${lg.x}%, ${lg.y}%) rộng ${lg.w}% bề ngang` : "góc phải trên, rộng 12% (mặc định)")
+        + (DA_DUNG ? " — logo cũ trong video còn tới khi 🔁 dựng lại" : "");
+    $("ctLgMac").disabled = !lg;
+  };
+  $("ctLgBat").addEventListener("change", veLg);
+  $("ctLgMac").addEventListener("click", () => { lg = null; veLg(); });
+  let keoLg = null;
+  lopLg.addEventListener("pointerdown", e => {
+    keoLg = { goc: !!e.target.dataset.goc, x: e.clientX, y: e.clientY, v: { ...(lg || lgMacDinh()) } };
+    lopLg.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  lopLg.addEventListener("pointermove", e => {
+    if (!keoLg) return;
+    const khung = man.getBoundingClientRect();
+    const dx = (e.clientX - keoLg.x) / (khung.width || 1) * 100;
+    const dy = (e.clientY - keoLg.y) / (khung.height || 1) * 100;
+    const v = { ...keoLg.v };
+    if (keoLg.goc) {
+      v.w = Math.max(2, Math.min(100 - v.x, keoLg.v.w + dx));
+    } else {
+      v.x = Math.max(0, Math.min(100 - v.w, keoLg.v.x + dx));
+      v.y = Math.max(0, Math.min(Math.max(0, 100 - caoLg(v)), keoLg.v.y + dy));
+    }
+    lg = { x: +v.x.toFixed(2), y: +v.y.toFixed(2), w: +v.w.toFixed(2) };
+    veLg();
+  });
+  const thaLg = () => { keoLg = null; };
+  lopLg.addEventListener("pointerup", thaLg);
+  lopLg.addEventListener("pointercancel", thaLg);
+  veLg();
   const veChe = () => {
     const day = y1 - y0, rong = x1 - x0, het = rong >= W;
     che.style.top = (y0 / H * 100) + "%";
@@ -816,6 +913,11 @@
     fd.append("hd_y", hd ? hd.y : 0);
     fd.append("hd_w", hd ? hd.w : 0);
     fd.append("hd_chung", $("ctHdChung").checked ? "1" : "");
+    fd.append("lg_x", lg ? lg.x : "mac");           // 🏷 logo kênh: "mac" = về góc phải trên (ô rỗng thì FastAPI coi là không gửi)
+    fd.append("lg_y", lg ? lg.y : 0);
+    fd.append("lg_w", lg ? lg.w : 0);
+    fd.append("lg_chung", $("ctLgChung").checked ? "1" : "");
+    fd.append("lg_bat", $("ctLgBat").checked ? "1" : "0");
     $("ctLuu").disabled = true;
     try {
       const d = await (await fetch("/chinhtruoc/luu", { method: "POST", body: fd, credentials: "same-origin" })).json();
@@ -826,6 +928,13 @@
       const oChe = document.querySelector("#mainform input[name=chesub]");
       const oToc = document.querySelector("#mainform select[name=speed]");
       const oLat = document.querySelector("#mainform input[name=lat]");
+      const oLogo = document.querySelector("#mainform input[name=logo_kenh]");
+      if (oLogo && d.logo_kenh !== undefined) oLogo.checked = !!d.logo_kenh;
+      if (d.logo_vitri !== undefined) {           // bản ghi đang áp sau khi lưu (riêng → chung → null)
+        lg = d.logo_vitri;
+        $("ctLgNguon") && ($("ctLgNguon").textContent = lg ? ($("ctLgChung").checked ? "chung" : "riêng video này") : "mặc định");
+        veLg();
+      }
       if (oZoom) oZoom.value = d.zoom;
       if (oChe) oChe.checked = !!d.chesub;
       if (oLat && d.lat !== undefined) oLat.checked = !!d.lat;
@@ -835,6 +944,9 @@
           + (d.zoom_y && d.zoom_y !== "0" ? ` (hình ${+d.zoom_y > 0 ? "lên" : "xuống"} ${Math.abs(+d.zoom_y)}%)` : "")
           + (d.lat ? " · lật ngang" : "")
           + (d.hinhdan ? ` · hình dán ${d.hinhdan.mau.replace(".png", "")}` + ($("ctHdChung").checked ? " (mọi video)" : " (riêng)") : " · không hình dán")
+          + (d.logo_kenh === undefined ? "" : !d.logo_kenh ? " · logo kênh tắt"
+             : d.logo_vitri ? ` · logo kênh tại (${d.logo_vitri.x}%, ${d.logo_vitri.y}%) rộng ${d.logo_vitri.w}%` + ($("ctLgChung").checked ? " (mọi video)" : " (riêng)")
+             : " · logo kênh góc phải trên (mặc định)")
           + " · che mờ " + (d.chesub ? "bật" : "tắt")
           + (d.vung ? ` (y ${d.vung.y0}–${d.vung.y1}`
                + (d.vung.x0 !== undefined ? `, ngang ${d.vung.x0}–${d.vung.x1}px` : ", hết bề ngang") + ")" : "")

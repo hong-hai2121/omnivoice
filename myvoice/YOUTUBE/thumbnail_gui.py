@@ -50,20 +50,26 @@ def add_episode_to_title(title: str, ep: str) -> str:
 
 
 def add_episode_to_description(description: str, ep: str) -> str:
-    """Thêm 'Số <ep>' vào dòng tiêu đề ĐẦU của mô tả (lần 'Mimi audio' xuất hiện
-    đầu tiên — thường là tiêu đề ở trên cùng), để mô tả khớp với tiêu đề."""
+    """Dòng TIÊU ĐỀ trong mô tả (dòng đầu tiên có 'Mimi audio' — SEO Gemini ghi
+    '<tên truyện> | Mimi audio') viết lại thành 'Số <ep> | <tên truyện>' cho khớp tiêu
+    đề YouTube (08/12/2026, user: bỏ chữ Mimi audio, số tập rồi tới nội dung). Các dòng
+    khác (hashtag, nội dung, lời kêu gọi) giữ nguyên. Không có ep / không có dòng ấy →
+    trả nguyên; chạy lại không đổi gì (dòng mới không còn 'Mimi audio')."""
     description = description or ""
     if not ep or not description:
         return description
-    marker = "mimi audio"
-    idx = description.lower().find(marker)
-    if idx == -1:
+    lines = description.split("\n")
+    if any(_EP_HEAD_RE.match(x) and "|" in x for x in lines):   # đã có dòng 'Số n | …' → xong rồi
         return description
-    end = idx + len(marker)
-    after = description[end:]
-    if after.lstrip().lower().startswith("số"):
-        return description
-    return f"{description[:end]} Số {ep}{after}"
+    for i, line in enumerate(lines):
+        # Chỉ nhận dòng có 'Mimi audio' ở MÉP (đầu hoặc cuối, kèm 'Số n' / '|') — câu văn
+        # "…trên kênh Mimi audio, …" trong nội dung không phải dòng tiêu đề.
+        if _BRAND_EDGE_RE.search(line) and not line.lstrip().startswith("#"):
+            moi = compose_youtube_title(line, ep)
+            if moi:
+                lines[i] = moi
+            break
+    return "\n".join(lines)
 
 
 def ensure_brand_suffix(title: str) -> str:
@@ -157,10 +163,13 @@ def add_full_prefix(title: str) -> str:
 
 
 # ── Tiêu đề COPY khi đăng ───────────────────────────────────────────────────────
-#   YouTube: 'Mimi audio Số <tập> | <tên truyện>'
-#   TikTok : 'Full ở Mimi audio Số <tập> | <tên truyện>'  (thêm 'Full ở' phía trước)
+#   08/12/2026 (user: "bỏ chữ Mimi audio đi, số tập rồi tới nội dung"):
+#   YouTube: 'Số <tập> | <tên truyện>'            (trước: 'Mimi audio Số <tập> | …')
+#   TikTok : 'Full Số <tập> | <tên truyện>'       (trước: 'Full ở Mimi audio Số <tập> | …')
+#   Tiêu đề cũ trên kênh / tên file cũ vẫn được bóc đúng (strip_title_decorations).
 BRAND_NAME = "Mimi audio"
-TIKTOK_TITLE_HEAD = "Full ở"    # mở đầu tiêu đề TikTok (thay cho '[FULL]' cũ)
+EP_HEAD = "Số"                  # mở đầu tiêu đề: 'Số <tập> |'
+TIKTOK_TITLE_HEAD = "Full"      # mở đầu tiêu đề TikTok (trước 08/12/2026 là 'Full ở', xưa hơn '[FULL]')
 # Mở đầu TÊN FILE của bản dọc ĐẦY ĐỦ (facebook.mp4 sau khi đăng YouTube — xem
 # dang_tap_youtube.full_stem). '[Full]' chứ không phải 'Full ở': bản này CHÍNH LÀ
 # trọn tập, không phải bài mồi trỏ người xem đi nơi khác như bản TikTok.
@@ -168,8 +177,15 @@ FACEBOOK_TITLE_HEAD = "[Full]"
 
 # Cụm thương hiệu ở bất kỳ đâu trong tiêu đề, kèm 'Số <n>' và dấu '|' đứng trước.
 _BRAND_CHUNK_RE = re.compile(r"\s*\|?\s*mimi\s*audio(\s*số\s*\d+)?\s*", re.IGNORECASE)
-# Phần mở đầu cũ/mới: '[FULL]' hoặc 'Full ở' (để chạy lại không bị nhân đôi).
-_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full\s+ở)\s*", re.IGNORECASE)
+# Phần mở đầu cũ/mới: '[FULL]', 'Full ở' hay 'Full' đứng riêng (để chạy lại không bị nhân
+# đôi). (?=\s|$): 'Fullmetal…' là tên truyện, không bóc.
+_TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full(\s+ở)?(?=\s|$))\s*", re.IGNORECASE)
+# 'Số <n> |' đứng đầu (kiểu mới 08/12/2026) — bóc để còn tên truyện; 'Số phận…' (không
+# có số) là tên truyện, giữ.
+_EP_HEAD_RE = re.compile(r"^\s*số\s*\d+\s*\|?\s*", re.IGNORECASE)
+# 'Mimi audio [Số n]' đứng ĐẦU hoặc CUỐI dòng (dòng tiêu đề trong mô tả SEO cũ).
+_BRAND_EDGE_RE = re.compile(r"^\s*mimi\s*audio(\s*số\s*\d+)?\s*\|?|\|?\s*mimi\s*audio(\s*số\s*\d+)?\s*$",
+                            re.IGNORECASE)
 
 
 def strip_title_decorations(title: str) -> str:
@@ -180,32 +196,32 @@ def strip_title_decorations(title: str) -> str:
     t = strip_char_count_note(title)
     t = _TITLE_HEAD_RE.sub("", t)
     t = _BRAND_CHUNK_RE.sub(" ", t)
+    t = _EP_HEAD_RE.sub("", t)
     t = t.strip().strip("|").strip()
     return re.sub(r"\s{2,}", " ", t)
 
 
 def compose_youtube_title(title: str, ep: str) -> str:
-    """Tiêu đề COPY đăng YouTube:
-        'Mimi audio Số 12 | Mẹ Chồng Nàng Dâu'
-    Không có số tập → 'Mimi audio | Mẹ Chồng Nàng Dâu'."""
+    """Tiêu đề COPY đăng YouTube (08/12/2026: không còn tên kênh):
+        'Số 12 | Mẹ Chồng Nàng Dâu'
+    Không có số tập → 'Mẹ Chồng Nàng Dâu'."""
     core = strip_title_decorations(title)
     if not core:
         return ""
     ep = (ep or "").strip()
-    head = BRAND_NAME + (f" Số {ep}" if ep else "")
-    return f"{head} | {core}"
+    return f"{EP_HEAD} {ep} | {core}" if ep else core
 
 
 def compose_tiktok_title(title: str, ep: str) -> str:
-    """Tiêu đề COPY đăng TikTok = tiêu đề YouTube thêm 'Full ở' phía trước:
-        'Full ở Mimi audio Số 12 | Mẹ Chồng Nàng Dâu'."""
+    """Tiêu đề COPY đăng TikTok = tiêu đề YouTube thêm 'Full' phía trước:
+        'Full Số 12 | Mẹ Chồng Nàng Dâu'."""
     yt = compose_youtube_title(title, ep)
     return f"{TIKTOK_TITLE_HEAD} {yt}" if yt else ""
 
 
 def compose_facebook_full_title(title: str, ep: str) -> str:
     """Tiêu đề bản dọc ĐẦY ĐỦ = tiêu đề YouTube thêm '[Full]' phía trước:
-        '[Full] Mimi audio Số 111 | Màn Trở Lại Đoạt Mạng…'
+        '[Full] Số 111 | Màn Trở Lại Đoạt Mạng…'
 
     Dùng để ĐẶT TÊN FILE facebook.mp4 sau khi đăng YouTube (dang_tap_youtube.
     full_stem đổi '|' thành '-' cho hợp lệ trên Windows), không dùng làm caption
@@ -231,7 +247,7 @@ def compose_facebook_title(title: str, ep: str, description: str = "") -> str:
     """Tiêu đề bài đăng Facebook = TIÊU ĐỀ YOUTUBE + bộ hashtag của mô tả, GỘP
     THÀNH MỘT DÒNG:
 
-        'Mimi audio Số 12 | Mẹ Chồng Nàng Dâu #MimiAudioSo12 #TruyenAudio #Full'
+        'Số 12 | Mẹ Chồng Nàng Dâu #MimiAudioSo12 #TruyenAudio #Full'
 
     Vì sao gộp một dòng: bảng tin Facebook chỉ hiện vài dòng đầu rồi cắt bằng
     “Xem thêm”, nên hashtag nằm dưới mô tả dài coi như không ai thấy. Đưa lên

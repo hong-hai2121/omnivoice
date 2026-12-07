@@ -530,8 +530,9 @@ def title_key(title):
         import thumbnail_gui as tg
         t = tg.strip_title_decorations(t)
     except Exception:
-        t = re.sub(r"^\s*(\[full\]|full\s+ở)\s*", "", t, flags=re.IGNORECASE)
+        t = re.sub(r"^\s*(\[full\]|full(\s+ở)?(?=\s|$))\s*", "", t, flags=re.IGNORECASE)
         t = re.sub(r"\s*\|?\s*mimi\s*audio(\s*số\s*\d+)?\s*", " ", t, flags=re.IGNORECASE)
+        t = re.sub(r"^\s*số\s*\d+\s*\|?\s*", "", t, flags=re.IGNORECASE)   # 'Số 12 |' kiểu mới
         t = t.strip().strip("|")
     return " ".join(t.lower().split())
 
