@@ -132,6 +132,10 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # (không encode), mỗi đoạn chạy trọn ①②③④ rồi ghép. Mặc định BẬT, 60 phút.
                 # chiadoan (cách cũ 30 phút) vẫn giữ làm dự phòng cho video chưa đủ dài để cắt gốc.
                 chia_goc=True, chia_goc_phut="60",
+                # 🔇 08/12/2026 (user): sau khi nhận diện xong, tắt tiếng GỐC N phút đầu rồi mới
+                # giảm tốc (video_chamlai_srt.py --tat-dau, giây theo video gốc; steps.tat_dau_giay).
+                # Mặc định tắt; bật thì 3 phút. Video chậm đã render thì ① không làm lại.
+                tat_dau=False, tat_dau_phut="3",
                 # ⏩ 06/12/2026 (user): đoạn làm chậm 0,8 xong ④ thì tăng tốc 1,15 rồi mới 🧩 ghép
                 # bản chính (cả hai lối chia; video không chia không đụng). "1" = không tăng.
                 ghep_tocdo="1.15",
@@ -2518,6 +2522,8 @@ def _settings_from_form(form) -> dict:
         # phòng cho video 45–89 phút (chưa đủ dài để cắt gốc). Trang cũ còn mở (không có ô
         # chia_kieu) → đọc ô tick chiadoan như trước, chia_goc giữ nguyên đã lưu.
         **_chia_tu_form(g),
+        # 🔇 tắt tiếng gốc N phút đầu (khối ①): số phút cho lẻ (2,5), rỗng/rác → 3.
+        tat_dau=bool(g("tat_dau")), tat_dau_phut=_phut(g("tat_dau_phut")) or "3",
         vesub=bool(g("vesub")),
         xuatdoc=bool(g("xuatdoc")),
         # 📱 Short / 📲 <1h: ô tick + % phóng dải dọc + hai dòng kêu gọi (bỏ { } \ của ASS,

@@ -270,6 +270,17 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
         Bỏ tick khi cần bản nháp gấp</label>
       <label class="chk"><input type="checkbox" name="redoasr">
         Nhận diện lại từ đầu (bỏ mốc giờ đã lưu trong words.json — không lưu ô này)</label>
+      {# 🔇 08/12/2026 (user): "sau khi nhận diện giọng nói xong thì tắt tiếng video gốc đi 3p
+         đầu — làm trước khi giảm tốc độ video gốc". Whisper vẫn nghe trọn 3 phút (SRT đủ câu),
+         chỉ lúc render video chậm mới tắt tiếng gốc quãng đó (video_chamlai_srt.py --tat-dau,
+         phút theo video GỐC → 3 phút gốc = 3,75 phút ở bản chậm 0,8). Lối cắt gốc trước: chỉ
+         đoạn 1. Video chậm đã có sẵn thì ① không render lại — xoá .mp4 đó nếu muốn áp. #}
+      <label class="chk" title="Sau khi nhận diện xong (phụ đề vẫn đủ câu), lúc render video chậm sẽ TẮT TIẾNG GỐC N phút đầu tính theo phim gốc rồi mới giảm tốc — nhạc hiệu / lời mở đầu không lọt vào bản thành phẩm kể cả khi bước ④ trộn tiếng gốc dưới giọng đọc. Video chậm đã render từ trước thì bước ① không làm lại: 🗑 xoá file video_x… .mp4 rồi chạy ① nếu muốn áp cho video cũ.">
+        <input type="checkbox" name="tat_dau" {{ 'checked' if settings.tat_dau }}>
+        🔇 Tắt tiếng video gốc
+        <input name="tat_dau_phut" type="number" min="0.5" max="600" step="0.5"
+               value="{{ settings.tat_dau_phut or '3' }}" style="width:64px">
+        phút đầu (sau khi nhận diện, trước khi giảm tốc)</label>
       <label class="chk"><input type="checkbox" name="auto2" {{ 'checked' if settings.auto2 }}>
         ⛓ Xong thì tự chạy bước ② dịch</label>
     </div>

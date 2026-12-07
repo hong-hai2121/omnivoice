@@ -470,6 +470,18 @@ def _base_rel(base: Path) -> str:
         return base.as_posix()
 
 
+def tat_dau_giay(s: dict) -> float:
+    """🔇 Ô "tắt tiếng gốc N phút đầu" (khối ①, 08/12/2026) → số GIÂY theo video gốc gửi cho
+    video_chamlai_srt.py --tat-dau; ô tắt / số hỏng / 0 → 0 (không gửi cờ)."""
+    if not s.get("tat_dau"):
+        return 0.0
+    try:
+        phut = float(str(s.get("tat_dau_phut") or "3").replace(",", "."))
+    except ValueError:
+        phut = 3.0
+    return round(max(0.0, phut) * 60, 3)
+
+
 def toc_ghep(s: dict) -> str:
     """⏩ Tăng tốc TỪNG ĐOẠN đã dựng ④ xong trước khi ghép (06/12/2026, user: đoạn làm chậm 0,8,
     dịch + gắn sub xong thì tăng 1,15 rồi mới ghép thành bản chính; ô chỉnh ở ✂ Video dài).
@@ -530,6 +542,13 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                 argv.append("--khong-ngu-canh")
             if s.get("redoasr"):
                 argv.append("--redo-asr")
+            # 🔇 08/12/2026 (user): sau khi nhận diện xong, TẮT TIẾNG GỐC N phút đầu rồi mới
+            # giảm tốc (nhạc hiệu / lời mở đầu không lọt vào bản thành phẩm). Giây theo video
+            # GỐC; lối cắt gốc trước chỉ đoạn 1 mang quãng đầu phim nên chỉ đoạn 1 nhận cờ.
+            giay = tat_dau_giay(s)
+            if giay and (not doan_k or doan_k[0] == 1):
+                argv += ["--tat-dau", f"{giay:g}"]
+                label += f" · 🔇 tắt tiếng gốc {giay / 60:g}' đầu"
         elif k == "dich":
             argv = [_python(), "-u", str(BASE_DIR / "dich_srt.py"), f"{B}.srt",
                     "--batch-chars", str(s.get("batchchars", "1200"))]
