@@ -409,13 +409,25 @@ def cached_scheduled_videos():
                   key=lambda v: v["publish_at"])
 
 
-# ── LÊN LỊCH ĐĂNG: 2 khung giờ mỗi ngày ──────────────────────────────────────
+# ── LÊN LỊCH ĐĂNG: N khung giờ mỗi ngày (ô ⏰ trên web) ──────────────────────────────────────
 # Đăng hàng loạt mà tập nào cũng hẹn "ngày mai" thì cả mẻ lên sóng cùng một lúc.
 # Mỗi tập được xếp vào MỘT khung giờ trống kế tiếp, dò theo lịch đã hẹn thật của
 # kênh (cache) — nên chạy nhiều mẻ khác ngày vẫn nối đuôi nhau, không đè lên nhau
 # và cũng không đè lên video bạn đã tự hẹn giờ trong YouTube Studio.
-UPLOAD_SLOTS = ((8, 0), (18, 0))    # 08:00 sáng và 18:00 tối (giờ máy)
+# 08/12/2026: khung giờ KHÔNG còn ghi cứng — đọc từ dang_tap_youtube (dang_tudong.json, ô ⏰
+# trên web; mặc định 08:00 / 12:00 / 18:00 = 3 tập/ngày). UPLOAD_SLOTS chỉ là dự phòng khi
+# không nạp được module đó.
+UPLOAD_SLOTS = ((8, 0), (12, 0), (18, 0))
 SLOT_MIN_LEAD_MINUTES = 60          # giờ hẹn phải cách hiện tại ít nhất bấy nhiêu
+
+
+def upload_slots():
+    """Các khung giờ đăng mỗi ngày, [(h, m), …] đã sắp xếp — nguồn duy nhất: dang_tap_youtube."""
+    try:
+        import dang_tap_youtube as up
+        return up.upload_slots()
+    except Exception:
+        return list(UPLOAD_SLOTS)
 
 
 def to_rfc3339(dt):
@@ -444,7 +456,7 @@ def next_publish_slot(now=None, taken=None, after_last=True):
         earliest = max(earliest, max(times) + timedelta(minutes=1))
     day = earliest.replace(hour=0, minute=0, second=0, microsecond=0)
     for _ in range(370):        # dò tối đa ~1 năm tới
-        for hh, mm in UPLOAD_SLOTS:
+        for hh, mm in upload_slots():
             slot = day.replace(hour=hh, minute=mm)
             if slot >= earliest and slot not in used:
                 return slot

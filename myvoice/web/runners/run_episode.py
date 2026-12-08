@@ -59,6 +59,10 @@ SEO_SOFT = 78
 # TẠM DỪNG ngay ở link đầu tiên hỏng (các tập sau chờ, máy KHÔNG tắt) cho người dùng đổi
 # link rồi bấm ▶ Tiếp. Khớp LINK_HONG_CODE trong web/steps.py.
 LINK_HONG = 76
+# 09/12/2026: lỗi TẠI APP Bili23 (token 401 vì app lưu token mã hoá dpapi, app không mở
+# được, MCP tắt…) — link vẫn tốt. Hàng đợi cũng tạm dừng (tập nào cũng tải hỏng y vậy) nhưng
+# lời báo khác và KHÔNG bỏ việc còn lại của tập (steps.APP_LOI_CODE). Script tải thoát mã 3.
+APP_LOI = 75
 
 # "tai" (17/10/2026): CHỈ tải video/audio của nguồn về máy — ⏩ xếp đợt tải cho mọi
 # tập trước, rồi mới nhận diện hàng loạt; "recognize" chạy sau thấy file có sẵn thì
@@ -148,8 +152,8 @@ def _muc_tai_bilibili(chat_luong: str) -> str:
     return muc
 
 
-def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str]:
-    """Link bilibili → (đường dẫn video đã tải, ""), lỗi thì ("", lý do).
+def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str, int]:
+    """Link bilibili → (đường dẫn video đã tải, "", 0), lỗi thì ("", lý do, LINK_HONG|APP_LOI).
 
     Chạy video_taibilibili.py làm tiến trình con, in của nó đổ thẳng ra stdout
     cho web thấy tiến độ; dòng ❌ cuối cùng chính là lý do lỗi để note sổ.
@@ -158,9 +162,9 @@ def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str]:
     <mã BV>_<mức>.mp4; đã có sẵn bản đầy đủ <mã BV>.mp4 thì dùng luôn, khỏi tải."""
     ten = _ten_tai_bilibili(src)
     if not ten:
-        return "", f"không nhận ra mã BV/av trong link: {src}"
+        return "", f"không nhận ra mã BV/av trong link: {src}", LINK_HONG
     if not TAIBILI_SCRIPT.is_file():
-        return "", f"thiếu script {TAIBILI_SCRIPT}"
+        return "", f"thiếu script {TAIBILI_SCRIPT}", APP_LOI
     muc = gui.chuan_bili_quality(chat_luong)
     day_du = gui.TAI_VE_DIR / f"{ten}.mp4"
     out = gui.TAI_VE_DIR / f"{gui.ten_file_bilibili(src, muc)}.mp4"
@@ -168,7 +172,7 @@ def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str]:
     if muc != "auto":
         if day_du.is_file() and day_du.stat().st_size > 1_000_000:
             logging.info(f"♻ Đã có bản đầy đủ {day_du.name} — dùng luôn, khỏi tải bản {muc}.")
-            return str(day_du), ""
+            return str(day_du), "", 0
         lenh += ["--chat-luong", muc]
     ly_do = ""
     try:
@@ -185,10 +189,12 @@ def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str]:
                 ly_do = line.lstrip("❌").strip()
         rc = p.wait()
     except OSError as e:
-        return "", f"không chạy được script tải: {e}"
+        return "", f"không chạy được script tải: {e}", APP_LOI
     if rc == 0 and out.is_file():
-        return str(out), ""
-    return "", ly_do or f"script tải thoát mã {rc}"
+        return str(out), "", 0
+    # Mã thoát của video_taibilibili.py (09/12/2026): 3 = tại app Bili23 (token/MCP/không mở
+    # được) → APP_LOI; 2 = tại link; 1 = tải dở/hết giờ → coi như nguồn hỏng để hàng đợi dừng.
+    return "", ly_do or f"script tải thoát mã {rc}", (APP_LOI if rc == 3 else LINK_HONG)
 
 
 class _Var:
@@ -250,8 +256,9 @@ def _resolve_folder(app: HeadlessApp, source: str, episode: str | None):
 
 
 # ── Từng bước ───────────────────────────────────────────────────────────────
-def _fetch_media(source: str, episode: str, bili_quality: str = "auto") -> tuple[str, str]:
-    """Nguồn → (đường dẫn file media, ""), lỗi → ("", lý do).
+def _fetch_media(source: str, episode: str, bili_quality: str = "auto") -> tuple[str, str, int]:
+    """Nguồn → (đường dẫn file media, "", 0), lỗi → ("", lý do, mã): LINK_HONG (nguồn hỏng)
+    hay APP_LOI (tại app Bili23 — link vẫn tốt).
 
     File local dùng thẳng; link thì tải về (Bilibili: NGUYÊN VIDEO qua app Bili23, mức
     theo ô "Tải Bilibili" — mặc định bản cao nhất, file dùng được cho cả myvideo; link
@@ -260,29 +267,31 @@ def _fetch_media(source: str, episode: str, bili_quality: str = "auto") -> tuple
     vào sổ link lỗi."""
     src = gui.lam_sach_nguon(source)
     if not src:
-        return "", "Không có nguồn (link/file) để nhận diện."
+        return "", "Không có nguồn (link/file) để nhận diện.", LINK_HONG
     if os.path.isfile(src):
         logging.info(f"📁 File local: {src}")
-        return src, ""
+        return src, "", 0
     if _BILI_LINK_RE.match(src):
         muc = _muc_tai_bilibili(bili_quality)
         logging.info("⬇ Link Bilibili → tải video "
                      + ("bản cao nhất" if muc == "auto" else f"mức {muc} (chỉ cần tiếng)")
                      + f" qua app Bili23: {src}")
-        media, ly_do = _tai_video_bilibili(src, muc)
+        media, ly_do, ma = _tai_video_bilibili(src, muc)
         if not media:
             note_link_loi(src, ly_do, episode)
-            return "", f"Không tải được video Bilibili: {giai_thich_loi_bili(ly_do)}"
+            if ma == APP_LOI:
+                return "", f"App Bili23 lỗi (link KHÔNG hỏng): {ly_do}", APP_LOI
+            return "", f"Không tải được video Bilibili: {giai_thich_loi_bili(ly_do)}", LINK_HONG
         logging.info(f"✅ Video đã về: {media}")
-        return media, ""
+        return media, "", 0
     if src.lower().startswith(("http://", "https://")):
         logging.info(f"🌐 Tải audio từ link: {src}")
         media = gui.download_audio_mp3(src, gui.DOWNLOAD_DIR)
         if not media:
             note_link_loi(src, "yt-dlp không tải được audio (xem log)", episode)
-            return "", "Không tải được audio từ link."
-        return media, ""
-    return "", f"Nguồn không hợp lệ (không phải file cũng không phải link): {src}"
+            return "", "Không tải được audio từ link.", LINK_HONG
+        return media, "", 0
+    return "", f"Nguồn không hợp lệ (không phải file cũng không phải link): {src}", LINK_HONG
 
 
 def step_tai(folder: Path, episode: str, source: str, force: bool,
@@ -294,10 +303,10 @@ def step_tai(folder: Path, episode: str, source: str, force: bool,
     if existing and gui.read_zh_docx_chunks(existing) and not force:
         logging.info(f"♻ Bỏ qua tải (đã có {existing.name}).")
         return 0
-    media, ly_do = _fetch_media(source, episode, bili_quality)
+    media, ly_do, ma = _fetch_media(source, episode, bili_quality)
     if not media:
         logging.error(f"❌ {ly_do}")
-        return LINK_HONG          # lỗi của nguồn → hàng đợi web tạm dừng tại tập này
+        return ma                 # LINK_HONG / APP_LOI → hàng đợi web tạm dừng tại tập này
     logging.info(f"✅ Sẵn sàng cho đợt nhận diện: {media}")
     return 0
 
@@ -311,10 +320,10 @@ def step_recognize(app, folder: Path, episode: str, source: str,
     if existing and gui.read_zh_docx_chunks(existing) and not force:
         logging.info(f"♻ Bỏ qua nhận diện (đã có {existing.name}).")
         return 0
-    media, ly_do = _fetch_media(source, episode, bili_quality)
+    media, ly_do, ma = _fetch_media(source, episode, bili_quality)
     if not media:
         logging.error(f"❌ {ly_do}")
-        return LINK_HONG          # lỗi của nguồn → hàng đợi web tạm dừng tại tập này
+        return ma                 # LINK_HONG / APP_LOI → hàng đợi web tạm dừng tại tập này
 
     try:
         transcript = recog.transcribe_chinese(

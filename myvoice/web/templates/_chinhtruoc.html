@@ -1,0 +1,292 @@
+{# 🎛 CHỈNH TRƯỚC VIDEO NGUỒN THEO TẬP (08/12/2026) — nạp vào #chinhtruoc (_batch_bang.html)
+   qua /partials/chinhtruoc?ep=NN khi bấm nút 🎛 ở dòng bảng tập. Cần: ep, m ({src, ten, w, h,
+   rieng, hieu_luc, tap_ten, loi}), zoom_chung, lat_chung, md (📌 mặc định đã lưu), nen_zoom,
+   nen_lat, tu_nguon, hd_mau ([{ten,url,w,h,doc}]), hd_ten.
+   Giá trị mở lên = HIỆU LỰC: riêng tập > 📌 mặc định > ô chung (09/12/2026 — user: "lưu cài đặt
+   hiện tại, video sau mở lên là áp dụng, có chỉnh gì chỉnh sau rồi lưu riêng cho video đó").
+
+   Khung MÔ PHỎNG đúng thứ tự video_khung.build_video với 🎞 video nguồn: lật ngang (hflip) →
+   hình dán (px video gốc, dán trước khi phóng nên phóng theo hình) → phóng to cắt giữa. Lớp
+   phóng = transform scale(k) quanh tâm; lật = scaleX(-1) lên CHÍNH thẻ <video> nên hình dán
+   kéo trên hình đã lật, toạ độ đúng với ffmpeg.
+
+   Khung nằm trong form của trang (Home: form khối 1) nên: ô nhập KHÔNG có name, nút đều
+   type=button, không có <form> con. Script bọc trong hàm chạy ngay — khung nạp lại nhiều lần. #}
+{% if m.loi %}
+<div class="panel ct" id="ctPanel">
+  <div class="phead"><b>🎛 Chỉnh trước — tập {{ ep or '?' }}</b><span class="spacer"></span>
+    <button type="button" class="ghost small" onclick="document.getElementById('chinhtruoc').replaceChildren()">✕ Đóng</button></div>
+  <p class="warn">⚠️ Không mở được khung: {{ m.loi }}.</p>
+</div>
+{% else %}
+{% set r = m.rieng or {} %}
+{% set hl = m.hieu_luc %}
+{% set hd = hl.hinhdan if (hl.hinhdan and hl.hinhdan.mau) else none %}
+<div class="panel ct" id="ctPanel" data-ep="{{ ep }}">
+  <div class="phead">
+    <b>🎛 Chỉnh trước tập {{ ep }} — {{ m.tap_ten or m.ten }}</b>
+    <span class="hint" style="flex-basis:auto; margin-left:8px">video nguồn {{ m.ten }} · {{ m.w }}×{{ m.h }}{% if r %} · <b>đã có chỉnh riêng</b>{% if r.updated %} ({{ r.updated }}){% endif %}{% endif %}</span>
+    <span class="spacer"></span>
+    <button type="button" class="ghost small" id="ctDong" title="Đóng khung (chưa bấm 💾 thì không lưu gì)">✕ Đóng</button>
+  </div>
+  {% if not tu_nguon %}
+  <p class="warn" id="ctCanhTuNguon">⚠️ Ô <b>🎞 Lấy video tải xuống làm video nguồn</b> (khối Giọng nói &amp; video) đang <b>TẮT</b> —
+     video ngang sẽ ghép clip kho, phóng/lật/hình dán ở đây không có chỗ áp.
+     Tick <label class="chk" style="display:inline-flex; margin:0"><input type="checkbox" id="ctBatTuNguon" checked> bật 🎞 khi bấm 💾</label>.</p>
+  {% endif %}
+  <div class="ct-luoi">
+    <div class="ct-trai">
+      <div class="ct-man" id="ctMan" style="aspect-ratio: {{ m.w }} / {{ m.h }}; max-height: 78vh; max-width: calc(78vh * {{ m.w }} / {{ m.h }})">
+        <div class="ct-zoom" id="ctZoom">
+          <video id="ctVideo" src="/chinhtruoc/nguon?ep={{ ep }}" preload="metadata" playsinline></video>
+          {# 🏷 Hình dán: TRONG lớp phóng (dán trước khi phóng). Kéo thân = dời, kéo góc dưới-phải = đổi cỡ. #}
+          <div class="ct-hd tat" id="ctHd" title="Kéo để dời · kéo góc dưới-phải để đổi cỡ">
+            <img id="ctHdAnh" alt="" draggable="false">
+            <i class="ct-hd-goc" data-goc="1"></i>
+          </div>
+        </div>
+        <div class="ct-cho" id="ctCho">⏳ Đang nạp video…</div>
+      </div>
+      <div class="ct-dk">
+        <button type="button" class="ghost small" id="ctPhat" title="Phát / dừng (tiếng gốc — lúc dựng sẽ tắt, thay bằng giọng đọc)">▶ Phát</button>
+        <input type="range" id="ctTua" min="0" max="1000" value="0" step="1" title="Tua">
+        <span class="hint" id="ctGio" style="margin:0; min-width:92px; text-align:right">0:00 / 0:00</span>
+      </div>
+      <p class="hint">Hình trong khung là <b>mô phỏng</b> lượt dựng: lật → hình dán → phóng cắt giữa (ô ✂ che chữ Trung
+         và logo kênh dán sau nên không vẽ ở đây). Tiếng nghe là tiếng gốc; video thật thay bằng giọng đọc.</p>
+    </div>
+
+    <div class="ct-phai">
+      <div class="ct-o">
+        <div class="ct-nhan"><b>🔎 Phóng to video nguồn</b><span id="ctZoomSo"></span></div>
+        <input type="range" id="ctZoomK" min="100" max="200" step="5" value="{{ hl.zoom }}"
+               title="100 = vừa khít khung · 120 = to gấp 1,2 lần rồi cắt giữa (đẩy logo / chữ ở mép ra ngoài)">
+        <p class="hint">Đang lấy theo <b>{{ hl.tu.zoom }}</b>. 📌 Mặc định đã lưu: <b>{{ md.zoom ~ '%' if md.zoom else 'chưa có (theo ô 🔎 chung ' ~ zoom_chung ~ '%)' }}</b>.</p>
+        <label class="chk" style="margin-top:8px" title="Soi gương trái↔phải cả hình gốc (ffmpeg hflip) — chữ Trung trong hình đọc ngược; logo, hiệu ứng, phụ đề dán sau nên không lật. Bản dọc / TikTok / Short dựng từ video gốc nên cũng lật theo">
+          <input type="checkbox" id="ctLat" {{ 'checked' if hl.lat }}> <b>↔ Lật ngang (trái ↔ phải)</b> <span class="hint" id="ctLatSo" style="margin:0"></span></label>
+        <p class="hint">Đang lấy theo <b>{{ hl.tu.lat }}</b>. 📌 Mặc định đã lưu: <b>{{ ('đang lật' if md.lat else 'không lật') if 'lat' in md else 'chưa có (theo ô ↔ chung: ' ~ ('đang lật' if lat_chung else 'không lật') ~ ')' }}</b>.</p>
+      </div>
+
+      <div class="ct-o">
+        {# 🏷 Hình dán che logo/chữ — cùng bộ mẫu myvideo (hinhdan_thietke.py), in tên kênh của mình. #}
+        <div class="ct-nhan"><b>🏷 Hình dán che logo (LIVE · ĐĂNG KÝ)</b><span id="ctHdSo"></span></div>
+        <div class="ct-hd-mau" id="ctHdMau">
+          {% for hm in hd_mau %}
+          <button type="button" class="ct-hd-nut{{ ' dang' if hd and hd.mau == hm.ten }}" data-mau="{{ hm.ten }}"
+                  data-w="{{ hm.w }}" data-h="{{ hm.h }}" title="{{ hm.ten }} ({{ 'dọc' if hm.doc else 'ngang' }} {{ hm.w }}×{{ hm.h }})">
+            <img src="{{ hm.url }}" alt="{{ hm.ten }}" draggable="false"></button>
+          {% endfor %}
+          <button type="button" class="ghost small" id="ctHdBo" title="Không dán hình lên video của tập này">✕ Không dán</button>
+        </div>
+        <div class="actions" style="margin-top:6px; gap:6px">
+          <input type="text" id="ctHdTen" value="{{ hd_ten }}" placeholder="Tên kênh in lên hình dán" maxlength="40" style="flex:1; min-width:120px">
+          <button type="button" class="ghost small" id="ctHdVe" title="Vẽ lại cả bộ mẫu (cùng mẫu bên myvideo) với tên kênh này — mẫu cũ bị thay, các tập đã chọn mẫu vẫn giữ chỗ dán">🎨 Vẽ lại mẫu</button>
+        </div>
+        <p class="hint">Bấm một mẫu → hình hiện trên video, <b>kéo</b> đến chỗ logo/chữ cần che, kéo <b>góc dưới-phải</b> để to nhỏ.
+           Dán <b>suốt cả bài</b> ở lượt dựng video ngang kế tiếp (bản dọc dựng từ video gốc nên cũng có). Muốn thêm mẫu riêng: bỏ PNG nền trong suốt vào <code>myvoice/hinhdan/</code>.</p>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="primary" id="ctLuu" title="Ghi phóng / lật / hình dán RIÊNG cho tập này (chinh_truoc.json) — áp vào lượt dựng video ngang kế tiếp">💾 Lưu cho tập {{ ep }}</button>
+        <button type="button" class="ghost" id="ctMacDinh" title="Ghi phóng / lật / hình dán ĐANG HIỆN làm MẶC ĐỊNH: mọi tập chưa 💾 riêng mở khung lên là thấy sẵn và dựng video theo đây (hình dán dời theo tỷ lệ nếu video cỡ khác). Tập đã 💾 riêng vẫn giữ bản riêng.">📌 Lưu làm mặc định cho mọi tập</button>
+      </div>
+      <p class="hint">Hình dán đang lấy theo <b>{{ hl.tu.hinhdan }}</b>{% if md.updated %} · 📌 mặc định lưu {{ md.updated }}{% endif %}.
+         Tập đã dựng video rồi thì bấm 🔁 Dựng lại video ngang (khối Giọng nói &amp; video) để áp số mới.</p>
+    </div>
+  </div>
+</div>
+
+<style>
+  .ct-luoi { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 18px; align-items: start; }
+  @media (max-width: 1000px) { .ct-luoi { grid-template-columns: 1fr; } }
+  .ct-trai { min-width: 0; }
+  .ct-man { position: relative; width: 100%; margin: 0 auto; overflow: clip; background: #000; border-radius: var(--r-sm); }
+  .ct-zoom { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .ct-zoom video { width: 100%; height: 100%; display: block; object-fit: fill; }
+  .ct-hd { position: absolute; cursor: grab; touch-action: none; outline: 2px dashed rgba(255, 212, 0, .9); outline-offset: 2px; }
+  .ct-hd.tat { display: none; }
+  .ct-hd img { display: block; width: 100%; height: auto; pointer-events: none; }
+  .ct-hd-goc { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 50%;
+               background: #ffd400; border: 2px solid #222; cursor: nwse-resize; }
+  .ct-cho { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #eee; font-size: 13px; background: rgba(0, 0, 0, .55); pointer-events: none; }
+  .ct-cho.tat { display: none; }
+  .ct-dk { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .ct-dk input[type=range] { flex: 1; }
+  .ct-o { padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); margin-bottom: 10px; }
+  .ct-nhan { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .ct-nhan span { color: var(--muted); font-size: 12.5px; }
+  .ct-o input[type=range] { width: 100%; margin-top: 6px; }
+  .ct-hd-mau { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+  .ct-hd-nut { padding: 4px; background: #2b2436; border: 2px solid transparent; border-radius: 8px; cursor: pointer; min-height: 0; }
+  .ct-hd-nut img { display: block; max-width: 150px; max-height: 72px; width: auto; height: auto; }
+  .ct-hd-nut.dang { border-color: var(--accent); }
+  .nut-chinhtruoc .ct-dau { color: var(--accent); font-size: 9px; vertical-align: super; margin-left: 1px; }
+</style>
+
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const panel = $("ctPanel");
+  if (!panel) return;
+  const EP = {{ ep | tojson }}, W = {{ m.w }}, H = {{ m.h }};
+  const video = $("ctVideo"), lopZoom = $("ctZoom");
+  const bao = (lines, loi) => (window.mvToast ? window.mvToast(Array.isArray(lines) ? lines : [lines]) : alert(lines));
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  // ── Phóng to + lật (mô phỏng build_video) ─────────────────────────────────
+  const veZoom = () => {
+    const z = +$("ctZoomK").value, k = z / 100;
+    lopZoom.style.transform = k > 1 ? `scale(${k})` : "";
+    $("ctZoomSo").textContent = z + "%" + (z === {{ nen_zoom }} ? " (= mặc định)" : "");
+  };
+  const veLat = () => {
+    const bat = $("ctLat").checked;
+    video.style.transform = bat ? "scaleX(-1)" : "";
+    $("ctLatSo").textContent = bat ? "đang lật" : "không lật";
+  };
+  $("ctZoomK").addEventListener("input", veZoom);
+  $("ctLat").addEventListener("change", veLat);
+  veZoom(); veLat();
+
+  // ── 🏷 Hình dán: hd = {mau, x, y, w} px video gốc (null = không dán) ───────
+  let hd = {{ hd | tojson if hd else 'null' }};
+  const lopHd = $("ctHd"), anhHd = $("ctHdAnh");
+  const mauCua = ten => document.querySelector(`#ctHdMau .ct-hd-nut[data-mau="${CSS.escape(ten)}"]`);
+  const caoHd = () => {
+    const b = hd && mauCua(hd.mau);
+    return b && +b.dataset.w ? Math.round(hd.w * (+b.dataset.h) / (+b.dataset.w)) : Math.round(hd.w / 4);
+  };
+  const veHd = () => {
+    document.querySelectorAll("#ctHdMau .ct-hd-nut").forEach(b => b.classList.toggle("dang", !!hd && b.dataset.mau === hd.mau));
+    if (!hd) { lopHd.classList.add("tat"); $("ctHdSo").textContent = "không dán"; return; }
+    const src = "/hinhdan/tep?f=" + encodeURIComponent(hd.mau);
+    if (!anhHd.getAttribute("src") || !anhHd.getAttribute("src").startsWith(src)) anhHd.src = src;
+    lopHd.classList.remove("tat");
+    lopHd.style.left = (hd.x / W * 100) + "%";
+    lopHd.style.top = (hd.y / H * 100) + "%";
+    lopHd.style.width = (hd.w / W * 100) + "%";
+    $("ctHdSo").textContent = `${hd.mau.replace(".png", "")} · (${hd.x}, ${hd.y}) rộng ${hd.w}px`;
+  };
+  document.querySelectorAll("#ctHdMau .ct-hd-nut").forEach(b => b.addEventListener("click", () => {
+    const doc = +b.dataset.h > +b.dataset.w;
+    if (!hd) {                                    // mẫu đầu: góc trên-phải, ngang 30% / dọc 12% bề ngang
+      const w = Math.round(W * (doc ? 0.12 : 0.30));
+      hd = { mau: b.dataset.mau, w, x: Math.max(0, Math.round(W - w - W * 0.02)), y: Math.round(H * 0.02) };
+    } else hd = { ...hd, mau: b.dataset.mau };     // đổi mẫu: giữ chỗ và bề ngang
+    veHd();
+  }));
+  $("ctHdBo").addEventListener("click", () => { hd = null; veHd(); });
+  let keoHd = null;
+  lopHd.addEventListener("pointerdown", e => {
+    if (!hd) return;
+    keoHd = { goc: !!e.target.dataset.goc, x: e.clientX, y: e.clientY, hx: hd.x, hy: hd.y, hw: hd.w };
+    lopHd.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  lopHd.addEventListener("pointermove", e => {
+    if (!keoHd) return;
+    const khung = lopZoom.getBoundingClientRect();
+    const dx = Math.round((e.clientX - keoHd.x) / khung.width * W);
+    const dy = Math.round((e.clientY - keoHd.y) / khung.height * H);
+    if (keoHd.goc) {
+      hd.w = Math.max(24, Math.min(W - hd.x, keoHd.hw + dx));
+    } else {
+      hd.x = Math.max(0, Math.min(W - hd.w, keoHd.hx + dx));
+      hd.y = Math.max(0, Math.min(Math.max(0, H - caoHd()), keoHd.hy + dy));
+    }
+    veHd();
+  });
+  const thaHd = () => { keoHd = null; };
+  lopHd.addEventListener("pointerup", thaHd);
+  lopHd.addEventListener("pointercancel", thaHd);
+  veHd();
+  // 🎨 Vẽ lại bộ mẫu theo tên kênh → nạp lại ảnh (?v= mới để qua cache)
+  $("ctHdVe").addEventListener("click", async () => {
+    const nut = $("ctHdVe");
+    nut.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append("ten", $("ctHdTen").value);
+      const d = await (await fetch("/hinhdan/tao", { method: "POST", body: fd, credentials: "same-origin" })).json();
+      if (d.error) bao(d.error);
+      else {
+        const v = Date.now();
+        document.querySelectorAll("#ctHdMau .ct-hd-nut img").forEach(i => { i.src = i.src.replace(/([?&])v=\d+/, `$1v=${v}`); });
+        if (hd) anhHd.src = "/hinhdan/tep?f=" + encodeURIComponent(hd.mau) + "&v=" + v;
+        bao(`🎨 Đã vẽ lại ${d.mau.length} mẫu với tên “${d.ten}”`);
+      }
+    } catch (_) { bao("⛔ Không vẽ được — server còn chạy không?"); }
+    nut.disabled = false;
+  });
+
+  // ── Phát / tua ──────────────────────────────────────────────────────────
+  const gio = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const veGio = () => { $("ctGio").textContent = gio(video.currentTime) + " / " + gio(video.duration); };
+  let dangTua = false;
+  video.addEventListener("loadedmetadata", () => { $("ctCho").classList.add("tat"); veGio(); });
+  video.addEventListener("canplay", () => $("ctCho").classList.add("tat"));
+  video.addEventListener("error", () => {
+    $("ctCho").textContent = "⚠️ Trình duyệt không phát được định dạng này (HEVC/AV1?) — vẫn chỉnh và lưu được, hình dán đặt theo toạ độ.";
+    $("ctCho").classList.remove("tat");
+  });
+  video.addEventListener("timeupdate", () => {
+    if (!dangTua && video.duration) $("ctTua").value = Math.round(video.currentTime / video.duration * 1000);
+    veGio();
+  });
+  video.addEventListener("play", () => { $("ctPhat").textContent = "⏸ Dừng"; });
+  video.addEventListener("pause", () => { $("ctPhat").textContent = "▶ Phát"; });
+  $("ctPhat").addEventListener("click", () => { if (video.paused) video.play().catch(() => {}); else video.pause(); });
+  $("ctTua").addEventListener("input", () => {
+    dangTua = true;
+    if (video.duration) video.currentTime = +$("ctTua").value / 1000 * video.duration;
+    veGio();
+  });
+  $("ctTua").addEventListener("change", () => { dangTua = false; });
+
+  // ── 💾 Lưu cho tập / 📌 Lưu làm mặc định / ✕ Đóng ────────────────────────
+  const lamMoiBang = () => { if (window.htmx && document.getElementById("recogtable")) htmx.trigger("#recogtable", "refresh"); };
+  const moTa = (g, dau) => dau + " phóng " + (g.zoom || "(chung)") + "%"
+      + (g.lat ? " · lật ngang" : " · không lật")
+      + (g.hinhdan && g.hinhdan.mau ? ` · hình dán ${g.hinhdan.mau.replace(".png", "")}` : " · không hình dán");
+  const goiDi = async (url, them, nut) => {
+    const fd = new FormData();
+    fd.append("zoom", $("ctZoomK").value);
+    fd.append("lat", $("ctLat").checked ? "1" : "0");
+    fd.append("hd_mau", hd ? hd.mau : "khong");
+    fd.append("hd_x", hd ? hd.x : 0);
+    fd.append("hd_y", hd ? hd.y : 0);
+    fd.append("hd_w", hd ? hd.w : 0);
+    for (const [k, v] of Object.entries(them)) fd.append(k, v);
+    const oBat = $("ctBatTuNguon");
+    if (oBat && oBat.checked) fd.append("bat_tu_nguon", "1");
+    nut.disabled = true;
+    try {
+      const r = await fetch(url, { method: "POST", body: fd, credentials: "same-origin", headers: { "X-Ajax": "1" } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.error) { bao("⛔ " + (d.error || `Server báo lỗi ${r.status}`)); return null; }
+      if (d.da_bat_tu_nguon) {
+        const canh = $("ctCanhTuNguon"); if (canh) canh.remove();
+        const o = document.querySelector("input[name=ngang_tu_nguon]"); if (o) o.checked = true;
+      }
+      lamMoiBang();
+      return d;
+    } catch (_) { bao("⛔ Không lưu được — server còn chạy không?"); return null; }
+    finally { nut.disabled = false; }
+  };
+  $("ctLuu").addEventListener("click", async () => {
+    const d = await goiDi("/chinhtruoc/luu", { ep: EP }, $("ctLuu"));
+    if (d) bao(moTa(d.rieng || {}, "💾 Tập " + EP + ":") + (d.da_bat_tu_nguon ? " · đã bật 🎞" : "")
+               + " — áp vào lượt dựng video ngang kế tiếp.");
+  });
+  $("ctMacDinh").addEventListener("click", async () => {
+    const d = await goiDi("/chinhtruoc/macdinh", { kw: W, kh: H }, $("ctMacDinh"));
+    if (d) bao(moTa(d.mac_dinh || {}, "📌 Mặc định mới:") + (d.da_bat_tu_nguon ? " · đã bật 🎞" : "")
+               + " — mọi tập chưa 💾 riêng mở lên là thấy sẵn và dựng theo đây.");
+  });
+  const don = () => { try { video.pause(); } catch (_) {} };
+  $("ctDong").addEventListener("click", () => { don(); document.getElementById("chinhtruoc").replaceChildren(); });
+  const hen = setInterval(() => { if (!document.body.contains(panel)) { don(); clearInterval(hen); } }, 1500);
+})();
+</script>
+{% endif %}

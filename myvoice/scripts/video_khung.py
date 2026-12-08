@@ -401,6 +401,34 @@ def loc_phu_kin(cw: int, ch: int, zoom: float, che: bool = False) -> tuple[str, 
     return f, z, thanh
 
 
+def chuan_sticker(hd):
+    """(png, x, y, w) bất kỳ → (Path, x, y, w) hợp lệ (file có, w ≥ 8, chẵn) hay None."""
+    try:
+        p, x, y, w = hd
+        p = Path(p)
+        x, y, w = int(float(x)), int(float(y)), int(float(w))
+    except (TypeError, ValueError):
+        return None
+    if w < 8 or not p.is_file():
+        return None
+    return (p, max(0, x), max(0, y), max(2, w // 2 * 2))
+
+
+def loc_nguon(lat: bool, keo: float, hd=None, vi_hd=None) -> str:
+    """Chuỗi filter_complex cho VIDEO NGUỒN (🎞): [0:v] → [hflip] → [🏷 hình dán] → setpts
+    (kéo thời lượng) → fps → [nguon]. hd = (png, x, y, w) đã chuẩn (chuan_sticker) và vi_hd =
+    chỉ số input của PNG; thiếu một trong hai → không dán."""
+    dau = "[0:v]" + ("hflip," if lat else "")
+    duoi = f"setpts=PTS*{keo:.6f},fps={NGUON_FPS}[nguon];"
+    if hd and vi_hd is not None:
+        _p, hx, hy, hw = hd
+        return (f"{dau}null[ng0];"
+                f"[{vi_hd}:v]scale={hw}:-1:flags=lanczos[hd];"
+                f"[ng0][hd]overlay={hx}:{hy}:format=auto[ng1];"
+                f"[ng1]{duoi}")
+    return dau + duoi
+
+
 def list_logos() -> list[Path]:
     """Các logo Mimi audio trong kho thumbnail (logo.png, logo xanh.png, logo tím.png, ...)."""
     return sorted(LOGO_DIR.glob(LOGO_PATTERN), key=lambda p: p.name.casefold())
@@ -512,7 +540,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 progress=None, skip_existing=False, output: Path | None = None,
                 source_dir=None, logo: Path | None = None, goc_out: Path | None = None,
                 source_video: Path | None = None, source_zoom: float = 1.0,
-                source_flip: bool = False, che_chu: bool = False) -> Path:
+                source_flip: bool = False, che_chu: bool = False,
+                source_sticker=None) -> Path:
     """
     Dựng video ngang không khung + logo nhỏ từ một file audio cụ thể.
 
@@ -560,6 +589,11 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         phải, như --lat bước ④ myvideo) ngay đầu chuỗi lọc: hiệu ứng, phóng/cắt, logo làm
         sau nên không bị lật; video gốc cho bản dọc (goc_out) tách sau hflip nên cũng lật.
         Chỉ áp khi dùng source_video; kho clip bỏ qua.
+    source_sticker: (08/12/2026, khung 🎛 Chỉnh trước ở bảng tập web — scripts/video_chinhtruoc.py)
+        (png, x, y, w) → dán PNG nền trong suốt (mẫu LIVE / ĐĂNG KÝ KÊNH như myvideo) lên video
+        nguồn SUỐT CẢ BÀI tại (x, y) rộng w — toạ độ PIXEL VIDEO GỐC sau lật, TRƯỚC khi phóng/
+        cắt nên phóng theo hình và che được logo/chữ của video gốc; video gốc cho bản dọc
+        (goc_out) tách sau đó nên cũng có. Chỉ áp khi dùng source_video; None = không dán.
     """
     # Trả về sớm nếu đã có sẵn (chế độ dùng lại) — tránh dựng lại tốn thời gian.
     audio_file = Path(audio_file)
@@ -594,6 +628,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
             if nguon and nguon_dur <= 0.5:
                 log(f"[Cảnh báo] Video nguồn {nguon.name} quá ngắn ({nguon_dur:.2f}s) → ghép clip kho như cũ.")
                 nguon = None
+    # 🏷 Hình dán chỉ đi cùng video nguồn; mẫu mất file / cỡ vô lý → bỏ, không hỏng lượt dựng.
+    hd = chuan_sticker(source_sticker) if nguon else None
+    if source_sticker and nguon and not hd:
+        log(f"[Cảnh báo] Hình dán không hợp lệ hoặc không thấy file ({source_sticker}) → không dán.")
     ten_kho = ""
     if nguon:
         videos = [nguon]
@@ -658,6 +696,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         log(f"Video nguồn: {nguon.name} ({nguon_dur:.2f}s) → kéo x{keo:.3f} = {total:.2f}s, "
             f"tắt tiếng gốc, phóng to {zoom * 100:.0f}%" + (", ↔ lật ngang" if lat else "")
             + ("" if total >= audio_dur - 0.05 else " (ngắn hơn audio → lặp lại từ đầu)"))
+        if hd:
+            log(f"Hình dán   : {hd[0].name} tại ({hd[1]}, {hd[2]}) rộng {hd[3]}px (px video gốc) — suốt cả bài")
     else:
         log(f"Kho video  : {len(videos)} clip -> ghép {len(seq)} đoạn ({total:.2f}s)")
         log(f"Clip đã lấy: {da_lay_mo_ta}")
@@ -669,12 +709,15 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
     # bong bóng "dính" vào nội dung video và bị phóng/cắt cùng video.
     src_label = "[0:v]"
     pre = ""
+    # Inputs: 0=video 1=lớp logo 2=audio [3=hiệu ứng] [kế=hình dán] — chỉ số hình dán tính ở đây
+    # để chuỗi lọc và build_cmd cùng một số.
+    vi_hd = (4 if effect else 3) if hd else None
     if nguon:
         # Kéo/nén thời lượng (setpts) rồi ép fps cho đều khung hình; tiếng gốc không
         # map ra đầu ra nên tự TẮT (file tải về giữ nguyên tiếng).
-        # ↔ hflip đứng ĐẦU chuỗi (trước hiệu ứng / phóng / logo) → chỉ hình gốc bị lật.
-        pre = ("[0:v]" + ("hflip," if lat else "")
-               + f"setpts=PTS*{keo:.6f},fps={NGUON_FPS}[nguon];")
+        # ↔ hflip đứng ĐẦU chuỗi (trước hiệu ứng / phóng / logo) → chỉ hình gốc bị lật;
+        # 🏷 hình dán đè ngay sau đó (toạ độ px video gốc), trước hiệu ứng / phóng.
+        pre = loc_nguon(lat, keo, hd, vi_hd)
         src_label = "[nguon]"
     if effect:
         vw, vh = get_resolution(seq[0])   # các clip đã chuẩn hoá cùng độ phân giải
@@ -731,6 +774,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         if effect:
             # -stream_loop -1: lặp vô hạn input hiệu ứng (sẽ bị -t cắt đúng độ dài).
             cmd += ["-stream_loop", "-1", "-i", str(effect)]   # input 3
+        if vi_hd is not None:
+            # 🏷 PNG hình dán: ảnh tĩnh 1 khung — overlay (eof_action=repeat mặc định) giữ
+            # khung đó suốt video nên không cần -loop.
+            cmd += ["-i", str(hd[0])]                           # input vi_hd (3 hoặc 4)
         cmd += [
             "-filter_complex", filt,
             "-map", "[out]",
@@ -785,6 +832,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 "inner": [0, 0, cw, ch], "box": [0, 0, cw, ch], "audio": audio_file.name,
                 "source_video": nguon.name if nguon else "",
                 "lat": lat,                      # ↔ đã lật ngang hình gốc
+                "hinhdan": hd[0].name if hd else "",   # 🏷 hình dán đã dán vào hình gốc
             }, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception as e:
             log(f"[Cảnh báo] Không ghi được {goc_out.with_suffix('.json').name}: {e}")

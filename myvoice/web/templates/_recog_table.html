@@ -7,6 +7,7 @@
       <tr>
         <th></th><th>Tập</th>
         {% for key, label in step_labels %}<th>{{ label }}</th>{% endfor %}
+        <th title="🎛 Chỉnh trước video nguồn của tập (xem trước, phóng to, lật, hình dán che logo) — chỉ bật khi video đã tải về máy">🎛</th>
         <th title="Xoá tập = đưa NGUYÊN thư mục của tập trong kịch_bản/ vào Thùng rác Windows (khôi phục được)">Xoá</th>
       </tr>
     </thead>
@@ -43,6 +44,14 @@
               <td class="{{ 'yes' if r.steps[key] else 'no' }}">{{ '✅' if r.steps[key] else '—' }}</td>
             {% endif %}
           {% endfor %}
+          {# 🎛 Chỉnh trước (08/12/2026): video nguồn đã có trên máy (sau ⏬ / tải ở bước ①) →
+             nạp khung xem trước vào #chinhtruoc (dưới bảng, _batch_bang.html) bằng htmx;
+             chưa có video → nút mờ kèm lý do. Dấu ● = tập đã có chỉnh riêng. #}
+          <td>{% if r.nguon_video %}<button type="button" class="ghost small nut-chinhtruoc{{ ' rieng' if r.ct_rieng }}"
+                  hx-get="/partials/chinhtruoc?ep={{ r.episode }}" hx-target="#chinhtruoc" hx-swap="innerHTML"
+                  title="Xem trước video nguồn của tập {{ r.episode }} ({{ r.nguon_video.rsplit('\\', 1)[-1] }}): phóng to, lật ngang, dán hình che logo{% if r.ct_rieng %} — ĐÃ có chỉnh riêng{% endif %}">🎛{% if r.ct_rieng %}<span class="ct-dau">●</span>{% endif %}</button>{%
+              else %}<button type="button" class="ghost small" disabled
+                  title="Chưa có video nguồn trên máy (link chưa tải, hoặc nguồn chỉ có tiếng) — bấm ⏬ Nạp link &amp; tải hết trước rồi quay lại">🎛</button>{% endif %}</td>
           {# Nút 🗑 là type="button" (bảng nằm TRONG form của trang — không lồng
              form con được), app.js hỏi xác nhận rồi POST /tap/xoa (X-Ajax). #}
           <td><button type="button" class="ghost small danger nut-xoa-tap"

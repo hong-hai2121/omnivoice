@@ -239,6 +239,11 @@ class LogTail:
         return self._percent
 
 
+# Mã thoát "app Bili23 lỗi" của runner (run_episode.APP_LOI, 09/12/2026) — khai ở đây vì
+# steps.py import jobs (không ngược lại); steps.APP_LOI_CODE lấy lại từ đây.
+APP_LOI_CODE = 75
+
+
 # ── Mô tả công việc ─────────────────────────────────────────────────────────
 @dataclass
 class Step:
@@ -265,6 +270,13 @@ class Step:
     # (dựng video xong → xếp việc đăng YouTube vào upload_runner) mà không bắt hàng
     # đợi chính đứng chờ. Lỗi trong callback không được làm hỏng công việc.
     on_success: Callable[[], None] | None = None
+    # Gọi khi bước này KHÔNG xong (lỗi, dừng ⛔, hay pause_codes) — không gọi khi người
+    # dùng bấm ⏹/⏭. 08/12/2026: nút "⏬ Tải hết trước": việc tải của tập hỏng thì bỏ luôn
+    # việc "các bước còn lại" của tập đó đang chờ phía sau, khỏi vấp link hỏng lần hai.
+    on_fail: Callable[[], None] | None = None
+    # Chỉ gọi on_fail khi mã thoát nằm trong đây (None = mọi mã lỗi). 09/12/2026: lỗi TẠI APP
+    # Bili23 (mã 75) thì link vẫn tốt → giữ việc còn lại của tập, chỉ link hỏng (76) mới bỏ.
+    on_fail_codes: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -430,17 +442,61 @@ class JobRunner:
 
     def _dung_vi_loi(self, job: Job, step: Step, code: int) -> None:
         """Bước trả pause_codes: đánh dấu việc hỏng + TẠM DỪNG cả hàng đợi, nói rõ vì sao."""
+        chi_tiet = self._dong_loi()
         with self._lock:
             con = len(self._pending)
             self._paused = True
-            self._pause_reason = (
-                f"⛔ {job.title}: tải nguồn KHÔNG được (mã {code}) — link đã xoá/sai mã. "
-                f"Hàng đợi TẠM DỪNG tại đây: {con} việc sau chưa chạy, máy KHÔNG tắt. "
-                "Đổi link cho tập này (hoặc bỏ dòng tập) rồi bấm ▶ Tiếp.")
+            if code == APP_LOI_CODE:
+                # 09/12/2026: lỗi tại APP Bili23 (token 401 vì app lưu token mã hoá, app không
+                # mở được, MCP tắt…) — link vẫn tốt, đừng bảo người dùng đi đổi link.
+                self._pause_reason = (
+                    f"⛔ {job.title}: app Bili23 lỗi (mã {code}) — link KHÔNG hỏng. "
+                    + (f"{chi_tiet} " if chi_tiet else "")
+                    + f"Hàng đợi TẠM DỪNG tại đây: {con} việc sau chưa chạy, máy KHÔNG tắt. "
+                    "Mở lại app Bili23 (hoặc kiểm Cài đặt → MCP) rồi bấm ▶ Tiếp — việc của tập vẫn giữ.")
+            else:
+                self._pause_reason = (
+                    f"⛔ {job.title}: tải nguồn KHÔNG được (mã {code}) — link đã xoá/sai mã. "
+                    + (f"{chi_tiet} " if chi_tiet else "")
+                    + f"Hàng đợi TẠM DỪNG tại đây: {con} việc sau chưa chạy, máy KHÔNG tắt. "
+                    "Đổi link cho tập này (hoặc bỏ dòng tập) rồi bấm ▶ Tiếp.")
             reason = self._pause_reason
         job.status = "failed"
-        job.message = f"Bước “{step.label}” lỗi nguồn (mã {code}) — hàng đợi tạm dừng."
+        job.message = (f"Bước “{step.label}” lỗi app Bili23 (mã {code}) — hàng đợi tạm dừng."
+                       if code == APP_LOI_CODE else
+                       f"Bước “{step.label}” lỗi nguồn (mã {code}) — hàng đợi tạm dừng.")
+        job.chi_tiet = chi_tiet
         self.note(reason)
+
+    def _goi_on_fail(self, step: Step, code: int = -1) -> None:
+        """Bước không xong → gọi móc on_fail (nếu có, và mã thoát thuộc on_fail_codes);
+        móc hỏng không làm hỏng hàng đợi."""
+        if step.on_fail is None:
+            return
+        if step.on_fail_codes is not None and code not in step.on_fail_codes:
+            return
+        try:
+            step.on_fail()
+        except Exception as e:
+            self.note(f"⚠️ Móc sau lỗi của bước “{step.label}” hỏng: {e}")
+
+    def remove_episode(self, episode: str) -> list[str]:
+        """Bỏ mọi việc CÒN CHỜ có ghi số tập này (08/12/2026, nút ⏬ Tải hết trước: link
+        tập hỏng thì việc "các bước còn lại" của tập đó phía sau cũng vô ích). Việc đang
+        chạy và việc không ghi số tập (đóng Bili23…) để nguyên. Trả về tên các việc đã bỏ."""
+        ep = str(episode).strip().zfill(2)
+        bo = []
+        with self._lock:
+            for job in list(self._pending):
+                if ep in job.episodes:
+                    self._pending.remove(job)
+                    job.status = "stopped"
+                    job.message = "Đã bỏ khỏi hàng đợi (link nguồn của tập hỏng)."
+                    self._history.appendleft(job)
+                    bo.append(job.title)
+        for title in bo:
+            self.note(f"🗑 Bỏ việc chờ: {title} — link nguồn tập {episode} hỏng.")
+        return bo
 
     _DAU_LOI = ("❌", "⛔", "⚠", "Error", "error", "Lỗi", "lỗi", "Traceback", "No space")
 
@@ -507,6 +563,8 @@ class JobRunner:
                 job.message = f"Đã dừng ở bước “{step.label}”."
                 job.chi_tiet = "Bạn bấm ⏹ Dừng / ⏭ Bỏ việc — tiến trình bị tắt giữa chừng."
                 return
+            if code != 0 and code not in step.continue_codes:
+                self._goi_on_fail(step, code)
             if code in step.pause_codes:
                 self._dung_vi_loi(job, step, code)
                 return

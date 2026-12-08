@@ -13,7 +13,7 @@ Biên nhận: youtube_upload.json (CÙNG khuôn với đường API, thêm "via"
 (bảng tiến độ, Facebook tìm file đã đổi tên, chống đăng trùng) vẫn hiểu; tiktok_upload.json là biên nhận mới
 cho TikTok. Sau khi đăng YouTube xong vẫn đổi tên hai bản dọc như đường API (rename_doc).
 
-Khung giờ: 08:00 / 18:00 (cau_hinh.khung_gio), xếp SAU video đang lên lịch muộn nhất — nguồn: biên nhận local
+Khung giờ: ô ⏰ trên web (YOUTUBE/dang_tudong.json khung_gio, mặc định 08:00 / 12:00 / 18:00 — 08/12/2026), xếp SAU video đang lên lịch muộn nhất — nguồn: biên nhận local
 của mọi tập + (nếu doc_lich_that) lịch đọc thật trên Studio. TikTok có giới hạn riêng: sớm nhất 15 phút,
 muộn nhất 10 ngày → quá 10 ngày thì bỏ qua TikTok của tập đó (báo rõ), không ép.
 
@@ -68,13 +68,15 @@ def title_key(title: str) -> str:
 
 
 def parse_khung_gio(khung) -> list[tuple[int, int]]:
-    """['08:00', '18:00'] → [(8, 0), (18, 0)], sắp xếp, bỏ mục hỏng; rỗng → mặc định 08:00/18:00."""
-    out = []
-    for s in khung or []:
-        m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(s))
-        if m and 0 <= int(m.group(1)) < 24 and 0 <= int(m.group(2)) < 60:
-            out.append((int(m.group(1)), int(m.group(2))))
-    return sorted(set(out)) or [(8, 0), (18, 0)]
+    """['08:00', '18:00'] → [(8, 0), (18, 0)] (cùng luật với dang_tap_youtube.parse_khung_gio:
+    sắp xếp, bỏ hỏng; rỗng/hỏng hết → mặc định 08:00/12:00/18:00)."""
+    return up.parse_khung_gio(khung)
+
+
+def khung_gio_cua(cfg: dict):
+    """Khung giờ đăng dùng cho cả YouTube Studio lẫn TikTok: ô ⏰ trên web (dang_tudong.json —
+    nguồn chung với đường API, 08/12/2026); cau_hinh.json cũ còn khoá khung_gio thì khoá đó thắng."""
+    return (cfg or {}).get("khung_gio") or up.load_settings().get("khung_gio")
 
 
 def _naive_local(dt: datetime) -> datetime:
@@ -254,7 +256,7 @@ def ke_hoach_youtube(folder: Path, episode: str, blocks: dict, cfg: dict, now: d
         plan["canh_bao"].append(f"không thấy thumbnail{ep}.png — đăng không kèm ảnh bìa")
     publish_at = None
     if mode == "schedule":
-        publish_at = khung_ke_tiep(now or datetime.now(), taken, cfg.get("khung_gio"), YT_LEAD_MIN)
+        publish_at = khung_ke_tiep(now or datetime.now(), taken, khung_gio_cua(cfg), YT_LEAD_MIN)
     short = folder / up.SHORT_NAME
     short_ok = short.is_file() and short.stat().st_size > 0
     short_title = up.short_title(blocks, MAX_TITLE) if short_ok else ""
@@ -289,7 +291,7 @@ def ke_hoach_tiktok(folder: Path, episode: str, blocks: dict, cfg: dict, now: da
         plan["bo_qua"] = f"tập {ep}: SEO không có tiêu đề TikTok"
         return plan
     now = _naive_local(now or datetime.now())
-    when = khung_ke_tiep(now, taken, cfg.get("khung_gio"), TT_LEAD_MIN)
+    when = khung_ke_tiep(now, taken, khung_gio_cua(cfg), TT_LEAD_MIN)
     from dang_tiktok_studio import kiem_gio_hop_le, lam_tron_5
     when = lam_tron_5(when)
     loi = kiem_gio_hop_le(when, now)

@@ -1,0 +1,39 @@
+{
+ "216": {
+  "zoom": 100,
+  "lat": true,
+  "hinhdan": {
+   "mau": "tuongtac_ngang.png",
+   "x": 998,
+   "y": 35,
+   "w": 432
+  },
+  "src": "BV1QJkDzSEAQ.mp4",
+  "updated": "2026-12-09 01:44"
+ },
+ "217": {
+  "zoom": 100,
+  "lat": true,
+  "hinhdan": {
+   "mau": "tuongtac_ngang.png",
+   "x": 998,
+   "y": 33,
+   "w": 432
+  },
+  "src": "你没说错吧，你说你爸你爸怀孕了？？.mp4",
+  "updated": "2026-12-09 01:25"
+ },
+ "_mac_dinh": {
+  "zoom": 100,
+  "lat": true,
+  "hinhdan": {
+   "mau": "tuongtac_ngang.png",
+   "x": 998,
+   "y": 35,
+   "w": 432,
+   "kw": 1440,
+   "kh": 1080
+  },
+  "updated": "2026-12-09 01:44"
+ }
+}

@@ -89,11 +89,11 @@
 })();
 
 
-// ── Khối Nguồn: ✕ xoá ô nhập · chip "Gần đây" · 📂 chọn file từ thư mục tải về ──
+// ── Khối Nguồn: ✕ xoá ô nhập · chip "Gần đây" · 📂 Thêm từ máy (hộp chọn Windows) ──
 // Trình duyệt KHÔNG cho biết đường dẫn thật của file khi dùng <input type=file>
 // (chỉ trả "C:\fakepath\..."), mà pipeline lại cần đường dẫn thật để chạy. Nên
-// danh sách file do server đọc từ đĩa rồi trả về (/api/tep-nguon) — server chỉ
-// chạy trên 127.0.0.1 nên đó cũng chính là máy đang ngồi.
+// hộp chọn file do SERVER mở (/api/chon-tep, web/chon_tep.py) — server chỉ
+// chạy trên 127.0.0.1 nên đó cũng chính là máy đang ngồi — rồi trả đường dẫn về.
 (function () {
   const box = () => document.getElementById('srcBox');
 
@@ -136,7 +136,7 @@
       if (confirm('Quên danh sách nguồn gần đây? (ô nhập giữ nguyên)')) forget();
       return;
     }
-    if (e.target.closest('#srcAdd')) openPicker();
+    if (e.target.closest('#srcAdd')) openPicker(e.target.closest('#srcAdd'));
     if (e.target.closest('#srcRun')) {
       // ⏩ Nạp link & chạy tiếp (17/10/2026): gửi form Tạo kịch bản với start=resume
       // qua nút submit ẨN cuối form (#srcRunSubmit) — đi đúng đường của mọi nút
@@ -146,7 +146,42 @@
       const b = document.getElementById('srcRunSubmit');
       if (f && b) f.requestSubmit(b);
     }
+    if (e.target.closest('#srcRunTai')) {
+      // ⏬ Nạp link & tải hết (08/12/2026; từ 09/12 CHỈ tải): cùng đường với ⏩ nhưng start=tai_truoc.
+      const f = document.querySelector('form[action="/kichban/chay"]');
+      const b = document.getElementById('srcRunTaiSubmit');
+      if (f && b) f.requestSubmit(b);
+    }
+    if (e.target.closest('#srcNap')) {
+      // 📥 Nạp vào bảng, chưa chạy (09/12/2026): start=nap.
+      const f = document.querySelector('form[action="/kichban/chay"]');
+      const b = document.getElementById('srcNapSubmit');
+      if (f && b) f.requestSubmit(b);
+    }
   });
+
+  // ── ⏩ chỉ sáng khi ô Nguồn toàn file CÓ SẴN trên máy (09/12/2026, user) ─────
+  // Link tải về thì đi đường ⏬ (chỉ tải) → 🎛 chỉnh → ▶ Chạy các tập đã nạp; ô trống
+  // cũng tắt (chạy tập đã nạp là việc của ▶). Áp cho #srcRun lẫn các nút value=resume
+  // ở khối "Chạy cho những tập đã tick" (server cũng từ chối khi ô có link).
+  function capNhatNutResume() {
+    const o = box() || document.querySelector('textarea[name="sources"]');
+    const lines = o ? o.value.split('\n').map((t) => t.trim()).filter(Boolean) : [];
+    const coLink = lines.some((t) => /^https?:\/\//i.test(t));
+    const sang = lines.length > 0 && !coLink;
+    // :not([hidden]) — nút submit ẩn #srcRunSubmit phải để yên, requestSubmit cần nó bật.
+    document.querySelectorAll('#srcRun, button[value="resume"]:not([hidden])').forEach((b) => {
+      if (!b.dataset.titleSang) b.dataset.titleSang = b.title;
+      b.disabled = !sang;
+      b.title = sang ? b.dataset.titleSang : (b.dataset.titleTat || b.dataset.titleSang);
+    });
+  }
+  document.addEventListener('input', (e) => {
+    if (e.target.matches && e.target.matches('textarea[name="sources"]')) capNhatNutResume();
+  });
+  document.addEventListener('DOMContentLoaded', capNhatNutResume);
+  document.addEventListener('htmx:afterSwap', capNhatNutResume);
+  if (document.readyState !== 'loading') capNhatNutResume();
 
   async function forget() {
     try {
@@ -164,114 +199,36 @@
     setTimeout(() => { btn.textContent = old; btn.classList.remove('chip-hit'); }, 900);
   }
 
-  // ── Bảng chọn file ────────────────────────────────────────────────────────
-  let dlg = null;
+  // ── 📂 Thêm từ máy: hộp chọn file CỦA WINDOWS (08/12/2026) ───────────────
+  // User: "ấn là mở cửa sổ lên cho tôi chọn, mở đi đâu cũng được" — bỏ bảng liệt kê
+  // thư mục tải về tự vẽ trong trang. Server (chạy ngay trên máy này) mở hộp Open qua
+  // /api/chon-tep (web/chon_tep.py, như myvideo) rồi trả đường dẫn thật về đây.
+  let dangChon = false;
 
-  function closePicker() {
-    if (dlg) { dlg.remove(); dlg = null; }
-    document.removeEventListener('keydown', onEsc);
-  }
-  function onEsc(e) { if (e.key === 'Escape') closePicker(); }
-
-  async function openPicker() {
-    closePicker();
-    dlg = document.createElement('div');
-    dlg.className = 'modal';
-    dlg.innerHTML = `
-      <div class="modal-card">
-        <div class="modal-head">
-          <b>Chọn file từ máy</b>
-          <input class="modal-find" type="text" placeholder="Lọc theo tên…" autofocus>
-          <button type="button" class="small modal-x">✕</button>
-        </div>
-        <div class="modal-body"><p class="hint">Đang đọc thư mục…</p></div>
-        <div class="modal-foot">
-          <span class="hint">Bấm vào file để thêm vào ô Nguồn — thêm được nhiều file.</span>
-          <button type="button" class="primary small modal-x">Xong</button>
-        </div>
-      </div>`;
-    document.body.appendChild(dlg);
-    document.addEventListener('keydown', onEsc);
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg || e.target.closest('.modal-x')) closePicker();
-      const row = e.target.closest('.filerow');
-      if (row) {
-        addSource(row.dataset.path);
-        danhDauThem(row, true);
-      }
-    });
-    dlg.querySelector('.modal-find').addEventListener('input', (e) => {
-      const q = e.target.value.trim().toLowerCase();
-      dlg.querySelectorAll('.filerow').forEach((r) => {
-        r.hidden = q && !r.dataset.name.toLowerCase().includes(q);
-      });
-    });
-
-    const body = dlg.querySelector('.modal-body');
-    let groups;
+  async function openPicker(nut) {
+    if (dangChon) { window.mvToast(['Hộp chọn file đang mở — tìm nó trên thanh tác vụ.']); return; }
+    dangChon = true;
+    const cu = nut ? nut.textContent : '';
+    if (nut) { nut.disabled = true; nut.textContent = '📂 Đang mở hộp chọn…'; }
     try {
-      const resp = await fetch('/api/tep-nguon', { credentials: 'same-origin' });
-      groups = (await resp.json()).groups || [];
+      const resp = await fetch('/api/chon-tep', { method: 'POST', credentials: 'same-origin' });
+      const d = await resp.json();
+      if (d.error) { window.mvToast(['⛔ ' + d.error]); return; }
+      const chon = d.files || [];
+      if (!chon.length) return;                       // bấm Cancel
+      const moi = [], trung = [];
+      for (const f of chon) (addSource(f.path) ? moi : trung).push(f);
+      const daLam = moi.filter((f) => f.episode);
+      const notes = [moi.length ? `✓ Đã thêm ${moi.length} file vào ô Nguồn` : 'Không thêm file nào'];
+      if (trung.length) notes.push(`${trung.length} file đã có sẵn trong ô Nguồn nên không thêm trùng: ` + trung.map((f) => f.name).join(', '));
+      if (daLam.length) notes.push(`Lưu ý ${daLam.length} file đã chạy trước đây: ` + daLam.map((f) => `${f.name} (${f.xong ? '✓ xong tập ' + f.episode : '◐ tập ' + f.episode + ' dở ' + f.buoc + ' bước'})`).join(', '));
+      window.mvToast(notes);
     } catch (_) {
-      body.innerHTML = '<p class="warn">Không đọc được danh sách file — server còn chạy không?</p>';
-      return;
+      window.mvToast(['⛔ Không mở được hộp chọn file — server còn chạy không?']);
+    } finally {
+      dangChon = false;
+      if (nut) { nut.disabled = false; nut.textContent = cu; }
     }
-    const has = groups.some((g) => g.files.length);
-    if (!has) {
-      body.innerHTML = '<p class="empty">Không thấy file audio/video nào trong các thư mục tải về.</p>';
-      return;
-    }
-    body.innerHTML = groups.map((g) => `
-      <div class="filegroup">
-        <div class="filegroup-head">${esc(g.label)}
-          <span class="hint">${esc(g.folder)}</span></div>
-        ${g.files.length ? g.files.map((f) => `
-          <button type="button" class="filerow${f.episode ? (f.xong ? ' filerow-xong' : ' filerow-dang') : ''}"
-                  data-path="${esc(f.path)}" data-name="${esc(f.name)}">
-            <span class="filerow-name">${esc(f.name)}</span>
-            ${dauDaLam(f)}
-            <span class="filerow-meta">${esc(f.size)} · ${esc(f.when)}</span>
-          </button>`).join('')
-          : '<p class="empty">Thư mục trống.</p>'}
-        ${g.more ? `<p class="hint">…và ${g.more} file cũ hơn không hiện ở đây.</p>` : ''}
-      </div>`).join('');
-    // File đã nằm sẵn trong ô Nguồn (thêm ở lần mở trước, hoặc tự gõ vào) cũng
-    // mang dấu ngay từ đầu — đóng rồi mở lại bảng vẫn thấy đã thêm những file nào.
-    const daCo = new Set((box()?.value || '').split('\n').map((s) => s.trim()).filter(Boolean));
-    dlg.querySelectorAll('.filerow').forEach((r) => {
-      if (daCo.has(r.dataset.path)) danhDauThem(r);
-    });
-    dlg.querySelector('.modal-find').focus();
-  }
-
-  /** Nhãn "đã làm" của một file: tập mấy, xong hẳn hay còn dở mấy bước.
-      Nguồn chưa chạy bao giờ (không có trong manifest) thì không có nhãn nào. */
-  function dauDaLam(f) {
-    if (!f.episode) return '';
-    const tap = 'tập ' + esc(f.episode);
-    return f.xong
-      ? `<span class="dalam xong" title="Đã làm xong ${tap}">✓ ${tap}</span>`
-      : `<span class="dalam dang" title="Đang dở ${tap} — ${esc(f.buoc)} bước">◐ ${tap} · ${esc(f.buoc)}</span>`;
-  }
-
-  /** Dán dấu "✓ đã thêm" lên hàng và GIỮ NGUYÊN ở đó — trước đây dấu hiện 1,1s
-      rồi mất, danh sách dài là quên mất đã bấm file nào. Thuần hiệu ứng: việc
-      không thêm trùng vẫn do addSource lo, bấm lại mấy lần cũng vô hại.
-      nhay=true thì nháy thêm một cái cho biết vừa bấm trúng hàng nào. */
-  function danhDauThem(row, nhay) {
-    row.classList.add('filerow-them');
-    if (!row.querySelector('.themroi')) {
-      row.querySelector('.filerow-name')
-         .insertAdjacentHTML('afterend', '<span class="dalam themroi">✓ đã thêm</span>');
-    }
-    if (!nhay) return;
-    row.classList.add('filerow-hit');
-    setTimeout(() => row.classList.remove('filerow-hit'), 700);
-  }
-
-  function esc(s) {
-    return String(s).replace(/[&<>"']/g, (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 })();
 

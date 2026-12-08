@@ -190,13 +190,13 @@ def _ensure_youtube_path():
         sys.path.insert(0, youtube_dir)
 
 
-def upload_slots_text(default: str = "08:00 & 18:00") -> str:
-    """Mô tả các khung giờ đăng, lấy từ dang_video_youtube.UPLOAD_SLOTS (nguồn DUY
-    NHẤT quy định giờ) để dòng gợi ý trên giao diện không bị lệch với lúc chạy thật."""
+def upload_slots_text(default: str = "08:00 & 12:00 & 18:00") -> str:
+    """Mô tả các khung giờ đăng, lấy từ dang_video_youtube.upload_slots() (đọc ô ⏰ trên web,
+    dang_tudong.json — nguồn DUY NHẤT quy định giờ) để dòng gợi ý không lệch với lúc chạy thật."""
     try:
         _ensure_youtube_path()
         import dang_video_youtube as yt
-        return " & ".join(f"{h:02d}:{m:02d}" for h, m in yt.UPLOAD_SLOTS)
+        return " & ".join(f"{h:02d}:{m:02d}" for h, m in yt.upload_slots())
     except Exception:
         return default
 
@@ -2984,13 +2984,25 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                 # đó), phóng to ngang_nguon_zoom % cắt giữa, kéo thời lượng khớp giọng
                 # đọc; không ghép clip videongang/. Không thấy video → ghép clip như cũ.
                 ngang_src_video = None
+                ngang_hinhdan = None
                 if ngang_tu_nguon:
                     ngang_src_video, ly_do = _video_nguon_cho_ngang(
                         ngang_source_video, output_path.parent)
                     if ngang_src_video:
+                        # 🎛 Chỉnh trước RIÊNG TẬP (08/12/2026, khung 🎛 ở bảng tập web —
+                        # scripts/video_chinhtruoc.py): phóng / lật / hình dán ghi cho tập này
+                        # đè số chung của ô 🔎 / ↔; tập chưa chỉnh thì theo 📌 mặc định đã lưu, rồi số chung.
+                        try:
+                            import video_chinhtruoc as vct
+                            ngang_nguon_zoom, ngang_nguon_lat, ngang_hinhdan = vct.ap_dung_cho_tap(
+                                output_path.parent, ngang_nguon_zoom, ngang_nguon_lat, log=logging.info,
+                                video=ngang_src_video)
+                        except Exception as e:
+                            logging.warning(f"⚠️ Không đọc được chỉnh trước riêng tập: {e}")
                         logging.info(f"🎞 Video ngang dùng VIDEO NGUỒN đã tải: {ngang_src_video.name} "
                                      f"(tắt tiếng gốc, phóng to {int(ngang_nguon_zoom or 100)}%"
-                                     + (", ↔ lật ngang" if ngang_nguon_lat else "") + ").")
+                                     + (", ↔ lật ngang" if ngang_nguon_lat else "")
+                                     + (f", 🏷 hình dán {ngang_hinhdan[0].name}" if ngang_hinhdan else "") + ").")
                     else:
                         logging.warning(f"⚠️ Bật 'lấy video tải xuống làm video nguồn' nhưng {ly_do} "
                                         "→ ghép clip videongang/ như cũ.")
@@ -3007,7 +3019,8 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                         source_video=ngang_src_video,
                                         source_zoom=float(ngang_nguon_zoom or 100) / 100.0,
                                         source_flip=bool(ngang_nguon_lat),
-                                        che_chu=bool(che_chu_trung))
+                                        che_chu=bool(che_chu_trung),
+                                        source_sticker=ngang_hinhdan)
                 progress_var.set(100)
                 ngang_video_path = video_out
                 status_var.set(f"Xong! Video → {video_out}")
@@ -5582,7 +5595,7 @@ class App(tk.Tk):
 
     def _recog_upload_all(self):
         """Nút '⑥ Đăng YouTube': đăng các tập đã dựng xong mà chưa đăng, mỗi tập hẹn
-        vào một khung giờ trống (08:00 / 18:00). Tập đã đăng rồi thì bỏ qua."""
+        vào một khung giờ trống (ô ⏰ trên web, mặc định 08:00 / 12:00 / 18:00). Tập đã đăng rồi thì bỏ qua."""
         if self._pipe_busy:
             return
         # Kiểm tra đăng nhập TRƯỚC: vừa chặn sớm, vừa nạp lại cache kênh để danh sách
@@ -6828,7 +6841,7 @@ class App(tk.Tk):
         ttk.Checkbutton(s3, text="⬆  Đăng YouTube sau khi dựng xong video",
                         variable=self.var_upload).grid(row=7, column=0, sticky="w", pady=(6, 0))
         ttk.Label(s3, text=f"(tự hẹn giờ vào khung {upload_slots_text()} còn trống — "
-                           "mỗi ngày 2 tập)",
+                           f"mỗi ngày {len(upload_slots_text().split(' & '))} tập; đổi giờ ở ô ⏰ trên web)",
                   style="Hint.TLabel").grid(row=8, column=0, sticky="w", pady=(2, 0))
 
         # TẮT MÁY / CHO MÁY NGỦ khi chạy xong — để chạy batch qua đêm. Một lần duy
@@ -7922,7 +7935,7 @@ class App(tk.Tk):
 
         Tiện thể đọc luôn danh sách video của kênh: vừa xác nhận token dùng được,
         vừa cho biết ĐĂNG LÊN KÊNH NÀO (1 Gmail có thể có nhiều kênh), vừa nạp cache
-        các giờ đã hẹn để xếp lịch 08:00/18:00 không bị trùng.
+        các giờ đã hẹn để xếp lịch vào khung giờ (ô ⏰ trên web) không bị trùng.
         """
         try:
             _ensure_youtube_path()

@@ -230,6 +230,16 @@ body.p-home .batch-grid {
 }
 body.p-home .batch-grid > .panel { margin-bottom: 0; }
 body.p-home .batch-grid > .savebar { grid-column: 1 / -1; margin: 0; }
+/* 🎛 Khung chỉnh trước (08/12/2026) là item THỨ BA của lưới → mặc định rơi vào cột hẹp
+   bên trái. Cho chiếm trọn hàng, và nhô ra hai bên quá bề rộng <main> (tối đa 1700px,
+   không quá 97vw) để video xem trước to; ở Nhận diện lưới .batch-grid cũng vậy. */
+.batch-grid > #chinhtruoc { grid-column: 1 / -1; min-width: 0; }
+#chinhtruoc:not(:empty) {
+  width: min(calc(100vw - 36px), 1700px); max-width: none;
+  position: relative; left: 50%; transform: translateX(-50%);
+  margin-top: 12px;
+}
+#chinhtruoc > .panel.ct { margin-bottom: 0; }
 @media (max-width: 1150px) {
   body.p-home .batch-grid { grid-template-columns: 1fr; }
 }

@@ -143,7 +143,7 @@ def main(argv=None) -> int:
         return ERROR
 
     # Đọc lại kênh NGAY TRƯỚC KHI ĐĂNG, không tin ảnh chụp lúc bấm nút: mẻ chạy đêm
-    # cách lúc bấm hàng giờ — token có thể vừa hết hạn, mà khung giờ 08:00/18:00 cũng
+    # cách lúc bấm hàng giờ — token có thể vừa hết hạn, mà khung giờ đăng cũng
     # phải tính trên danh sách video mới nhất (kể cả video hẹn từ máy khác), không
     # thì hai tập đè nhau một khung.
     chan, msg = core.refresh_channel()

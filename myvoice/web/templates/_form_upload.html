@@ -13,7 +13,7 @@
   <div class="chks">
     {# Ô này quyết định quy trình ở khối 1 có tự đăng sau khi dựng xong video không.
        Lưu ở taogiong_pipeline.json (khoá "upload") — chung với bản GUI. #}
-    <label class="chk" title="Đăng chạy ở hàng đợi RIÊNG nên tập kế cứ dựng tiếp, không phải đợi tải lên xong. Mỗi tập tự nhận một khung giờ trống ({{ slots }}), mỗi ngày 2 tập.">
+    <label class="chk" title="Đăng chạy ở hàng đợi RIÊNG nên tập kế cứ dựng tiếp, không phải đợi tải lên xong. Mỗi tập tự nhận một khung giờ trống ({{ slots }}), mỗi ngày {{ slots.split(' & ')|length }} tập — đổi ở ô ⏰ bên dưới.">
       <input type="checkbox" name="upload" {{ 'checked' if pipe.upload }}>
       ⬆ Tự động đăng sau khi dựng xong video</label>
     <label class="chk" title="Kênh dùng giọng TTS nên thường để BẬT.">
@@ -51,6 +51,14 @@
           <option value="{{ p.id }}" {{ 'selected' if up.privacy == p.id }}>{{ p.label }}</option>
         {% endfor %}
       </select>
+    </label>
+    {# ⏰ 08/12/2026 (user): "1 ngày đăng được 3 video, thêm khung giờ 12h; chỉnh được ở trên web".
+       Lưu YOUTUBE/dang_tudong.json khoá khung_gio — nguồn DUY NHẤT cho đường API, đường trình
+       duyệt (YouTube Studio + TikTok) và chữ gợi ý trên GUI. Gõ tự do: "08:00, 12:00, 18:00". #}
+    <label class="field w2" title="Mỗi ngày đăng bấy nhiêu tập, mỗi tập một khung giờ trống kế tiếp (tập sau luôn lên sau tập trước). Gõ các giờ cách nhau bằng phẩy, ví dụ 08:00, 12:00, 18:00 → 3 tập/ngày. Dùng chung cho đăng qua API lẫn trình duyệt (YouTube + TikTok). Tập đã hẹn giờ từ trước không đổi.">
+      <span>⏰ Khung giờ đăng mỗi ngày ({{ slots.split(' & ')|length }} tập/ngày)</span>
+      <input name="khung_gio" value="{{ (up.khung_gio or [])|join(', ') if up.khung_gio is not string else up.khung_gio }}"
+             placeholder="08:00, 12:00, 18:00">
     </label>
   </div>
 

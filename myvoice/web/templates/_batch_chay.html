@@ -10,8 +10,14 @@
   <div class="phead"><h2>Chạy cho những tập đã tick</h2></div>
   {% include "_gemini_backend.html" %}
   <div class="actions col">
-    <button class="primary" name="action" value="resume"{{ fa | safe }}
-            title="Link/file đang ở ô Nguồn được nạp vào bảng tập trước (giữ được khi tắt server), rồi chạy nốt các bước còn thiếu của tập đã tick (không tick = mọi tập còn việc)">⏩ Chạy tiếp các bước còn thiếu</button>
+    {# 09/12/2026 (user): ▶ là nút CHẠY sau khi 🎛 chỉnh xong — bỏ qua ô Nguồn; ⏬ chỉ tải;
+       ⏩ chỉ sáng khi ô Nguồn toàn file có sẵn trên máy (app.js, class nut-resume). #}
+    <button class="primary" name="action" value="chay_da_nap"{{ fa | safe }}
+            title="Chạy nốt các bước còn thiếu của tập đã tick (không tick = mọi tập còn việc), TUẦN TỰ từng tập — KHÔNG đụng ô Nguồn. Bấm sau khi 📥/⏬ nạp và 🎛 chỉnh trước xong. Tập có link mà chưa tải thì tải ở đầu việc.">▶ Chạy các tập đã nạp</button>
+    <button name="action" value="tai_truoc"{{ fa | safe }}
+            title="Nạp link trong ô Nguồn vào bảng rồi CHỈ TẢI video/audio của mọi tập có link (đóng app Bili23 sau đợt tải), không chạy gì thêm. Tải xong nút 🎛 ở bảng sáng: xem trước, phóng to, lật, dán hình che logo — xong bấm ▶. Link đã xoá/sai mã lộ ngay: hàng đợi tạm dừng, đổi link rồi bấm lại.">⏬ Nạp link &amp; tải hết (chưa chạy)</button>
+    <button name="action" value="resume"{{ fa | safe }} disabled data-title-tat="Chỉ sáng khi ô Nguồn toàn đường dẫn file CÓ SẴN trên máy (không có link tải về). Link thì ⏬ tải hết → 🎛 chỉnh → ▶."
+            title="Nạp các file máy đang ở ô Nguồn vào bảng tập rồi chạy NGAY các bước còn thiếu (tuần tự từng tập). Chỉ cho video gốc có sẵn trên máy; muốn 🎛 chỉnh trước thì 📥 rồi ▶.">⏩ Nạp file máy &amp; chạy ngay</button>
     <span class="hint">Từng bước:</span>
     <button name="action" value="translate"{{ fa | safe }} title="Chạy tập đã tick; chưa tick thì lấy ô Nguồn (tự nhận diện nếu cần), ô trống thì lấy tập đủ điều kiện. Dịch → input.docx → SEO rồi dừng.">🌐 ② Dịch + input.docx + SEO</button>
     <span class="hint">②: ưu tiên tập đã tick; chưa tick thì chạy các link/file trong ô Nguồn,
@@ -27,9 +33,9 @@
   {# Home: đoạn giải thích dài thu lại thành một dòng bấm-để-mở — để nguyên thì cột
      nút cao gấp mấy lần bảng tập bên cạnh, dưới bảng trống một khoảng lớn. #}
   {% if bform %}<details class="hintmore"><summary>ℹ️ Các nút này chạy thế nào</summary>{% endif %}
-  <p class="hint">⏩ nạp trước các link/file đang nằm trong ô Nguồn vào bảng tập
+  <p class="hint">⏩ nạp trước các file đang nằm trong ô Nguồn vào bảng tập
      (dòng “⏳ đã nạp” — ghi vào manifest nên tắt server không mất, bỏ bằng 🗑; nút
-     ⏩ cạnh 📂 ở ô Nguồn cũng chính là nút này), rồi tự dò tập đang dở (vd đã dịch
+     ⏩ cạnh 📂 ở ô Nguồn cũng chính là nút này; 📥 ở đó thì chỉ nạp), rồi tự dò tập đang dở (vd đã dịch
      xong) và chạy nốt các bước còn thiếu, TUẦN TỰ TỪNG TẬP: mỗi tập là MỘT việc chạy trọn
      ① tải video/audio → ② nhận diện tiếng Trung → ③ dịch → input.docx → SEO → ④ thumbnail
      → giọng + video (→ đăng) rồi mới sang tập sau; tập nào lỗi ở bước nào thì dừng tập đó,
@@ -37,6 +43,11 @@
      và Short theo các ô tạo video đang bật; video có sẵn nhưng CỤT (ffmpeg bị ngắt giữa chừng)
      được dựng lại chứ không đem đăng; đã dựng đủ mà chưa đăng YouTube thì tiếp tục đăng khi
      bật “tự động đăng” (hàng đợi đăng riêng, không chờ các tập đang dựng).
+     ▶ chạy đúng như vậy cho các tập ĐÃ NẠP (bỏ qua ô Nguồn) — bấm sau khi 🎛 chỉnh trước xong.
+     ⏬ chỉ nạp link và TẢI video/audio của mọi tập có link (mỗi tập một việc tải, đóng app
+     Bili23 sau đợt), không chạy gì thêm — link đã xoá/sai mã lộ ngay ở đợt tải (hàng đợi tạm
+     dừng, đổi link rồi bấm lại); tải xong 🎛 từng tập rồi ▶. ⏩ chỉ sáng khi ô Nguồn toàn file
+     có sẵn trên máy: nạp rồi chạy ngay, không chờ chỉnh.
      Facebook còn thiếu cũng chạy tiếp khi bật tự động đăng Facebook;
      đăng bù Short riêng thì cần tick tập.
      Nút ② chạy dịch → input.docx → SEO; chưa tick thì dùng ô Nguồn và tự nhận diện

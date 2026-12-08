@@ -69,6 +69,23 @@ chưa tải…) → ghi cảnh báo rồi ghép clip theo “Nguồn clip ngang�
 đưa thẳng đường dẫn video (`ngang_source_video`), còn nút ▶ Dựng lại / GUI tra
 `batch_manifest.json` theo thư mục tập (`gui.nguon_video_cua_tap`).
 
+**🎛 Chỉnh trước video nguồn theo tập** (nút 🎛 ở từng dòng bảng tập, 08/12/2026 — user:
+"sau khi tải có thể ấn xem trước mỗi video và chèn icon che đi vào video gốc, các icon giống
+bên myvideo; chỉnh phóng to và lật"): nút chỉ bật khi video nguồn đã có trên máy (sau ⏬ Nạp
+link & tải hết trước, hoặc tải ở bước ①; dòng ⏳ chưa có thư mục cũng mở được). Bấm → khung
+`_chinhtruoc.html` nạp vào `#chinhtruoc` dưới bảng: phát thẳng file nguồn (`/chinhtruoc/nguon`),
+thanh 🔎 phóng (100–200 %), ô ↔ lật, bộ **hình dán** LIVE / ĐĂNG KÝ KÊNH (cùng bộ vẽ
+`myvideo/hinhdan_thietke.py`, PNG ở `myvoice/hinhdan/`, tên kênh mặc định "Mimi Audio", 🎨 Vẽ
+lại mẫu đổi tên; bỏ thêm PNG vào thư mục là dùng được) kéo thả / kéo góc đổi cỡ. 💾 ghi RIÊNG
+cho tập vào `myvoice/chinh_truoc.json` (`scripts/video_chinhtruoc.py`); 📌 **Lưu làm mặc định**
+(09/12/2026, `/chinhtruoc/macdinh` → khoá `_mac_dinh`, hình dán nhớ cỡ video `kw×kh` để dời theo tỷ lệ)
+ghi cài đặt đang hiện cho MỌI tập chưa 💾 riêng: mở khung lên là thấy sẵn, dựng video theo đây. Thứ tự áp:
+riêng tập > 📌 mặc định > ô chung (`vct.hieu_luc`); không còn nút ↺ về cài đặt chung.
+Lúc dựng video ngang với 🎞 bật, `gui.run_tts` gọi `vct.ap_dung_cho_tap` → bản riêng đè số
+chung của ô 🔎 / ↔, hình dán truyền `source_sticker` cho `video_khung.build_video` (dán sau
+hflip, trước phóng — toạ độ px video gốc, bản dọc từ `YOUTUBE_goc.mp4` cũng có). 🎞 đang tắt
+thì khung cảnh báo và có ô "bật 🎞 khi bấm 💾". Test: `tests/test_chinh_truoc_tap.py`.
+
 **Ô “Tải Bilibili”** (cạnh Model + Tốc độ ở khối Nguồn và trang Nhận diện, 05/11/2026;
 khoá `bili_quality` trong `taogiong_pipeline.json`, mức ở `gui.BILI_QUALITIES`): mức
 video khi tải link Bilibili qua app Bili23 — `Cao nhất` (mặc định, như trước) / 1080P /
@@ -86,6 +103,34 @@ có link) *Đóng app Bili23 (nếu bộ tải tự mở)* = `video_taibilibili.
 hay PID đã cấp lại thì để nguyên; đóng êm (WM_CLOSE) trước, 8 s còn sống mới ép. Đóng sau
 tập cuối chứ không sau từng tập (mở lại mất ~10 s). Chạy lẻ một tập (bước nhận diện tự
 tải) không tự đóng. Test: `myvoice/tests/test_dong_bili23.py`.
+
+**📂 Thêm từ máy** (ô Nguồn, 08/12/2026 — user: "ấn là mở cửa sổ lên cho tôi chọn, mở đi
+đâu cũng được"): bấm là mở **hộp Open của Windows** (mở sẵn ở Downloads, chọn nhiều file bằng
+Ctrl/Shift), không còn bảng liệt kê thư mục tải về tự vẽ trong trang. Trình duyệt không cho
+trang biết đường dẫn thật nên SERVER mở hộp qua tiến trình con `web/chon_tep.py` (như myvideo;
+route `POST /api/chon-tep`, mỗi lúc một hộp) rồi trả đường dẫn về, app.js thêm vào ô Nguồn
+(bỏ trùng, báo file đã chạy tập nào). Route cũ `/api/tep-nguon` đã bỏ. Test:
+`tests/test_chon_tep_web.py`.
+
+**Bốn nút nạp-chạy ở ô Nguồn / khối Chạy cho những tập đã tick** (09/12/2026, user: "⏬ sẽ
+không chạy; thêm nút nạp link local chưa chạy, đợi chỉnh xong có nút chạy mới chạy; ⏩ chỉ sáng
+khi dùng video gốc có sẵn của máy") — cùng `server._run_resume(che=…)`, bảng `server._CHE_NAP`:
+- **📥 Nạp vào bảng, chưa chạy** (`start=nap`, che `nap`): `core.register_sources` ghi manifest
+  (dòng ⏳ đã nạp), không xếp việc nào. File máy → 🎛 sáng ngay.
+- **⏬ Nạp link & tải hết (chưa chạy)** (`start`/`action=tai_truoc`, che `tai`; từ 08/12 tới 09/12
+  nút này còn xếp cả việc chạy phía sau): nạp link rồi CHỈ xếp "⏬ Tải tập N" (bước `tai` của
+  runner, đã có file thì bộ tải bỏ qua) cho mọi tập có link còn thiếu nhận diện, đóng Bili23 sau
+  đợt; KHÔNG xếp việc chạy. Link đã xoá/sai mã → mã 76 → hàng đợi tạm dừng, đổi link bấm ⏬ lại;
+  app Bili23 lỗi (token/401, mã 75) cũng chỉ tạm dừng. Tải xong 🎛 từng tập → 💾 → ▶.
+- **▶ Chạy các tập đã nạp** (`action=chay_da_nap`, che `da_nap`): bỏ qua ô Nguồn, xếp tập đã tick
+  (không tick = mọi tập còn việc) TUẦN TỰ từng tập các bước còn thiếu; tập có link chưa tải thì
+  bước `tai` đứng đầu việc, đóng Bili23 sau tập cuối.
+- **⏩ Nạp file máy & chạy ngay** (`start`/`action=resume`, che `chay`): như ▶ nhưng nạp ô Nguồn
+  trước; chỉ cho nguồn CÓ SẴN trên máy — app.js (`capNhatNutResume`) tắt nút khi ô trống hoặc có
+  link, server gặp link cũng từ chối và chỉ đường ⏬ → 🎛 → ▶.
+Ô ⏸ "tải xong thì dừng chờ" và việc `dung_cho_chinh_step`/`runner.pause_cho` (sáng 09/12) đã gỡ
+vì ⏬ không còn chạy gì sau đợt tải. Test: `tests/test_web_resume.py` (TaiTruocTests) và
+`tests/test_dung_loi_link.py` (on_fail).
 
 **⏩ Chạy tiếp = TUẦN TỰ TỪNG TẬP** (09/11/2026, user chốt — thay cho cách xếp 4 đợt
 17/10–08/11): mỗi tập còn việc là MỘT việc trong hàng đợi chạy trọn các bước còn thiếu

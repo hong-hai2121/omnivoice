@@ -33,6 +33,7 @@ for _p in (str(REPO_ROOT), str(SCRIPTS_DIR), str(YOUTUBE_DIR), str(TRINHDUYET_DI
         sys.path.insert(0, _p)
 
 import amain_taogiong_gui as gui   # noqa: E402  (phải sau khi vá sys.path)
+import video_chinhtruoc as vct     # noqa: E402  🎛 chỉnh trước video nguồn theo tập (08/12/2026)
 
 # ── Re-export các hằng dùng nhiều, để phần web không phải gọi gui.X khắp nơi ─
 SCRIPT_DIR   = gui.SCRIPT_DIR       # myvoice/kịch_bản
@@ -1079,6 +1080,8 @@ def episode_rows() -> list[dict]:
                                        "updated": entry.get("updated", "")}
 
     build_keys = ["recognize", "translate", "input", "seo", "thumbnail", *tts_output_steps()]
+    # 🎛 Chỉnh trước riêng tập (08/12/2026): tập nào đã có bản ghi → nút 🎛 ở bảng đánh dấu.
+    ct_rieng = vct.tat_ca()
     rows = []
     for folder in gui.episode_dirs():
         ep = gui.episode_of(folder.name)
@@ -1095,6 +1098,10 @@ def episode_rows() -> list[dict]:
             "title": folder.name.split(" - ", 1)[1] if " - " in folder.name else "",
             "source": info.get("source", ""),
             "updated": info.get("updated", ""),
+            # 🎛 video nguồn ĐÃ CÓ trên máy (Downloads/<mã BV>.mp4 hoặc file video chọn từ máy)
+            # → nút 🎛 Chỉnh trước ở bảng mở được; "" = chưa tải / nguồn chỉ có tiếng.
+            "nguon_video": nguon_video_str(info.get("source", "")),
+            "ct_rieng": ep in ct_rieng,
             "steps": steps,
             # Đoạn còn "(trống)" trong gemini_result.docx → nhãn "n trống" ở cột Dịch
             # và danh sách tập cho nút 🔁 Dịch lại đoạn (Trống).
@@ -1127,11 +1134,48 @@ def episode_rows() -> list[dict]:
         rows.append({
             "episode": ep, "name": "", "folder": "", "title": "",
             "source": entry.get("source", key), "updated": entry.get("updated", ""),
+            # ⏬ Tải hết trước: video đã về máy dù tập chưa có thư mục → 🎛 vẫn mở được.
+            "nguon_video": nguon_video_str(entry.get("source", key)),
+            "ct_rieng": ep in ct_rieng,
             "steps": dict(no_steps), "trong": [], "do": [], "co_dich": False,
             "done_count": 0, "total_steps": len(build_keys), "cho": True,
         })
     rows.sort(key=lambda r: int(r["episode"]), reverse=True)
     return rows
+
+
+def nguon_video_str(source: str) -> str:
+    """Nguồn của tập → đường dẫn video ĐÃ CÓ trên máy ("" = chưa có / chỉ có tiếng).
+    Không tải gì; chỉ kiểm file (gui.nguon_video_path)."""
+    if not (source or "").strip():
+        return ""
+    try:
+        p, _ly_do = gui.nguon_video_path(source)
+    except Exception:
+        return ""
+    return str(p) if p else ""
+
+
+def nguon_video_cua_so_tap(episode: str) -> tuple[Path | None, str]:
+    """Số tập → (video nguồn đã tải, "") hay (None, lý do) — tra manifest theo số tập (kể cả
+    link mới nạp ⏬ chưa có thư mục). Cho khung 🎛 Chỉnh trước."""
+    ep = vct.chuan_ep(episode)
+    if not ep:
+        return None, f"số tập không hợp lệ: {episode!r}"
+    ly_do = f"tập {ep} không có trong bảng (manifest)"
+    hits = []
+    for key, entry in gui.load_manifest().items():
+        if not isinstance(entry, dict):
+            continue
+        if str(entry.get("episode", "")).strip().zfill(2) != ep:
+            continue
+        # Mục có thư mục (đã chạy) xếp trước mục chỉ mới nạp link.
+        hits.insert(0 if entry.get("folder") else len(hits), entry.get("source") or key)
+    for src in hits:
+        p, ly_do = gui.nguon_video_path(src)
+        if p:
+            return p, ""
+    return None, ly_do
 
 
 def episode_folder(episode: str) -> Path | None:
@@ -1561,13 +1605,22 @@ def tts_settings() -> tuple[dict | None, str]:
 
 
 # ── Đăng YouTube ────────────────────────────────────────────────────────────
-def upload_slots_text(default: str = "08:00 & 18:00") -> str:
-    """Các khung giờ đăng, lấy từ dang_video_youtube.UPLOAD_SLOTS (nguồn duy nhất)."""
+def upload_slots_text(default: str = "08:00 & 12:00 & 18:00") -> str:
+    """Các khung giờ đăng đang cài (ô ⏰ khối Đăng YouTube → dang_tudong.json), "08:00 & 12:00 & 18:00"."""
     try:
         import dang_video_youtube as yt
-        return " & ".join(f"{h:02d}:{m:02d}" for h, m in yt.UPLOAD_SLOTS)
+        return " & ".join(f"{h:02d}:{m:02d}" for h, m in yt.upload_slots())
     except Exception:
         return default
+
+
+def khung_gio_text(khung) -> list[str]:
+    """Chuỗi người gõ ở ô ⏰ ("8h, 12:00 18:00") → ["08:00", "12:00", "18:00"] để lưu."""
+    try:
+        import dang_tap_youtube as up
+        return up.khung_gio_text(khung)
+    except Exception:
+        return ["08:00", "12:00", "18:00"]
 
 
 def _yt_module() -> tuple[object | None, str]:
@@ -1661,7 +1714,7 @@ def refresh_channel() -> tuple[dict | None, str]:
     """Đọc lại kênh + video đã hẹn giờ (nạp cache cho việc xếp lịch đăng).
 
     → (thông tin kênh, lỗi). Gọi TRƯỚC khi xếp việc đăng, để biết đăng lên kênh nào
-    và để khung giờ 08:00/18:00 không đè lên lịch sẵn có.
+    và để khung giờ đăng (ô ⏰) không đè lên lịch sẵn có.
     """
     ok, err = upload_check()
     if not ok:

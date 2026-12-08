@@ -117,7 +117,11 @@ class KhungGioTest(unittest.TestCase):
         self.assertEqual(dt.khung_ke_tiep(datetime(2026, 10, 30, 17, 30), [], ["08:00", "18:00"], 60),
                          datetime(2026, 10, 31, 8, 0))
         # khung hỏng → mặc định 08:00/18:00; khung lạ hợp lệ thì dùng
-        self.assertEqual(dt.parse_khung_gio(["x", "25:00"]), [(8, 0), (18, 0)])
+        self.assertEqual(dt.parse_khung_gio(["x", "25:00"]), [(8, 0), (12, 0), (18, 0)])   # mặc định 3 khung (08/12/2026)
+        # cau_hinh.json không còn khung_gio → đọc ô ⏰ trên web (dang_tudong.json); khoá cũ còn thì thắng.
+        with patch.object(dt.up, "load_settings", return_value={"khung_gio": ["06:00", "21:00"]}):
+            self.assertEqual(dt.khung_gio_cua({}), ["06:00", "21:00"])
+            self.assertEqual(dt.khung_gio_cua({"khung_gio": ["08:00"]}), ["08:00"])
         self.assertEqual(dt.khung_ke_tiep(now, [], ["12:30"], 60), datetime(2026, 10, 30, 12, 30))
 
     def test_gio_da_hen_local_doc_bien_nhan(self):
@@ -192,7 +196,7 @@ class FileVaNoiDungTest(unittest.TestCase):
 
     def test_ke_hoach_youtube(self):
         f = _tap(self.tmp)
-        cfg = dict(trinhduyet.DEFAULT_CONFIG)
+        cfg = dict(trinhduyet.DEFAULT_CONFIG, khung_gio=["08:00", "18:00"])   # test giữ nếp 2 khung cũ
         with patch.object(dt.up, "load_settings", return_value={"privacy": "schedule", "made_for_kids": False, "contains_ai": True}):
             plan = dt.ke_hoach_youtube(f, "156", BLOCKS, cfg, now=datetime(2026, 10, 30, 10, 0), taken=[])
         self.assertEqual(plan["bo_qua"], "")
@@ -210,7 +214,7 @@ class FileVaNoiDungTest(unittest.TestCase):
 
     def test_ke_hoach_tiktok(self):
         f = _tap(self.tmp)
-        cfg = dict(trinhduyet.DEFAULT_CONFIG)
+        cfg = dict(trinhduyet.DEFAULT_CONFIG, khung_gio=["08:00", "18:00"])   # test giữ nếp 2 khung cũ
         plan = dt.ke_hoach_tiktok(f, "156", BLOCKS, cfg, now=datetime(2026, 10, 30, 10, 0), taken=[])
         self.assertEqual(plan["bo_qua"], "")
         self.assertEqual(plan["video"].name, "facebook.mp4")
@@ -239,6 +243,7 @@ class LuongDangTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.f = _tap(self.tmp)
         self.cfg = json.loads(json.dumps(trinhduyet.DEFAULT_CONFIG))
+        self.cfg["khung_gio"] = ["08:00", "18:00"]        # test giữ nếp 2 khung cũ (mặc định nay 3 khung)
         self.log_lines = []
         self.goi = []
         p = patch.object(trinhduyet, "ket_noi", side_effect=lambda cfg, name, log=None: (None, _PageGia()))

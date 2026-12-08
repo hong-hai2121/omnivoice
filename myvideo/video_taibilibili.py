@@ -72,7 +72,73 @@ MUC_VIDEO = {"360P": 16, "480P": 32, "720P": 64, "1080P": 80, "AI": 100,
 
 
 class ThatBai(Exception):
-    """Lỗi có lời giải thích sẵn cho người dùng — in ra rồi exit 1."""
+    """Lỗi có lời giải thích sẵn cho người dùng — in ra rồi exit theo LOẠI lỗi (09/12/2026):
+    "link" (video đã xoá/sai mã/chỉ hội viên → mã 2: đổi link), "app" (app Bili23 không
+    chạy / token / MCP tắt → mã 3: sửa app rồi chạy lại, link vẫn tốt), "khac" (tải dở,
+    hết giờ… → mã 1). Trước đây mọi lỗi đều mã 1 nên hàng đợi myvoice gọi lỗi token là
+    "link đã xoá" và bỏ luôn việc của tập."""
+
+    def __init__(self, msg: str, loai: str = "khac"):
+        super().__init__(msg)
+        self.loai = loai if loai in MA_THOAT else "khac"
+
+
+MA_THOAT = {"khac": 1, "link": 2, "app": 3}
+DPAPI_PREFIX = "dpapi:v1:"
+# Entropy của Bili23 (src/util/common/secret/dpapi.py) — bản app từ 12/2026 mã hoá mcp_token
+# bằng DPAPI của Windows; không có đúng chuỗi này thì CryptUnprotectData không mở được.
+_DPAPI_ENTROPY = b"Bili23 Downloader/config-secret"
+
+
+def _dpapi(func_name: str, data: bytes) -> bytes:
+    """CryptProtectData / CryptUnprotectData với entropy của Bili23 (chỉ Windows, user này)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class DataBlob(ctypes.Structure):
+        _fields_ = (("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char)))
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    func = getattr(crypt32, func_name)
+    func.argtypes = (ctypes.POINTER(DataBlob), ctypes.c_void_p, ctypes.POINTER(DataBlob),
+                     ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(DataBlob))
+    func.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    def blob(raw: bytes):
+        buf = ctypes.create_string_buffer(raw, len(raw))
+        return buf, DataBlob(len(raw), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+
+    _b1, d_in = blob(data)
+    _b2, d_ent = blob(_DPAPI_ENTROPY)
+    d_out = DataBlob()
+    if not func(ctypes.byref(d_in), None, ctypes.byref(d_ent), None, None, 0x01, ctypes.byref(d_out)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.string_at(d_out.pbData, d_out.cbData)
+    finally:
+        kernel32.LocalFree(d_out.pbData)
+
+
+def giai_ma_token(token: str) -> str:
+    """mcp_token trong config → token thật. Bản app cũ lưu chữ thường → trả nguyên; bản mới
+    lưu "dpapi:v1:<base64>" → giải mã DPAPI (chỉ mở được trên đúng máy + đúng user)."""
+    if not token.startswith(DPAPI_PREFIX):
+        return token
+    import base64
+    try:
+        return _dpapi("CryptUnprotectData", base64.b64decode(token[len(DPAPI_PREFIX):])).decode("utf-8")
+    except Exception as e:                        # noqa: BLE001 — base64 hỏng / DPAPI từ chối / không phải Windows
+        raise ThatBai(f"Không giải mã được mcp_token (dpapi) trong config app Bili23: {e}\n"
+                      "   → Mở app → Cài đặt → MCP → tạo token mới rồi chạy lại.", loai="app")
+
+
+def ma_hoa_token(token: str) -> str:
+    """Ngược với giai_ma_token — chỉ để test tự tạo config như app ghi."""
+    import base64
+    return DPAPI_PREFIX + base64.b64encode(_dpapi("CryptProtectData", token.encode("utf-8"))).decode("ascii")
 
 
 def chuan_chat_luong(s) -> str:
@@ -111,14 +177,16 @@ def doc_cau_hinh() -> tuple[str, str]:
         mcp = json.loads(CFG_PATH.read_text(encoding="utf-8"))["MCP"]
     except (OSError, KeyError, ValueError) as e:
         raise ThatBai(f"Không đọc được cấu hình app Bili23 ({CFG_PATH}): {e}\n"
-                      "   → Mở app Bili23 Downloader ít nhất một lần cho nó tự tạo.")
+                      "   → Mở app Bili23 Downloader ít nhất một lần cho nó tự tạo.", loai="app")
     if not mcp.get("mcp_enabled"):
         raise ThatBai("App Bili23 đang TẮT MCP server.\n"
-                      "   → Mở app → Cài đặt → MCP → bật lên rồi chạy lại.")
-    port, token = mcp.get("mcp_port", 23330), mcp.get("mcp_token", "")
+                      "   → Mở app → Cài đặt → MCP → bật lên rồi chạy lại.", loai="app")
+    port, token = mcp.get("mcp_port", 23330), str(mcp.get("mcp_token", "") or "")
     if not token:
-        raise ThatBai("Config app chưa có mcp_token — mở app (nó tự sinh token) rồi chạy lại.")
-    return f"http://127.0.0.1:{port}/mcp", token
+        raise ThatBai("Config app chưa có mcp_token — mở app (nó tự sinh token) rồi chạy lại.",
+                      loai="app")
+    # 09/12/2026: app lưu token mã hoá "dpapi:v1:…" → gửi nguyên chuỗi là 401 cả ngày.
+    return f"http://127.0.0.1:{port}/mcp", giai_ma_token(token)
 
 
 def rpc(url: str, token: str, method: str, params: dict | None = None,
@@ -138,23 +206,26 @@ def rpc(url: str, token: str, method: str, params: dict | None = None,
             data = json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise ThatBai("App Bili23 từ chối token (401) — app đang chạy với token "
-                          "khác trong config. Đóng app mở lại rồi chạy lại bước này.")
-        raise ThatBai(f"MCP Bili23 trả lỗi HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}")
+            raise ThatBai("App Bili23 từ chối token (401) — token trong config không khớp với "
+                          "app đang chạy. Đóng app mở lại (hoặc Cài đặt → MCP → tạo token mới) "
+                          "rồi chạy lại bước này. Link KHÔNG hỏng.", loai="app")
+        raise ThatBai(f"MCP Bili23 trả lỗi HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:300]}",
+                      loai="app")
     if data.get("error"):
-        raise ThatBai(f"MCP Bili23 báo lỗi: {data['error'].get('message', data['error'])}")
+        raise ThatBai(f"MCP Bili23 báo lỗi: {data['error'].get('message', data['error'])}", loai="app")
     return data.get("result") or {}
 
 
 def goi_tool(url: str, token: str, name: str, arguments: dict,
-             timeout: float = 120.0) -> dict:
-    """tools/call → structuredContent; tool báo isError thì ném lời nhắn của nó."""
+             timeout: float = 120.0, loai_loi: str = "khac") -> dict:
+    """tools/call → structuredContent; tool báo isError thì ném lời nhắn của nó (loại lỗi
+    `loai_loi` — parse_url hỏng là tại LINK, các tool khác là lỗi lúc tải)."""
     res = rpc(url, token, "tools/call", {"name": name, "arguments": arguments},
               timeout=timeout)
     if res.get("isError"):
         text = " ".join(c.get("text", "") for c in res.get("content", [])
                         if c.get("type") == "text").strip()
-        raise ThatBai(f"[{name}] {text or 'tool báo lỗi không lời nhắn'}")
+        raise ThatBai(f"[{name}] {text or 'tool báo lỗi không lời nhắn'}", loai=loai_loi)
     return res.get("structuredContent") or {}
 
 
@@ -178,7 +249,7 @@ def mo_app() -> None:
     main = BBDOWN_DIR / "src" / "main.py"
     if not pyw.is_file() or not main.is_file():
         raise ThatBai(f"Không thấy app Bili23 ở {BBDOWN_DIR} (đặt OMNI_BBDOWN_DIR "
-                      "nếu để chỗ khác) — mở app bằng tay rồi chạy lại.")
+                      "nếu để chỗ khác) — mở app bằng tay rồi chạy lại.", loai="app")
     print("🚀 App Bili23 chưa mở — đang mở giúp…", flush=True)
     proc = subprocess.Popen([str(pyw), str(main)], cwd=str(BBDOWN_DIR),
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -290,7 +361,8 @@ def chon_tap(kq: dict) -> tuple[str, str]:
     chỉ phần nào thì bắt người dùng chọn — tải bừa tập đầu dễ sai ý."""
     eps = kq.get("episodes") or []
     if not eps:
-        raise ThatBai("Link không ra tập nào tải được (video hỏng / chỉ dành cho hội viên?).")
+        raise ThatBai("Link không ra tập nào tải được (video hỏng / chỉ dành cho hội viên?).",
+                      loai="link")
     muc_tieu = kq.get("link_target_episode_id")
     if muc_tieu:
         ep = next((e for e in eps if e.get("episode_id") == muc_tieu), None)
@@ -301,7 +373,7 @@ def chon_tap(kq: dict) -> tuple[str, str]:
     vi_du = " · ".join(e.get("title", "?") for e in eps[:4])
     raise ThatBai(f"Link ra {len(eps)} tập ({vi_du}…) mà không chỉ rõ tập nào — "
                   "dán link của ĐÚNG tập muốn tải (bấm vào tập đó trên web "
-                  "Bilibili rồi copy link có ?p=…).")
+                  "Bilibili rồi copy link có ?p=…).", loai="link")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -341,7 +413,7 @@ def main(argv: list[str] | None = None) -> int:
         mo_app()
         if not cho_mcp(url, token, han=args.cho_app):
             raise ThatBai(f"Mở app rồi mà {args.cho_app:g}s chưa thấy MCP lên — "
-                          "mở app Bili23 bằng tay, nhìn xem có báo lỗi gì không.")
+                          "mở app Bili23 bằng tay, nhìn xem có báo lỗi gì không.", loai="app")
 
     dn = goi_tool(url, token, "get_login_status", {})
     # Chỉ đáng nhắc khi đang xin bản cao nhất: mức thấp (360P…) không cần đăng nhập.
@@ -350,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
               "nhưng chất lượng có thể bị giới hạn. Mở app đăng nhập lại để có bản "
               "cao nhất.", flush=True)
 
-    kq = goi_tool(url, token, "parse_url", {"url": args.url}, timeout=180.0)
+    kq = goi_tool(url, token, "parse_url", {"url": args.url}, timeout=180.0, loai_loi="link")
     ep_id, tieu_de = chon_tap(kq)
     chat_luong = (kq.get("available") or {}).get("video_quality") or []
     print(f"🎬 {tieu_de or '(không rõ tiêu đề)'}"
@@ -429,6 +501,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except ThatBai as e:
         print(f"❌ {e}", flush=True)
-        sys.exit(1)
+        sys.exit(MA_THOAT[e.loai])        # 2 = tại link · 3 = tại app Bili23 · 1 = khác
     except KeyboardInterrupt:
         sys.exit(130)

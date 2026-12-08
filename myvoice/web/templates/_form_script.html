@@ -12,12 +12,19 @@
       <h2>Nguồn</h2>
       <span class="phead-gap"></span>
       <button type="button" class="small" id="srcAdd">📂 Thêm từ máy</button>
-      {# ⏩ (17/10/2026): nạp link trong ô vào bảng tập rồi chạy logic "⏩ Chạy tiếp các
-         bước còn thiếu" (hai lượt). type=button + JS gọi nút submit ẩn ở cuối form
-         (#srcRunSubmit): đặt submit thật ở đây thì nó thành nút mặc định của form —
-         bấm Enter ở ô "Số tập" hoá ra chạy ⏩ thay vì 🎙 như trước. #}
-      <button type="button" class="small primary" id="srcRun"
-              title="Nạp các link/file trong ô vào bảng tập (giữ được khi tắt server) rồi chạy các bước còn thiếu theo bốn đợt, mỗi đợt làm hết mọi tập: ① tải video/audio → ② nhận diện → ③ dịch + input.docx + SEO → ④ thumbnail + giọng + video (→ đăng)">⏩ Nạp link &amp; chạy tiếp</button>
+      {# Bốn nút nạp-chạy (09/12/2026, user: "⏬ sẽ không chạy; thêm nút nạp link local chưa chạy,
+         đợi chỉnh xong có nút chạy mới chạy; ⏩ chỉ sáng khi dùng video gốc có sẵn của máy"):
+         📥 nạp vào bảng chưa chạy · ⏬ nạp link & tải hết (chỉ tải) · ⏩ nạp file máy & chạy ngay
+         (app.js tắt nút khi ô Nguồn trống hoặc có link; server cũng từ chối) · ▶ Chạy các tập đã
+         nạp ở khối "Chạy cho những tập đã tick" ngay dưới. Đều type=button + JS gọi nút submit ẨN
+         cuối form (#srcNapSubmit / #srcRunTaiSubmit / #srcRunSubmit): đặt submit thật ở đây thì nó
+         thành nút mặc định của form — bấm Enter ở ô "Số tập" hoá ra chạy thay vì 🎙 như trước. #}
+      <button type="button" class="small" id="srcNap"
+              title="Nạp các link/file trong ô vào bảng tập (dòng ⏳ đã nạp, giữ được khi tắt server) và KHÔNG chạy gì. File máy: nút 🎛 ở bảng sáng ngay để chỉnh trước; link: bấm ⏬ tải về đã. Chỉnh xong bấm ▶ Chạy các tập đã nạp.">📥 Nạp vào bảng, chưa chạy</button>
+      <button type="button" class="small primary" id="srcRunTai"
+              title="Nạp link vào bảng tập rồi CHỈ TẢI video/audio của mọi tập có link (mỗi tập một việc, đóng app Bili23 sau đợt tải) — KHÔNG nhận diện, KHÔNG dựng. Tải xong là nút 🎛 ở bảng tập sáng: xem trước video gốc, phóng to, lật, dán hình LIVE/ĐĂNG KÝ che logo, 💾 Lưu; xong bấm ▶ Chạy các tập đã nạp. Link đã xoá/sai mã lộ ngay: hàng đợi tạm dừng, đổi link rồi bấm ⏬ lại.">⏬ Nạp link &amp; tải hết (chưa chạy)</button>
+      <button type="button" class="small primary" id="srcRun" disabled data-title-tat="Chỉ sáng khi ô Nguồn toàn đường dẫn file CÓ SẴN trên máy (không có link tải về). Link thì bấm ⏬ tải hết → 🎛 chỉnh → ▶ Chạy các tập đã nạp."
+              title="Nạp các file trong ô vào bảng tập rồi chạy NGAY, tuần tự từng tập trọn các bước còn thiếu: nhận diện → dịch + input.docx + SEO → thumbnail + giọng + video (→ đăng). Chỉ cho video gốc có sẵn trên máy; muốn 🎛 chỉnh trước thì dùng 📥 rồi ▶.">⏩ Nạp file máy &amp; chạy ngay</button>
       <button type="button" class="small danger" id="srcClear">✕ Xoá ô nhập</button>
     </div>
     <label class="field">
@@ -174,8 +181,12 @@
             title="Nhớ model · tốc độ · các ô ⛓. Đổi ô nào cũng tự lưu; bấm nút chạy cũng lưu trước khi chạy.">💾 Lưu cài đặt</button>
     <span id="luunote-kichban" class="luunote"></span>
   </div>
-  {# Nút submit ẨN cho ⏩ ở đầu khối Nguồn (#srcRun, app.js gọi requestSubmit):
+  {# Nút submit ẨN cho 📥 / ⏬ / ⏩ ở đầu khối Nguồn (app.js gọi requestSubmit):
      đặt CUỐI form để không thành nút mặc định khi bấm Enter. #}
+  <button type="submit" name="start" value="nap" id="srcNapSubmit" hidden
+          tabindex="-1" aria-hidden="true"></button>
   <button type="submit" name="start" value="resume" id="srcRunSubmit" hidden
+          tabindex="-1" aria-hidden="true"></button>
+  <button type="submit" name="start" value="tai_truoc" id="srcRunTaiSubmit" hidden
           tabindex="-1" aria-hidden="true"></button>
 </form>

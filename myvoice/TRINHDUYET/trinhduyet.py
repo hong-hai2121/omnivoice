@@ -47,7 +47,9 @@ PROFILE_DEFAULTS = {
 
 DEFAULT_CONFIG = {
     "connect_timeout_sec": 60,
-    "khung_gio": ["08:00", "18:00"],   # khung giờ công bố mỗi ngày (giống API: 08:00 / 18:00)
+    # (khung giờ công bố mỗi ngày KHÔNG còn ở đây từ 08/12/2026 — chỉnh ở ô ⏰ khối "Đăng
+    #  YouTube" trên web, lưu YOUTUBE/dang_tudong.json, dùng chung với đường API. Khoá
+    #  "khung_gio" còn trong cau_hinh.json cũ vẫn được tôn trọng — xem dang_tap_trinhduyet.khung_gio_cua.)
     "short_sau_gio": 1,                # Short lên sau bản chính bấy nhiêu giờ (= dang_tap_youtube.SHORT_DELAY_HOURS)
     "tiktok_ban": "full",              # TikTok đăng bản nào: full = '[Full] …' dọc đầy đủ | ngan = tiktok.mp4
     "so_hashtag_tiktok": 6,            # TikTok chỉ lấy N hashtag đầu của mô tả

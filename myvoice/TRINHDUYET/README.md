@@ -47,8 +47,8 @@ ngay" / ô "⬆ tự động đăng" đều đi qua runner này (hàng đợi đ
 
 | Nền tảng | File | Tiêu đề / mô tả | Giờ |
 |---|---|---|---|
-| YouTube | `YOUTUBE.mp4` + `thumbnail<NN>.png`, rồi `short.mp4` | `core.seo_blocks` (đúng 3 nút Copy SEO) | khung 08:00/18:00 sau video lên lịch muộn nhất; Short +1 giờ |
-| TikTok | `[Full] …` / `facebook.mp4` (`tiktok_ban` = `full`) hoặc `tiktok.mp4` (`ngan`) | tiêu đề TikTok + 6 hashtag đầu của mô tả | khung 08:00/18:00 sau bài TikTok muộn nhất; chỉ trong 15 phút–10 ngày |
+| YouTube | `YOUTUBE.mp4` + `thumbnail<NN>.png`, rồi `short.mp4` | `core.seo_blocks` (đúng 3 nút Copy SEO) | khung giờ ô ⏰ trên web (mặc định 08:00/12:00/18:00) sau video lên lịch muộn nhất; Short +1 giờ |
+| TikTok | `[Full] …` / `facebook.mp4` (`tiktok_ban` = `full`) hoặc `tiktok.mp4` (`ngan`) | tiêu đề TikTok + 6 hashtag đầu của mô tả | cùng khung giờ ⏰ đó sau bài TikTok muộn nhất; chỉ trong 15 phút–10 ngày |
 
 Biên nhận: `youtube_upload.json` (cùng khuôn với đường API, thêm `"via": "studio"`) và
 `tiktok_upload.json`. Sau khi đăng YouTube, hai bản dọc được đổi tên như đường API

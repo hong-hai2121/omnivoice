@@ -2,5 +2,10 @@
   "category_id": "22",
   "privacy": "schedule",
   "made_for_kids": false,
-  "contains_ai": true
+  "contains_ai": true,
+  "khung_gio": [
+    "08:00",
+    "12:00",
+    "18:00"
+  ]
 }

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import core
-from .jobs import Step, fb_runner, log, upload_runner
+from .jobs import APP_LOI_CODE, Step, fb_runner, log, upload_runner  # noqa: F401 (APP_LOI_CODE: steps.APP_LOI_CODE)
 
 RUNNER = core.WEB_DIR / "runners" / "run_episode.py"
 RUNNER_TTS = core.WEB_DIR / "runners" / "run_tts.py"
@@ -40,6 +40,11 @@ SEO_SOFT_CODE = 78
 # nguồn đã xoá/sai mã → hàng đợi TẠM DỪNG ngay ở tập này thay vì chạy tiếp các tập sau
 # (cũng hỏng y vậy) rồi ⏻ tắt máy như "xong hết".
 LINK_HONG_CODE = 76
+# Mã "app Bili23 lỗi" (APP_LOI trong run_episode.py, 09/12/2026): token 401 (app lưu token
+# dpapi), app không mở được, MCP tắt… — link vẫn tốt. Hàng đợi cũng tạm dừng (tập nào tải
+# cũng hỏng y vậy) nhưng lời báo bảo sửa APP, và việc còn lại của tập KHÔNG bị bỏ.
+# (APP_LOI_CODE = 75 import từ jobs.py — một nơi khai báo)
+PAUSE_CODES = (LINK_HONG_CODE, APP_LOI_CODE)
 
 # Bước hiện trên giao diện → (nhãn, danh sách bước của runner)
 STEP_CHOICES = [
@@ -305,14 +310,15 @@ def build_steps(step_keys: list[str], source: str = "", episode: str = "",
                           # đoạn): kết quả hợp lệ của một chốt an toàn, không phải sự cố.
                           soft_fail_codes=(STOP_CODE,) if go_on else (STOP_CODE, SEO_SOFT_CODE),
                           continue_codes=(SEO_SOFT_CODE,) if go_on else (),
-                          pause_codes=(LINK_HONG_CODE,),
+                          pause_codes=PAUSE_CODES,
                           on_success=on_success))
     return steps, ""
 
 
 def resume_step(missing: list[str], source: str, episode: str,
                 upload: bool = False, require: list[str] | None = None,
-                label: str = "", continue_on_fail: bool = False) -> tuple[Step | None, str]:
+                label: str = "", continue_on_fail: bool = False,
+                on_fail=None, on_fail_codes=None) -> tuple[Step | None, str]:
     """MỘT bước chạy LIỀN MẠCH các bước còn thiếu của một tập → (Step, lỗi).
 
     Gộp cả chuỗi vào một lần gọi runner (--steps "a,b,c") thay vì mỗi bước một
@@ -347,8 +353,9 @@ def resume_step(missing: list[str], source: str, episode: str,
     # mới trả STOP_CODE (có dựng video) hoặc SEO_SOFT_CODE (chỉ SEO/thumbnail).
     return Step(label=label, argv=argv, cwd=str(core.SCRIPTS_DIR),
                 env=core.subprocess_env(), soft_fail_codes=(STOP_CODE, SEO_SOFT_CODE),
-                pause_codes=(LINK_HONG_CODE,),
-                continue_on_fail=continue_on_fail, on_success=on_success), ""
+                pause_codes=PAUSE_CODES,
+                continue_on_fail=continue_on_fail, on_success=on_success,
+                on_fail=on_fail, on_fail_codes=on_fail_codes), ""
 
 
 def resume_steps(missing: list[str], source: str, episode: str,

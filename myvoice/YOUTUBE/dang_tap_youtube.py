@@ -5,7 +5,7 @@ dang_tap_youtube.py — Đăng video YouTube của MỘT THƯ MỤC TẬP (kịc
 Cầu nối giữa quy trình tổng (scripts/amain_taogiong_gui.py) và lớp gọi API
 (dang_video_youtube.py):
   • tìm YOUTUBE.mp4 + thumbnail<NN>.png của tập,
-  • xếp giờ đăng vào khung 08:00 / 18:00 còn trống kế tiếp,
+  • xếp giờ đăng vào khung giờ còn trống kế tiếp (ô ⏰ trên web, mặc định 08:00 / 12:00 / 18:00),
   • gọi upload_video rồi ghi kết quả ra youtube_upload.json trong thư mục tập,
   • đăng kèm YouTube Short (short.mp4) hẹn sau bản chính 1 giờ — xem upload_short.
 
@@ -59,12 +59,42 @@ ALLOW_DUP_TITLE = os.environ.get(ALLOW_DUP_TITLE_ENV, "").strip().lower() in (
 # settings.json của app đăng tay — file đó nhớ cả tiêu đề/mô tả của lần đăng gần
 # nhất, trộn vào đây thì mỗi lần đăng tay lại đổi luôn cấu hình chạy tự động.
 SETTINGS_FILE = Path(__file__).resolve().parent / "dang_tudong.json"
+# ⏰ KHUNG GIỜ ĐĂNG mỗi ngày — 08/12/2026 (user): 3 tập/ngày, thêm 12:00; chỉnh ở ô ⏰ khối
+# "Đăng YouTube" trên web (lưu vào dang_tudong.json). Đây là NGUỒN DUY NHẤT: đường API
+# (dang_video_youtube.upload_slots), đường trình duyệt (TRINHDUYET, cả TikTok) và chữ gợi ý
+# trên GUI/web đều đọc từ đây — cau_hinh.json của TRINHDUYET không còn khoá khung_gio.
+KHUNG_GIO_MAC_DINH = ["08:00", "12:00", "18:00"]
 DEFAULTS = dict(
     category_id="22",        # Người & Blog
     privacy="schedule",      # schedule = riêng tư tới giờ hẹn | public | unlisted
     made_for_kids=False,     # video có phải làm cho trẻ em không
     contains_ai=True,        # khai báo nội dung do AI tạo (kênh dùng giọng TTS)
+    khung_gio=list(KHUNG_GIO_MAC_DINH),
 )
+_GIO_RE = re.compile(r"^(\d{1,2})[:hH](\d{2})?$")
+
+
+def parse_khung_gio(khung) -> list[tuple[int, int]]:
+    """Khung giờ → [(8, 0), (12, 0), (18, 0)] sắp xếp, bỏ trùng/hỏng. Nhận list hoặc chuỗi
+    người gõ trên web: "08:00, 12:00, 18:00" / "8h 12h 18h30" (ngăn bằng phẩy, chấm phẩy,
+    khoảng trắng, & hay /). Không còn mục nào hợp lệ → KHUNG_GIO_MAC_DINH."""
+    items = re.split(r"[,;&/\s]+", khung) if isinstance(khung, str) else list(khung or [])
+    out = set()
+    for s in items:
+        m = _GIO_RE.match(str(s).strip())
+        if m and 0 <= int(m.group(1)) < 24 and 0 <= int(m.group(2) or 0) < 60:
+            out.add((int(m.group(1)), int(m.group(2) or 0)))
+    return sorted(out) or [tuple(int(x) for x in s.split(":")) for s in KHUNG_GIO_MAC_DINH]
+
+
+def khung_gio_text(khung) -> list[str]:
+    """Dạng lưu/hiện: ["08:00", "12:00", "18:00"]."""
+    return [f"{h:02d}:{m:02d}" for h, m in parse_khung_gio(khung)]
+
+
+def upload_slots() -> list[tuple[int, int]]:
+    """Khung giờ đăng đang cài (đọc dang_tudong.json mỗi lần — web vừa lưu là có hiệu lực)."""
+    return parse_khung_gio(load_settings().get("khung_gio"))
 PRIVACY_LABELS = {
     "schedule": "Hẹn giờ (riêng tư tới giờ rồi tự công khai)",
     "public": "Công khai ngay",
@@ -293,7 +323,7 @@ def _current_channel_id():
 
 
 def upload_episode(folder, episode, blocks, log, progress_cb=None):
-    """Đăng video của 1 tập, hẹn giờ vào khung trống kế tiếp (08:00 / 18:00).
+    """Đăng video của 1 tập, hẹn giờ vào khung trống kế tiếp (ô ⏰ trên web, mặc định 08:00 / 12:00 / 18:00).
 
     blocks: {'title', 'desc', 'tags'} đã chuẩn hoá; 'tags' là chuỗi ngăn dấu phẩy.
     'title_tiktok' (nếu có) dùng để đặt tên file video TikTok, 'title' để đặt tên

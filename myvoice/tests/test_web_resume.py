@@ -333,6 +333,102 @@ class ResumeRouteTests(unittest.TestCase):
         self.facebook.assert_called_once_with("126")
 
 
+class TaiTruocTests(unittest.TestCase):
+    """Bốn chế độ của _run_resume(che=…) (09/12/2026, user: "⏬ sẽ không chạy; thêm nút nạp link
+    local chưa chạy, đợi chỉnh xong có nút chạy mới chạy; ⏩ chỉ sáng khi dùng video gốc có sẵn
+    của máy"). Dùng lại bộ mock của ResumeRouteTests nhưng KHÔNG kế thừa lớp — kẻo chạy lại cả
+    các bài ⏩ với chế độ khác."""
+    setUp = ResumeRouteTests.setUp
+    mock = ResumeRouteTests.mock
+
+    def run_resume(self, che, selected=(), sources=""):
+        request = Request({"type": "http", "headers": [(b"referer", b"http://localhost/")]})
+        form = FormData([("tap", str(ep)) for ep in selected] + ([("sources", sources)] if sources else []))
+        response = server._run_resume(request, form, che=che)
+        self.assertEqual(response.status_code, 303)
+
+    def _rows(self):
+        return [
+            {**row(128, recognize=False, translate=False, input=False, seo=False,
+                   thumbnail=False, audio=False, video_ngang=False, video_doc=False),
+             "source": "https://www.bilibili.com/video/BV1y"},
+            {**row(127, recognize=False, translate=False, input=False, seo=False,
+                   thumbnail=False, audio=False, video_ngang=False, video_doc=False),
+             "source": "https://www.bilibili.com/video/BV1x"},
+            row(126, seo=False, video_doc=False),            # nguồn file → không có việc tải
+        ]
+
+    def _steps_of(self, call):
+        (s,) = call.args[1]
+        return s.argv[s.argv.index("--steps") + 1]
+
+    def _titles(self):
+        return [c.args[0].split(" · ")[0] for c in self.queue.call_args_list]
+
+    def test_tai_chi_tai_khong_xep_viec_chay(self):
+        """⏬: mỗi tập có link một việc tải + đóng Bili23 — KHÔNG có việc ⏩/▶ Tập N phía sau."""
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        self.rows.return_value = self._rows()
+        self.run_resume("tai")
+        jobs = self.queue.call_args_list
+        self.assertEqual(self._titles(), ["⏬ Tải tập 127", "⏬ Tải tập 128", server.steps_mod.DONG_BILI23_TITLE])
+        for c, ep in zip(jobs[:2], ("127", "128")):
+            self.assertEqual(self._steps_of(c), "tai")
+            self.assertEqual(c.kwargs["episodes"], [ep])
+            (s,) = c.args[1]
+            self.assertIsNone(s.on_fail)             # không còn việc phía sau để bỏ
+            self.assertIn(76, s.pause_codes)
+            self.assertIn(75, s.pause_codes)
+        self.assertTrue(jobs[2].kwargs["light"])
+        self.assertTrue(any("CHỈ TẢI" in str(c.args[0]) for c in self.logs.call_args_list))
+
+    def test_tai_khong_co_link_thi_khong_xep_gi(self):
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        self.rows.return_value = [row(126, recognize=False, translate=False, input=False,
+                                      seo=False, thumbnail=False, video_doc=False)]
+        self.run_resume("tai")
+        self.assertEqual(self._titles(), [])
+        self.assertTrue(any("Không có tập nào cần tải" in str(c.args[0]) for c in self.logs.call_args_list))
+
+    def test_da_nap_chay_tung_tap_bo_qua_o_nguon(self):
+        """▶: như ⏩ cũ — tập có link chưa tải thì bước tai đứng đầu việc; ô Nguồn KHÔNG được nạp."""
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        nap = self.mock(core, "register_sources", return_value=[])
+        self.rows.return_value = self._rows()
+        self.run_resume("da_nap", sources="https://www.bilibili.com/video/BV1z")
+        nap.assert_not_called()
+        self.assertEqual(self._titles(), ["⏩ Tập 126", "⏩ Tập 127", "⏩ Tập 128", server.steps_mod.DONG_BILI23_TITLE])
+        self.assertEqual(self._steps_of(self.queue.call_args_list[0]), "seo,tts")
+        self.assertEqual(self._steps_of(self.queue.call_args_list[1]), "tai,recognize,translate,input,seo,thumbnail,tts")
+        self.assertTrue(any("▶ chạy TUẦN TỰ" in str(c.args[0]) for c in self.logs.call_args_list))
+
+    def test_chay_tu_choi_khi_o_nguon_co_link(self):
+        """⏩ chỉ cho video có sẵn trên máy: ô có link → không nạp, không xếp, chỉ đường ⏬."""
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        nap = self.mock(core, "register_sources", return_value=[])
+        self.rows.return_value = self._rows()
+        self.run_resume("chay", sources="D:\\clip\\a.mp4\nhttps://www.bilibili.com/video/BV1z")
+        nap.assert_not_called()
+        self.assertEqual(self._titles(), [])
+        self.assertTrue(any("chỉ dành cho video CÓ SẴN" in str(c.args[0]) for c in self.logs.call_args_list))
+
+    def test_nap_chi_ghi_bang_khong_xep_viec(self):
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        self.mock(core, "remember_sources")
+        self.mock(core, "drop_from_src_draft")
+        self.mock(core.gui, "load_manifest", return_value={"https://www.bilibili.com/video/BV1z": {}})
+        self.mock(core.gui, "norm_source", side_effect=lambda s: s)
+        self.mock(server, "_plan_source_episodes", return_value=[None])
+        nap = self.mock(core, "register_sources",
+                        return_value=[("https://www.bilibili.com/video/BV1z", "129", True)])
+        self.rows.return_value = self._rows()
+        self.run_resume("nap", sources="https://www.bilibili.com/video/BV1z")
+        nap.assert_called_once()
+        self.assertEqual(self._titles(), [])
+        self.assertTrue(any("CHƯA chạy gì" in str(c.args[0]) and "1 link cần ⏬" in str(c.args[0])
+                            for c in self.logs.call_args_list))
+
+
 class QueuePostDedupeTests(unittest.TestCase):
     """09/11/2026: không xếp trùng việc đăng/lên lịch cho tập đã có việc trong hàng đợi đó
     (06/11: bấm ⏩ lúc tập 164 đang đăng → xếp đăng lần hai, rớt mã 77)."""
