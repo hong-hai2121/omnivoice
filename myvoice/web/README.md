@@ -81,6 +81,11 @@ cho tập vào `myvoice/chinh_truoc.json` (`scripts/video_chinhtruoc.py`); 📌 
 (09/12/2026, `/chinhtruoc/macdinh` → khoá `_mac_dinh`, hình dán nhớ cỡ video `kw×kh` để dời theo tỷ lệ)
 ghi cài đặt đang hiện cho MỌI tập chưa 💾 riêng: mở khung lên là thấy sẵn, dựng video theo đây. Thứ tự áp:
 riêng tập > 📌 mặc định > ô chung (`vct.hieu_luc`); không còn nút ↺ về cài đặt chung.
+Khung xem trước là ĐÚNG bản ngang 16:9 cuối (09/12/2026, user thấy bản dựng khác khung): video
+nguồn hẹp hơn 16:9 (4:3, 1:1, dọc) thì `video_khung.loc_nen_mo` giữ trọn chiều cao ở giữa, hai bên là
+chính video phóng kín + gblur + tối (thay cho fill cắt mép trên/dưới — làm mất hình dán đặt ở mép);
+khung vẽ thêm video nền mờ (#ctNen, câm, chạy theo) và vạch đứt "vùng bản dọc" = ô 1:1 video_doc_khung
+sẽ cắt giữa. Video 16:9 giữ bố cục cũ.
 Lúc dựng video ngang với 🎞 bật, `gui.run_tts` gọi `vct.ap_dung_cho_tap` → bản riêng đè số
 chung của ô 🔎 / ↔, hình dán truyền `source_sticker` cho `video_khung.build_video` (dán sau
 hflip, trước phóng — toạ độ px video gốc, bản dọc từ `YOUTUBE_goc.mp4` cũng có). 🎞 đang tắt

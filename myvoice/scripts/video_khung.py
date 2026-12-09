@@ -106,6 +106,13 @@ LOGO_THANH_LE = 8      # lề trên/dưới của logo trong dải đen
 # giật (quá chậm) hay lướt (quá nhanh) — lệch hơn thì -stream_loop/-t lặp hoặc cắt.
 NGUON_FPS = 30              # ép fps sau khi kéo thời lượng (chậm → lặp khung, nhanh → bỏ bớt)
 KEO_MIN, KEO_MAX = 0.5, 2.0
+# 🎞 Video nguồn HẸP hơn 16:9 (4:3, 1:1, dọc — 09/12/2026, user: "video gốc nằm ở giữa, 2 bên
+# thiếu để đủ 16:9 thì che mờ: phát video gốc phóng to chiều ngang"): KHÔNG cắt mép trên/dưới
+# như fill (mất hình dán 🎛 đặt ở mép, khác hẳn khung xem trước) mà giữ TRỌN chiều cao ở giữa,
+# hai bên là chính video phóng kín khung rồi làm mờ + tối (cùng tông bản dọc video_doc_khung).
+NEN_MO_HEP = 0.02           # w/h nhỏ hơn 16/9 quá ngần này → dùng nền mờ
+NEN_MO_SIGMA = 24           # gblur sigma của nền
+NEN_MO_TOI = -0.12          # eq brightness của nền (≈ tối 35 %)
 
 # GUI chạy bằng pythonw.exe (không có console), nên MỖI lần gọi ffmpeg/ffprobe
 # Windows phải cấp một cửa sổ console mới → màn hình NHẤP NHÁY liên tục khi quét
@@ -401,6 +408,34 @@ def loc_phu_kin(cw: int, ch: int, zoom: float, che: bool = False) -> tuple[str, 
     return f, z, thanh
 
 
+def nguon_hep(w: int, h: int, cw: int = CANVAS_W, ch: int = CANVAS_H) -> bool:
+    """Video nguồn hẹp hơn khung 16:9 (4:3, 1:1, dọc) → bố cục nền mờ hai bên."""
+    try:
+        return w > 0 and h > 0 and (w / h) < (cw / ch) - NEN_MO_HEP
+    except (TypeError, ZeroDivisionError):
+        return False
+
+
+def loc_nen_mo(cw: int, ch: int, zoom: float, che: bool = False) -> tuple[str, float, int]:
+    """Chuỗi filter đặt video nguồn HẸP vào khung cw×ch kiểu NỀN MỜ (09/12/2026): nền = chính
+    video phóng kín khung (cắt giữa) + gblur + tối; giữa = video giữ trọn chiều cao (che=True thì
+    bỏ mép trên CAT_TREN_MIN / dưới CAT_DUOI_MIN trước), phóng `zoom` lần quanh tâm rồi cắt vừa
+    khung — đúng như khung 🎛 xem trước mô phỏng (lớp phóng scale(k) quanh tâm, clip theo khung).
+    Dùng như loc_phu_kin: nối ngay sau nhãn vào, kết thúc bằng overlay (thêm ",setsar=1" sau).
+    Trả về (filter, zoom thực, 0 — không có dải đen nên logo ở góc trên phải)."""
+    z = max(1.0, float(zoom))
+    net = f",unsharp=5:5:{LAM_NET:g}:5:5:0" if (LAM_NET > 0 and z > 1.0) else ""
+    cat = (f"crop=iw:ih*{(1.0 - CAT_TREN_MIN - CAT_DUOI_MIN):.4f}:0:ih*{CAT_TREN_MIN:g},"
+           if che else "")
+    f = (f"split[nm1][nm2];"
+         f"[nm1]scale={cw}:{ch}:force_original_aspect_ratio=increase:flags=bicubic,"
+         f"crop={cw}:{ch},gblur=sigma={NEN_MO_SIGMA},eq=brightness={NEN_MO_TOI}:saturation=0.9[nen];"
+         f"[nm2]{cat}scale=-2:{round(ch * z)}:flags=lanczos{net},"
+         f"crop=min(iw\\,{cw}):min(ih\\,{ch})[giua];"
+         f"[nen][giua]overlay=(W-w)/2:(H-h)/2:shortest=0")
+    return f, z, 0
+
+
 def chuan_sticker(hd):
     """(png, x, y, w) bất kỳ → (Path, x, y, w) hợp lệ (file có, w ≥ 8, chẵn) hay None."""
     try:
@@ -541,7 +576,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 source_dir=None, logo: Path | None = None, goc_out: Path | None = None,
                 source_video: Path | None = None, source_zoom: float = 1.0,
                 source_flip: bool = False, che_chu: bool = False,
-                source_sticker=None) -> Path:
+                source_sticker=None, intro: Path | None = None) -> Path:
     """
     Dựng video ngang không khung + logo nhỏ từ một file audio cụ thể.
 
@@ -594,6 +629,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         nguồn SUỐT CẢ BÀI tại (x, y) rộng w — toạ độ PIXEL VIDEO GỐC sau lật, TRƯỚC khi phóng/
         cắt nên phóng theo hình và che được logo/chữ của video gốc; video gốc cho bản dọc
         (goc_out) tách sau đó nên cũng có. Chỉ áp khi dùng source_video; None = không dán.
+    intro: (09/12/2026, scripts/video_intro.py — kho myvoice/intro/) file video intro kênh ghép vào
+        ĐẦU video ngang NGAY TRONG lượt ffmpeg này (bộ lọc concat): scale/pad về cw×ch, tiếng đổi
+        mẫu về cùng sample rate / số kênh với giọng đọc (lấy mức cao hơn). Video gốc cho bản dọc
+        (goc_out) tách TRƯỚC chỗ ghép nên không có intro. Thời lượng ra = intro + audio. None = không.
     """
     # Trả về sớm nếu đã có sẵn (chế độ dùng lại) — tránh dựng lại tốn thời gian.
     audio_file = Path(audio_file)
@@ -650,7 +689,17 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         zoom = max(1.0, min(float(source_zoom or 1.0), 3.0)) if nguon else ZOOM
     except (TypeError, ValueError):
         zoom = ZOOM
-    if mode == "fill":
+    # 🎞 Video nguồn hẹp hơn 16:9 → nền mờ hai bên (không cắt mép, khớp khung 🎛 xem trước).
+    nguon_wh = (0, 0)
+    if nguon:
+        try:
+            nguon_wh = get_resolution(nguon)
+        except Exception:                           # noqa: BLE001 — không đo được thì như fill
+            nguon_wh = (0, 0)
+    nen_mo = nguon is not None and nguon_hep(nguon_wh[0], nguon_wh[1], cw, ch)
+    if nen_mo:
+        loc_dat, zoom, thanh = loc_nen_mo(cw, ch, zoom, bool(che_chu))
+    elif mode == "fill":
         loc_dat, zoom, thanh = loc_phu_kin(cw, ch, zoom, bool(che_chu))
     else:  # fit: thu vừa khít (giữ trọn hình), căn giữa, dải đen phần còn lại
         loc_dat = (f"scale={cw}:{ch}:force_original_aspect_ratio=decrease,"
@@ -684,6 +733,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 f.write(f"file '{v.as_posix()}'\n")
 
     log(f"Bố cục     : {cw}x{ch} không khung, "
+        + (f"video nguồn {nguon_wh[0]}×{nguon_wh[1]} hẹp hơn 16:9 → giữ trọn ở giữa, hai bên NỀN MỜ "
+           "từ chính video, " if nen_mo else "")
         + (f"✂ che chữ Trung: bỏ mép trên {CAT_TREN_MIN:.0%} / dưới {CAT_DUOI_MIN:.0%} của clip"
            if che_chu else "giữ nguyên khung hình gốc (không cắt mép)")
         + (f", dải đen trên/dưới ≈ {thanh} px" if thanh else ""))
@@ -702,6 +753,22 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         log(f"Kho video  : {len(videos)} clip -> ghép {len(seq)} đoạn ({total:.2f}s)")
         log(f"Clip đã lấy: {da_lay_mo_ta}")
     log(f"Hiệu ứng   : {effect.name if effect else '(không)'}")
+    # 🎬 Intro ghép đầu (09/12/2026): đo trước để biết tổng thời lượng + mẫu tiếng chung.
+    intro = Path(intro) if intro else None
+    intro_dur, intro_sr, intro_layout = 0.0, 0, "stereo"
+    if intro:
+        import video_intro
+        if not intro.is_file():
+            log(f"⚠️ Intro không thấy file → dựng KHÔNG intro: {intro}")
+            intro = None
+        else:
+            ts_intro = video_intro.thong_so(intro)
+            ts_giong = video_intro.thong_so(audio_file)
+            intro_dur = ts_intro["dur"]
+            intro_sr, intro_layout = video_intro.chon_am_thanh(ts_giong, ts_intro)
+            log(f"Intro      : {intro.name} ({intro_dur:.2f}s, {ts_intro['w']}×{ts_intro['h']}) ghép đầu → "
+                f"tiếng {intro_sr} Hz {intro_layout}; video gốc cho bản dọc không có intro")
+    tong_dur = audio_dur + intro_dur
     log(f"Đầu ra     : {output}")
 
     # ── Bước 1: phủ hiệu ứng THẲNG vào video thô (trước khi phóng/cắt) ──────────
@@ -740,8 +807,17 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         place = f"{src_label}{noi_dung}[vid];"
 
     # ── Bước 3: dán lớp logo (PNG trong suốt đã vẽ đúng cw×ch, không scale mỗi frame)
-    # Inputs: 0=video(ghép) 1=lớp logo 2=audio [3=hiệu ứng]
-    filt = pre + place + "[vid][1:v]overlay=0:0[out]"
+    # Inputs: 0=video(ghép) 1=lớp logo 2=audio [3=hiệu ứng] [kế=hình dán] [cuối=intro]
+    # ── Bước 4 (🎬 intro): nối intro vào TRƯỚC [main] bằng concat; video chính (lặp vô hạn)
+    #    cắt đúng audio_dur trước khi nối. Không intro → [out] như cũ, tiếng map thẳng 2:a.
+    vi_intro = (3 + (1 if effect else 0) + (1 if hd else 0)) if intro else None
+    if intro:
+        filt = (pre + place + "[vid][1:v]overlay=0:0[main];"
+                + video_intro.loc_ghep(vi_intro, "[main]", "[2:a]", cw, ch, audio_dur,
+                                       intro_sr, intro_layout,
+                                       fps=NGUON_FPS if nguon else 0.0))
+    else:
+        filt = pre + place + "[vid][1:v]overlay=0:0[out]"
 
     def _codec(gpu, them=0):
         """Tham số mã hoá; `them` = nới chất lượng (CQ/CRF + them) cho đầu ra phụ."""
@@ -778,11 +854,13 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
             # 🏷 PNG hình dán: ảnh tĩnh 1 khung — overlay (eof_action=repeat mặc định) giữ
             # khung đó suốt video nên không cần -loop.
             cmd += ["-i", str(hd[0])]                           # input vi_hd (3 hoặc 4)
+        if vi_intro is not None:
+            cmd += ["-i", str(intro)]                           # input vi_intro: 🎬 intro kênh
         cmd += [
             "-filter_complex", filt,
             "-map", "[out]",
-            "-map", "2:a",
-            "-t", f"{audio_dur:.6f}",           # cắt video đúng bằng độ dài audio
+            *(["-map", "[outa]"] if vi_intro is not None else ["-map", "2:a"]),
+            "-t", f"{tong_dur:.6f}",            # cắt đúng bằng intro + độ dài audio
             *codec,
             "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "192k",
@@ -800,11 +878,11 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
             f"→ bản dọc tự cắt vùng giữa 1:1")
     use_gpu = USE_GPU and has_nvenc()
     log("Đang dựng video... (GPU - h264_nvenc)" if use_gpu else "Đang dựng video... (CPU - libx264)")
-    rc, err_tail = run_ffmpeg_progress(build_cmd(use_gpu), audio_dur, log, progress=progress)
+    rc, err_tail = run_ffmpeg_progress(build_cmd(use_gpu), tong_dur, log, progress=progress)
     # GPU lỗi (driver/độ phân giải/encoder) → thử lại bằng CPU để không hỏng cả lượt dựng.
     if rc != 0 and use_gpu:
         log("GPU lỗi, chuyển sang CPU (libx264)...")
-        rc, err_tail = run_ffmpeg_progress(build_cmd(False), audio_dur, log, progress=progress)
+        rc, err_tail = run_ffmpeg_progress(build_cmd(False), tong_dur, log, progress=progress)
     # Dọn file tạm — bỏ qua nếu Windows còn khóa (không để rớt cả lượt dựng đã xong).
     for tmp_path in (concat_list, logo_path):
         if tmp_path is None:          # video nguồn: không có danh sách ghép
@@ -833,6 +911,9 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 "source_video": nguon.name if nguon else "",
                 "lat": lat,                      # ↔ đã lật ngang hình gốc
                 "hinhdan": hd[0].name if hd else "",   # 🏷 hình dán đã dán vào hình gốc
+                # 🎬 intro chỉ có ở YOUTUBE.mp4 (ghép đầu, dài intro_dur) — video gốc KHÔNG có,
+                # nên mốc giờ YOUTUBE.mp4 = mốc video gốc + intro_dur.
+                "intro": intro.name if intro else "", "intro_dur": round(intro_dur, 3),
             }, ensure_ascii=False, indent=1), encoding="utf-8")
         except Exception as e:
             log(f"[Cảnh báo] Không ghi được {goc_out.with_suffix('.json').name}: {e}")

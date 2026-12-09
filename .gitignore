@@ -39,6 +39,8 @@ examples/exp*
 /myvoice/mp4_no_audio/
 /myvoice/videodoc/
 /myvoice/videongang/
+# 🎬 Intro kênh (09/12/2026): file nhỏ (~3 MB), là tài sản dự án → theo git dù *.mp4 bị bỏ
+!/myvoice/intro/*.mp4
 /myvoice/Anh/
 
 # Toàn bộ thư mục kịch_bản sinh tự động (input.txt, docx dịch/SEO, youtube_seo.txt,
@@ -84,6 +86,12 @@ mt_cache/
 /myvoice/YOUTUBE/token*.json
 /myvoice/YOUTUBE/settings.json
 /myvoice/YOUTUBE/kenh_video_cache.json
+# Pixabay (ảnh mèo thumbnail, 09/12/2026): API key + sổ ảnh đã dùng + cache tìm kiếm 24 h
+/myvoice/YOUTUBE/pixabay.json
+/myvoice/YOUTUBE/pixabay_da_dung.json
+/myvoice/YOUTUBE/pixabay_cache.json
+# Dò mặt mèo (anh_khuon_mat.py): cache kết quả theo ảnh
+/myvoice/YOUTUBE/khuon_mat_cache.json
 
 # Đăng Facebook — trạng thái riêng của máy này:
 #   da_dang.json    sổ tập đã lên Page (dựng lại được bằng nút 🔄 Đối chiếu Page)

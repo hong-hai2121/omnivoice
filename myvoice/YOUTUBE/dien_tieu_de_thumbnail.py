@@ -12,6 +12,7 @@ và không ghi đè bản cũ. Thêm --doc để tạo kèm bản DỌC 1080×19
 from __future__ import annotations
 
 import argparse
+import logging
 from functools import lru_cache
 from itertools import combinations
 import random
@@ -51,6 +52,10 @@ NUMBER_FRAME_IMAGE = THUMBNAIL_DIR / "Số.png"
 # chọn nền hoa. Thêm/bớt màu chỉ cần thêm/xoá file "logo*.png" trong thư mục thumbnail.
 LOGO_PATTERN = "logo*.png"
 LOGO_IMAGE = THUMBNAIL_DIR / "logo.png"  # logo hồng gốc (tách từ khung trên.png) — dự phòng khi không có logo khác
+# 09/12/2026 user đổi logo kênh → KHÔNG dán logo Mimi audio lên thumbnail nữa (cả ngang
+# lẫn dọc). File logo*.png vẫn giữ làm KHOÁ MÀU: khung trên / khung ảnh dọc / thẻ số vẫn
+# chọn ngẫu nhiên một bộ màu theo tên logo. Muốn dán lại thì đặt DAN_LOGO = True.
+DAN_LOGO = False
 CAT_IMAGE_DIR = HERE.parent / "Anh"
 OUTPUT_DIR = HERE.parent / "kịch_bản" / "output"
 DEFAULT_TITLE = "Bữa Tiệc Toàn Ngỗng 388 Tệ Và Sự Thật Đau Đớn Sau Nhiều Năm."
@@ -67,33 +72,92 @@ def strip_brand_suffix(title: str) -> str:
 
 # Phần giấy có dòng kẻ trong ảnh mẫu (hệ toạ độ 1920×1080). Góc theo mặt giấy;
 # ảnh tiêu đề.png gần như PHẲNG NGANG (dòng kẻ ~ -0.4°) nên góc ≈ 0.
-# Dùng gần hết phần giấy có dòng kẻ để tiêu đề nổi bật như thumbnail YouTube.
-# Đo lại khi đổi ảnh mẫu (bản 2026-07-09 giấy dời xuống/rộng hơn): vùng dòng kẻ
-# hiện x≈60→1270, y≈395(dòng đầu)→959(dòng cuối), giấy tới x1330/y1066.
-TEXT_BOX = (58, 366, 1258, 974)
-# Hộp chữ theo từng mẫu khung tiêu đề (hệ 1920×1080, key = tên file). Đo từ đường viền
-# trang trí của mẫu rồi lùi vào để né hoạ tiết góc; mép trên ≥ ~345 để không đè logo.
+# 09/12/2026 (user: "thumbnail chữ bé"): hộp chữ nới gần HẾT lòng giấy; thẻ số, góc gấp và
+# hoạ tiết góc không còn cắt hộp cho nhỏ lại mà là Ô CẤM riêng (BADGE_ZONE + TEXT_CAM). Khối
+# chữ căn giữa ngang theo hộp và TRƯỢT DỌC trong hộp để né ô cấm (xem can_chu/_dat_khoi):
+# dòng ngắn được lên sát mép trên, dòng dài tự nằm dưới thẻ số.
+# Thẻ số (Số.png, add_number_to_tag) đè góc phải trên tờ giấy ở MỌI mẫu. Ô cấm của nó KHÔNG
+# khai cứng mà đo từ alpha của thẻ sau khi thu/dời (badge_zones): 4 dải ngang, đầu mèo tròn nên
+# dải dưới hẹp dần → dòng ngắn còn lên được sát mép trên giấy.
+# 09/12/2026 user: "logo số tập nhỏ lại và đưa lên cao 1 chút để tiêu đề được đẩy lên".
+NUMBER_TAG_SCALE = 0.8          # thu thẻ số quanh tâm thẻ (1 = như ảnh Số.png)
+NUMBER_TAG_SHIFT = (0, -40)     # dời thẻ (hệ 1920×1080; âm = lên/trái)
+# Mẫu 1 (giấy kẻ dòng, giấy x10→1330, y190→1060): từ dưới hàng lỗ gáy tới gần mép dưới.
+TEXT_BOX = (58, 290, 1270, 1030)
+# Hộp chữ theo từng mẫu khung tiêu đề (hệ 1920×1080, key = tên file); mép trên ≥ ~260 để
+# không đè thanh logo "Mimi Audio" (y ≤ 230).
 TEXT_BOXES = {
     "tiêu đề.png": TEXT_BOX,
-    "tiêu đề 2.png": (120, 350, 1235, 975),   # sổ pastel viền tím kép (54,289,1301,1033): né tim/sao 4 góc
-    "tiêu đề 3.png": (75, 372, 1295, 850),    # thẻ tím viền chấm hồng (62,207,1311,971): né góc gấp xanh (x≥1206, y≥856) + đáy thẻ số đầu mèo (y≤418)
-    "tiêu đề 4.png": (140, 365, 1245, 975),   # sổ xanh lá viền kép (74,243,1313,1007): né lá/hoa 4 góc (~130px)
-    "tiêu đề 5.png": (120, 395, 1190, 965),   # sổ xanh dương viền kép (56,254,1251,1004): né mặt trời phải trên, mây phải dưới
+    "tiêu đề 2.png": (75, 300, 1290, 1025),   # sổ pastel viền tím kép (viền trong 55,290,1300,1035)
+    "tiêu đề 3.png": (75, 285, 1300, 955),    # thẻ tím viền chấm hồng (62,207,1311,971); góc gấp xanh = ô cấm
+    "tiêu đề 4.png": (95, 260, 1300, 990),    # sổ xanh lá viền kép (75,243,1315,1007)
+    "tiêu đề 5.png": (75, 270, 1235, 985),    # sổ xanh dương viền kép (55,255,1250,1005)
+}
+# Hộp HẸP dự phòng (hộp của bản trước 09/12/2026): né hoạ tiết 2 góc dưới bằng cách thu hẹp bề
+# ngang thay vì ô cấm. Khối NHIỀU dòng kín chữ (dòng nào cũng rộng) đôi khi to hơn trong hộp hẹp
+# mà cao, nên add_title thử CẢ HAI hộp (can_chu_tot_nhat) và lấy cỡ chữ lớn hơn.
+TEXT_BOXES_HEP = {
+    "tiêu đề 2.png": (120, 350, 1235, 975),
+    "tiêu đề 4.png": (140, 365, 1245, 975),
+    "tiêu đề 5.png": (120, 395, 1190, 965),
+}
+# Ô CẤM riêng từng mẫu (hệ 1920×1080, thêm vào BADGE_ZONES): băng dính/kẹp giấy góc trên trái,
+# hoạ tiết 2 góc dưới, góc gấp. Dòng chữ (kể cả viền) không được đè lên.
+TEXT_CAM = {
+    "tiêu đề.png": [(0, 0, 100, 365)],                                                        # kẹp giấy hồng
+    "tiêu đề 2.png": [(0, 0, 170, 380), (55, 900, 175, 1035), (1200, 890, 1300, 1035)],       # băng dính + tim; sao/tim 2 góc dưới
+    "tiêu đề 3.png": [(1205, 852, 1340, 1000)],                                               # góc gấp xanh
+    "tiêu đề 4.png": [(0, 0, 200, 360), (75, 870, 200, 1007), (1195, 860, 1315, 1007)],       # băng dính + lá; hoa/lá 2 góc dưới
+    "tiêu đề 5.png": [(0, 0, 170, 345), (55, 860, 160, 1005), (1120, 915, 1250, 1005)],       # băng dính + mây; sao dưới trái, mây dưới phải
 }
 TEXT_ANGLE = 0.0
 TEXT_PADDING = 10
 
+# ── Bảng màu tiêu đề (KIEU_CHU) ─────────────────────────────────────────────────
+# "co_dien": lõi đỏ rượu + viền TRẮNG + bóng mận (mặc định, các hằng TITLE_* bên dưới).
+# "do_tuoi": 09/12/2026 user muốn xem thử "viền đen, chữ sáng ví dụ đỏ tươi": lõi đỏ tươi + viền
+#            ĐEN + bóng đen, cụm nhấn vàng. Đổi KIEU_CHU là đổi cả bản ngang lẫn dọc.
+KIEU_CHU = "co_dien"
+KIEU_CHU_BANG = {
+    "co_dien": dict(loi=(120, 24, 40), vien=(255, 255, 255), nhan=(250, 96, 10), bong=(60, 14, 30)),
+    "do_tuoi": dict(loi=(236, 28, 36), vien=(16, 8, 10), nhan=(255, 212, 0), bong=(0, 0, 0)),
+}
+
+
+def bang_mau() -> dict:
+    """Bộ màu đang dùng: {loi, vien, nhan, bong} (RGB)."""
+    return KIEU_CHU_BANG.get(KIEU_CHU, KIEU_CHU_BANG["co_dien"])
+
+
 # ── Kiểu chữ tiêu đề CỔ ĐIỂN ────────────────────────────────────────────────────
-# Serif dày, lõi MỘT màu đỏ rượu/mận đậm (không đỏ tươi), có VIỀN TRẮNG bao quanh
-# cho nổi bật, và một BÓNG KEM lệch THẲNG xuống dưới nhẹ → chữ nổi, cổ điển.
+# Serif dày, lõi MỘT màu đỏ rượu/mận đậm (không đỏ tươi), VIỀN TRẮNG dày bao quanh và một
+# BÓNG TỐI MỀM lệch THẲNG xuống dưới → chữ nổi hẳn khỏi tờ giấy sáng.
+# 09/12/2026 (user: "màu chưa đủ tương phản"): bóng KEM cũ trên giấy kem/hồng gần như không
+# thấy nên chữ bẹt; đổi sang bóng mận đậm làm mờ (Gaussian) + viền trắng 4→5.
 TITLE_COLOR = (120, 24, 40)           # đỏ rượu / đỏ mận đậm (lõi chữ)
 TITLE_WHITE = (255, 255, 255)         # viền trắng bao quanh chữ
-TITLE_CREAM = (250, 244, 230)         # màu BÓNG KEM (bản sao lệch xuống)
+TITLE_SHADOW = (60, 14, 30)           # màu BÓNG TỐI (mận rất đậm, không đen thuần cho khỏi bẩn)
 
 # Độ lệch/độ dày (hệ 1920px, tự co theo scale_x).
-TITLE_WHITE_STROKE = 4                # bề dày viền trắng quanh chữ
-TITLE_CREAM_OFFSET = 6                # bóng kem lệch THẲNG xuống dưới, nhẹ
-TITLE_CREAM_STROKE = 2                # bề dày bản sao kem (cho bóng lộ ra dưới viền trắng)
+TITLE_WHITE_STROKE = 5                # bề dày viền trắng quanh chữ
+TITLE_SHADOW_OFFSET = 8               # bóng lệch THẲNG xuống dưới
+TITLE_SHADOW_BLUR = 7                 # bán kính làm mờ bóng
+TITLE_SHADOW_OPACITY = 0.6            # độ đậm bóng sau khi làm mờ
+
+# ── Màu NHẤN MẠNH trong tiêu đề (09/12/2026, user: "đổi màu chữ kiểu nhấn mạnh") ──
+# Từ nhấn vẽ CAM ĐỎ, từ thường vẫn đỏ rượu; viền trắng + bóng kem giữ nguyên cho cả hai.
+# Chọn từ nhấn: đánh dấu tay ngay trong tiêu đề bằng *từ* hoặc [cụm từ]; không đánh dấu
+# thì TỰ chọn (EMPHASIS_AUTO): từ có chữ số (388 Tệ, 2 Tỷ) + CẢ DÒNG CUỐI khi tiêu đề
+# xuống ≥ 2 dòng (dòng cuối thường là câu chốt "Sự Thật Đau Đớn", "Cái Kết Không Ngờ").
+TITLE_ACCENT = (250, 96, 10)          # cam tươi — lõi chữ của từ nhấn (09/12: đậm hơn (235,88,24) cho nổi trên giấy hồng)
+EMPHASIS_AUTO = True
+# 🤖 Bố cục đặt sẵn (09/12/2026, YOUTUBE/tieu_de_bocuc.py — AI hoặc gõ tay): tiêu đề nhiều
+# dòng ("\n" / " // "), dòng bắt đầu bằng "^" được phóng to CẢ DÒNG bấy nhiêu lần.
+BIG_LINE_SCALE = 1.25
+# Cách xuống dòng của AI làm cỡ chữ (dòng thường) nhỏ hơn tỷ lệ này so với tự ngắt cân đối →
+# bỏ xuống dòng + dòng to của AI, tự ngắt lại nhưng GIỮ cụm nhấn (user 09/12/2026: "chữ bé" —
+# AI gom 19 ký tự vào một dòng rồi dòng đó khoá cỡ chữ). 0 = luôn theo AI.
+BOCUC_AI_TOI_THIEU = 0.85
 
 # Vùng BÊN TRONG khung ảnh.png trên canvas 1920×1080. Ảnh mèo bị crop theo
 # đúng hình chữ nhật này, sau đó ảnh khung được phủ lên trên để che hoàn toàn phần dư.
@@ -281,25 +345,167 @@ def fit_text(
     height: int,
     max_lines: int,
 ) -> tuple[ImageFont.FreeTypeFont, str, int]:
-    """Tìm cỡ font lớn nhất và cách xuống dòng cân đối vừa vùng giấy."""
+    """Cỡ font lớn nhất + cách xuống dòng cân đối vừa hộp width×height (không ô cấm).
+    Vỏ tương thích của can_chu — add_title gọi thẳng can_chu để có cả vị trí né ô cấm."""
+    fonts, lines, spacing, _ = can_chu(text, (0, 0, width, height), max_lines=max_lines)
+    return fonts[0], "\n".join(lines), spacing
+
+
+def _do_dong(
+    measure: ImageDraw.ImageDraw,
+    lines: list[str],
+    fonts: list[ImageFont.FreeTypeFont],
+    spacing: int,
+    stroke: int,
+) -> tuple[list[int], list[tuple[float, float, float]]]:
+    """Đo khối chữ ĐÚNG như _draw_rich_block xếp: gốc y=0 là mép trên khối (hộp "A" của dòng
+    đầu), x=0 là tâm. Trả (cao hộp "A" từng dòng, [(nửa bề rộng, mép trên MỰC, mép dưới MỰC)])
+    — mực tính cả viền, dấu tiếng Việt cao và đuôi chữ thấp."""
+    heights = [measure.textbbox((0, 0), "A", font=f, stroke_width=stroke)[3] + stroke
+               for f in fonts]
+    rects, y = [], 0.0
+    for ln, f, h in zip(lines, fonts, heights):
+        left, top, right, bottom = measure.textbbox(
+            (0, y + h / 2.0), ln, font=f, anchor="lm", stroke_width=stroke)
+        rects.append(((right - left) / 2.0, top, bottom))
+        y += h + spacing
+    return heights, rects
+
+
+def _cham(a: tuple, b: tuple) -> bool:
+    """Hai hình chữ nhật (x0, y0, x1, y1) có giao nhau không."""
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+def _dat_khoi(
+    rects: list[tuple[float, float, float]],
+    box: tuple[int, int, int, int],
+    cam: list[tuple[int, int, int, int]],
+    buoc: int = 8,
+) -> float | None:
+    """Tìm vị trí dọc cho khối chữ (căn giữa ngang ở tâm hộp): mực nằm trọn trong hộp (chừa
+    TEXT_PADDING/2 mỗi mép) và không dòng nào đè ô cấm. Thử tâm hộp trước, rồi trượt xuống /
+    lên từng `buoc` px. Trả y (toạ độ canvas của mép trên khối) hoặc None."""
+    x0, y0, x1, y1 = box
+    cx = (x0 + x1) / 2.0
+    if any(2 * hw > x1 - x0 - TEXT_PADDING for hw, _, _ in rects):
+        return None
+    top = min(t for _, t, _ in rects)
+    bot = max(b for _, _, b in rects)
+    lo = y0 + TEXT_PADDING / 2.0 - top          # y nhỏ nhất (mực chạm mép trên hộp)
+    hi = y1 - TEXT_PADDING / 2.0 - bot          # y lớn nhất (mực chạm mép dưới hộp)
+    if lo > hi:
+        return None
+    giua = (y0 + y1) / 2.0 - (top + bot) / 2.0  # mực căn giữa hộp
+    thu, d = [giua], buoc
+    while giua + d <= hi or giua - d >= lo:
+        if giua + d <= hi:
+            thu.append(giua + d)
+        if giua - d >= lo:
+            thu.append(giua - d)
+        d += buoc
+    thu += [hi, lo]
+    for y in thu:
+        if not any(_cham((cx - hw, y + t, cx + hw, y + b), c)
+                   for hw, t, b in rects for c in cam):
+            return y
+    return None
+
+
+def can_chu(
+    title: str,
+    box: tuple[int, int, int, int],
+    cam: list[tuple[int, int, int, int]] | tuple = (),
+    max_lines: int = 4,
+    dong: list[str] | None = None,
+    big: int | None = None,
+    stroke: int = 3,
+    scale_big: float = BIG_LINE_SCALE,
+) -> tuple[list[ImageFont.FreeTypeFont], list[str], int, tuple[int, int]]:
+    """Cỡ chữ LỚN NHẤT + vị trí cho tiêu đề trong hộp `box` (toạ độ canvas), né các ô `cam`.
+
+    dong: dòng ĐẶT SẴN (🤖 tieu_de_bocuc / gõ tay) → không ngắt lại, dòng `big` to hơn
+    scale_big lần; None → tự ngắt cân đối (balanced_wrap, ≤ max_lines dòng).
+    stroke: bề dày viền sẽ vẽ (đo mực cho đúng). Giãn dòng RẤT KHÍT (0.08 cỡ chữ) để chữ to
+    nhất, chỉ chừa cho dấu tiếng Việt cao không dính dòng trên.
+    Trả (font từng dòng, các dòng, spacing, tâm khối để đưa vào draw_title_text).
+    Không vừa → ValueError."""
     measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    width, height = box[2] - box[0], box[3] - box[1]
     maximum_size = max(42, round(min(width * 0.20, height * 0.62)))
     minimum_size = max(24, round(min(width, height) * 0.03))
+    cx = (box[0] + box[2]) // 2
+    cam = list(cam)
     for size in range(maximum_size, minimum_size - 1, -2):
         font = find_font(size)
-        lines = balanced_wrap(measure, text, font, width - TEXT_PADDING, max_lines)
-        if lines is None:
-            continue
-        content = "\n".join(lines)
-        # Giãn dòng RẤT KHÍT (0.08) để chữ TO nhất, lấp đầy giấy. Chỉ chừa tối thiểu
-        # cho dấu tiếng Việt cao không dính dòng trên. Tăng số này nếu muốn thoáng hơn.
+        if dong:
+            lines = list(dong)
+            fonts = [find_font(round(size * scale_big)) if i == big else font
+                     for i in range(len(lines))]
+        else:
+            lines = balanced_wrap(measure, title, font, width - TEXT_PADDING, max_lines)
+            if lines is None:
+                continue
+            fonts = [font] * len(lines)
         spacing = max(6, round(size * 0.08))
-        left, top, right, bottom = measure.multiline_textbbox(
-            (0, 0), content, font=font, spacing=spacing, stroke_width=3
-        )
-        if right - left <= width - TEXT_PADDING and bottom - top <= height - TEXT_PADDING:
-            return font, content, spacing
+        heights, rects = _do_dong(measure, lines, fonts, spacing, stroke)
+        y = _dat_khoi(rects, box, cam)
+        if y is None:
+            continue
+        total_h = sum(heights) + spacing * (len(lines) - 1)
+        return fonts, lines, spacing, (cx, round(y + total_h / 2.0))
     raise ValueError("Tiêu đề quá dài để đặt lên ảnh mẫu.")
+
+
+def can_chu_tot_nhat(title: str, ung_vien: list[tuple], **kw):
+    """can_chu trên từng ứng viên (hộp, ô cấm), trả kết quả có cỡ chữ (dòng thường) LỚN nhất;
+    bằng nhau thì lấy ứng viên đứng trước. Không ứng viên nào vừa → ValueError."""
+    tot = None
+    for box, cam in ung_vien:
+        try:
+            kq = can_chu(title, box, cam, **kw)
+        except ValueError:
+            continue
+        if tot is None or min(f.size for f in kq[0]) > min(f.size for f in tot[0]):
+            tot = kq
+    if tot is None:
+        raise ValueError("Tiêu đề quá dài để đặt lên ảnh mẫu.")
+    return tot
+
+
+def chon_bo_cuc(
+    title: str,
+    ung_vien: list[tuple],
+    dong: list[str] | None,
+    big: int | None,
+    max_lines: int,
+    stroke: int,
+) -> tuple[list[ImageFont.FreeTypeFont], list[str], int, tuple[int, int], bool]:
+    """Chọn giữa bố cục ĐẶT SẴN (AI/gõ tay: dong, big) và TỰ NGẮT cân đối. Theo AI trừ khi
+    dòng AI không vừa khung hoặc cho chữ nhỏ hơn BOCUC_AI_TOI_THIEU × cỡ tự ngắt (khi đó tự
+    ngắt, cụm nhấn vẫn giữ vì cờ nhấn đi theo từng từ). Trả (..., theo_ai)."""
+    ai = None
+    if dong:
+        try:
+            ai = can_chu_tot_nhat(title, ung_vien, max_lines=max_lines, dong=dong, big=big, stroke=stroke)
+        except ValueError as e:
+            logging.warning(f"Dòng đặt sẵn không vừa khung ({e}) → tự ngắt dòng như cũ.")
+    if ai is not None and BOCUC_AI_TOI_THIEU <= 0:
+        return (*ai, True)
+    tu = None
+    try:
+        tu = can_chu_tot_nhat(title, ung_vien, max_lines=max_lines, stroke=stroke)
+    except ValueError:
+        if ai is None:
+            raise
+    if ai is None:
+        return (*tu, False)
+    co_ai = min(f.size for f in ai[0])
+    if tu is not None and co_ai < BOCUC_AI_TOI_THIEU * tu[0][0].size:
+        logging.warning(f"🤖 Xuống dòng của AI cho chữ {co_ai}px, tự ngắt được {tu[0][0].size}px "
+                        f"→ tự ngắt lại, giữ cụm nhấn (ngưỡng {BOCUC_AI_TOI_THIEU:.0%}).")
+        return (*tu, False)
+    return (*ai, True)
 
 
 def unique_path(path: Path) -> Path:
@@ -372,6 +578,85 @@ def text_box_for(source: Path) -> tuple[int, int, int, int]:
         if unicodedata.normalize("NFC", key).casefold() == name:
             return box
     return TEXT_BOX
+
+
+def _tam_the_so(tag: Image.Image) -> tuple[float, float]:
+    """Tâm phần có mực của thẻ số (ảnh cả canvas)."""
+    bb = tag.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox() or (0, 0, *tag.size)
+    return (bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0
+
+
+def bien_doi_the_so(tag: Image.Image, scale_x: float = 1.0, scale_y: float = 1.0) -> Image.Image:
+    """Thẻ số (ảnh cả canvas) thu NUMBER_TAG_SCALE quanh tâm thẻ rồi dời NUMBER_TAG_SHIFT."""
+    s = NUMBER_TAG_SCALE
+    dx, dy = NUMBER_TAG_SHIFT
+    if s == 1 and dx == 0 and dy == 0:
+        return tag
+    cx, cy = _tam_the_so(tag)
+    nho = tag.resize((max(1, round(tag.width * s)), max(1, round(tag.height * s))),
+                     Image.Resampling.LANCZOS)
+    out = Image.new("RGBA", tag.size, (0, 0, 0, 0))
+    out.paste(nho, (round(cx - cx * s + dx * scale_x), round(cy - cy * s + dy * scale_y)), nho)
+    return out
+
+
+def diem_the_so(p: tuple, tam: tuple, scale_x: float = 1.0, scale_y: float = 1.0) -> tuple:
+    """Điểm (x, y) trên thẻ gốc → vị trí sau thu/dời (cùng phép biến đổi với bien_doi_the_so)."""
+    s = NUMBER_TAG_SCALE
+    return (tam[0] + (p[0] - tam[0]) * s + NUMBER_TAG_SHIFT[0] * scale_x,
+            tam[1] + (p[1] - tam[1]) * s + NUMBER_TAG_SHIFT[1] * scale_y)
+
+
+@lru_cache(maxsize=8)
+def _badge_zones(tag_path: str, s: float, shift: tuple, dai: int) -> tuple:
+    tag = Image.open(tag_path).convert("RGBA")
+    if tag.size != (1920, 1080):
+        tag = tag.resize((1920, 1080), Image.Resampling.LANCZOS)
+    tag = bien_doi_the_so(tag)
+    a = tag.getchannel("A").point(lambda v: 255 if v > 40 else 0)
+    bb = a.getbbox()
+    if not bb:
+        return ()
+    zones = []
+    for i in range(dai):
+        y0 = bb[1] + (bb[3] - bb[1]) * i // dai
+        y1 = bb[1] + (bb[3] - bb[1]) * (i + 1) // dai
+        b = a.crop((0, y0, 1920, y1)).getbbox()
+        if b:
+            zones.append((b[0] - 6, 0 if i == 0 else y0, b[2] + 6, y1 + (4 if i == dai - 1 else 0)))
+    return tuple(zones)
+
+
+def badge_zones(tag_path: Path = NUMBER_FRAME_IMAGE, dai: int = 4) -> list[tuple[int, int, int, int]]:
+    """Ô cấm của thẻ số (hệ 1920×1080) đo từ alpha của Số.png sau thu/dời: `dai` dải ngang, mỗi
+    dải lấy mép trái/phải xa nhất (+6 px). Dải trên cùng kéo lên y=0, dải cuối thêm 4 px."""
+    try:
+        return list(_badge_zones(str(tag_path), NUMBER_TAG_SCALE, tuple(NUMBER_TAG_SHIFT), dai))
+    except (OSError, ValueError):
+        return [(1015, 0, 1410, 420)]
+
+
+def text_cam_for(source: Path) -> list[tuple[int, int, int, int]]:
+    """Các Ô CẤM (hệ 1920×1080) của một mẫu: thẻ số (badge_zones) + hoạ tiết riêng (TEXT_CAM)."""
+    name = unicodedata.normalize("NFC", source.name).casefold()
+    rieng: list[tuple[int, int, int, int]] = []
+    for key, cam in TEXT_CAM.items():
+        if unicodedata.normalize("NFC", key).casefold() == name:
+            rieng = list(cam)
+            break
+    return [*badge_zones(), *rieng]
+
+
+def text_boxes_for(source: Path) -> list[tuple[tuple[int, int, int, int], list[tuple[int, int, int, int]]]]:
+    """Các ứng viên (hộp, ô cấm) của một mẫu: hộp rộng trước, hộp hẹp dự phòng (nếu có) sau."""
+    cam = text_cam_for(source)
+    out = [(text_box_for(source), cam)]
+    name = unicodedata.normalize("NFC", source.name).casefold()
+    for key, hep in TEXT_BOXES_HEP.items():
+        if unicodedata.normalize("NFC", key).casefold() == name:
+            out.append((hep, cam))
+            break
+    return out
 
 
 def list_logo_images(thumbnail_dir: Path = THUMBNAIL_DIR) -> list[Path]:
@@ -450,8 +735,9 @@ def load_logo_cropped(logo_path: Path) -> Image.Image:
 
 
 def add_logo_to_frame(base: Image.Image, logo_path: Path) -> Image.Image:
-    """Dán logo vào góc trái trên (H_LOGO_BOX) — chỗ logo từng nằm trong khung trên cũ."""
-    if not logo_path.is_file():
+    """Dán logo vào góc trái trên (H_LOGO_BOX) — chỗ logo từng nằm trong khung trên cũ.
+    DAN_LOGO = False (mặc định từ 09/12/2026) → trả nguyên ảnh, không dán."""
+    if not DAN_LOGO or not logo_path.is_file():
         return base
     width, height = base.size
     scale_x, scale_y = width / 1920, height / 1080
@@ -465,6 +751,29 @@ def add_logo_to_frame(base: Image.Image, logo_path: Path) -> Image.Image:
     result = base.copy()
     result.alpha_composite(logo, pos)
     return result
+
+
+def chon_anh_thumbnail(log=None, photo_dir: Path | None = None) -> Path | None:
+    """Ảnh nền cho MỘT thumbnail (09/12/2026): ưu tiên ảnh MỚI từ Pixabay (anh_pixabay —
+    bật + có key), không được thì ảnh ngẫu nhiên trong kho Anh/. Cả hai đều trống → None.
+    Mọi nơi tạo thumbnail tự động (luồng tập, web, đăng YouTube) gọi hàm này thay cho
+    random.choice(list_photo_files(...)) để cùng một cách chọn."""
+    log = log or logging.info
+    photo_dir = photo_dir or CAT_IMAGE_DIR
+    try:
+        import anh_pixabay
+        if anh_pixabay.san_sang():
+            p = anh_pixabay.lay_anh_moi(log, photo_dir)
+            if p:
+                return p
+            log(f"ℹ️ Pixabay không cho ảnh → lấy ảnh có sẵn trong {photo_dir.name}/.")
+    except Exception as e:          # module lỗi cũng không được làm hỏng thumbnail
+        logging.warning(f"⚠️ anh_pixabay lỗi: {e}")
+    try:
+        photos = list_photo_files(photo_dir)
+    except FileNotFoundError:
+        photos = []
+    return random.choice(photos) if photos else None
 
 
 def list_photo_files(photo_dir: Path) -> list[Path]:
@@ -486,6 +795,23 @@ def select_default_photo(photo_dir: Path) -> Path:
     if not photos:
         raise FileNotFoundError(f"Không có ảnh .png/.jpg/.jpeg/.webp trong: {photo_dir}")
     return photos[0]
+
+
+SMART_CROP = True   # 09/12/2026: cắt ảnh quanh mặt mèo (anh_khuon_mat); False = lấy tâm như cũ
+
+
+def photo_centering(photo_path: Path, inner_size: tuple[int, int],
+                    mac_dinh: tuple[float, float]) -> tuple[float, float]:
+    """`centering` cho ImageOps.fit: theo mặt/thân mèo (anh_khuon_mat) khi SMART_CROP,
+    lỗi gì (thiếu cv2, ảnh lạ) cũng về mac_dinh — không được làm hỏng thumbnail."""
+    if not SMART_CROP:
+        return mac_dinh
+    try:
+        import anh_khuon_mat
+        return anh_khuon_mat.centering_cho_anh(photo_path, inner_size, logging.info)
+    except Exception as e:
+        logging.warning(f"⚠️ anh_khuon_mat lỗi ({e}) → cắt ảnh theo tâm như cũ.")
+        return mac_dinh
 
 
 def add_photo_to_frame(base: Image.Image, photo_path: Path, frame_path: Path,
@@ -511,8 +837,10 @@ def add_photo_to_frame(base: Image.Image, photo_path: Path, frame_path: Path,
     inner_size = (inner_box[2] - inner_box[0], inner_box[3] - inner_box[1])
 
     # ImageOps.fit thực hiện crop cover: không méo ảnh, phần thừa ngoài khung bị bỏ.
+    # Cửa sổ cắt dời theo MẶT MÈO (anh_khuon_mat, 09/12/2026) thay vì lấy tâm ảnh.
     photo = Image.open(photo_path).convert("RGBA")
-    photo = ImageOps.fit(photo, inner_size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+    photo = ImageOps.fit(photo, inner_size, method=Image.Resampling.LANCZOS,
+                         centering=photo_centering(photo_path, inner_size, (0.5, 0.5)))
     if round_corners:
         # Bo góc ảnh: vẽ mặt nạ chữ nhật bo góc rồi gán làm alpha của ảnh.
         radius = max(1, round(PHOTO_CORNER_RADIUS * scale_x))
@@ -540,17 +868,18 @@ def add_number_to_tag(base: Image.Image, number: str, tag_path: Path) -> Image.I
 
     width, height = base.size
     scale_x, scale_y = width / 1920, height / 1080
-    x0, y0, x1, y1 = NUMBER_TEXT_BOX
-    box = (
-        round(x0 * scale_x), round(y0 * scale_y),
-        round(x1 * scale_x), round(y1 * scale_y),
-    )
-    box_width, box_height = box[2] - box[0], box[3] - box[1]
-    center = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
-
     tag = Image.open(tag_path).convert("RGBA")
     if tag.size != base.size:
         tag = tag.resize(base.size, Image.Resampling.LANCZOS)
+    # Thẻ thu/dời (NUMBER_TAG_SCALE/SHIFT) → hộp ghi số đi theo cùng phép biến đổi.
+    tam = _tam_the_so(tag)
+    tag = bien_doi_the_so(tag, scale_x, scale_y)
+    x0, y0, x1, y1 = NUMBER_TEXT_BOX
+    p0 = diem_the_so((x0 * scale_x, y0 * scale_y), tam, scale_x, scale_y)
+    p1 = diem_the_so((x1 * scale_x, y1 * scale_y), tam, scale_x, scale_y)
+    box = (round(p0[0]), round(p0[1]), round(p1[0]), round(p1[1]))
+    box_width, box_height = box[2] - box[0], box[3] - box[1]
+    center = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
 
     measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     number_font: ImageFont.FreeTypeFont | None = None
@@ -594,6 +923,160 @@ def add_number_to_tag(base: Image.Image, number: str, tag_path: Path) -> Image.I
     return Image.alpha_composite(result, text_layer)
 
 
+_EMPH_RE = re.compile(r"\*([^*]+)\*|\[([^\]]+)\]|(\S+)")
+
+
+def parse_title_markup(title: str) -> tuple[str, list[bool] | None, list[str] | None, int | None]:
+    """Tách MỌI dấu bố cục trong tiêu đề → (tiêu đề sạch, cờ nhấn theo từ | None,
+    dòng đặt sẵn | None, chỉ số dòng phóng to | None).
+
+    • *từ* / [cụm] = tô màu nhấn (None = không đánh dấu → emphasis_flags tự chọn).
+    • "\n" (hoặc " // ") tách dòng ĐẶT SẴN — renderer không tự ngắt dòng nữa, chỉ tìm cỡ chữ.
+    • Dòng bắt đầu bằng "^" = dòng phóng to cả dòng (BIG_LINE_SCALE).
+    Một dòng, không "^" → dòng đặt sẵn = None (ngắt dòng tự động như cũ)."""
+    raw = (title or "").replace(" // ", "\n")
+    lines_raw = [ln.strip() for ln in raw.split("\n") if ln.strip()]
+    words: list[str] = []
+    flags: list[bool] = []
+    lines: list[str] = []
+    marked, big = False, None
+    for idx, ln in enumerate(lines_raw):
+        if ln.startswith("^"):
+            big = idx
+            ln = ln[1:].strip()
+        lw: list[str] = []
+        for m in _EMPH_RE.finditer(ln):
+            seg = m.group(1) or m.group(2)
+            if seg:
+                marked = True
+                for w in seg.split():
+                    lw.append(w)
+                    flags.append(True)
+            else:
+                lw.append(m.group(3))
+                flags.append(False)
+        if lw:
+            words.extend(lw)
+            lines.append(" ".join(lw))
+    fixed = lines if (len(lines) > 1 or big is not None) and lines else None
+    if fixed is None or big is None or big >= len(fixed):
+        big = None
+    return " ".join(words), (flags if marked else None), fixed, big
+
+
+def parse_emphasis(title: str) -> tuple[str, list[bool] | None]:
+    """Tách dấu nhấn tay trong tiêu đề: "Mẹ Chồng Giấu *2 Tỷ* Và [Cái Kết Không Ngờ]"
+    → ("Mẹ Chồng Giấu 2 Tỷ Và Cái Kết Không Ngờ", [F,F,F,T,T,F,T,T,T,T]).
+    Không có dấu nào → (tiêu đề nguyên, None) để emphasis_flags tự chọn.
+    (Dấu dòng "\n"/"^" cũng được bỏ — xem parse_title_markup.)"""
+    clean, flags, _, _ = parse_title_markup(title)
+    return clean, flags
+
+
+def fit_text_lines(
+    lines: list[str],
+    big: int | None,
+    width: int,
+    height: int,
+    scale_big: float = BIG_LINE_SCALE,
+) -> tuple[list[ImageFont.FreeTypeFont], str, int]:
+    """Cỡ chữ lớn nhất cho DÒNG ĐẶT SẴN (không ngắt lại) trong hộp width×height: dòng `big`
+    dùng font to hơn scale_big lần. Vỏ tương thích của can_chu; trả (font từng dòng, nội
+    dung, spacing); không vừa → ValueError (bên gọi rơi về fit_text tự ngắt dòng)."""
+    try:
+        fonts, lines, spacing, _ = can_chu("", (0, 0, width, height), dong=list(lines), big=big,
+                                           scale_big=scale_big)
+    except ValueError:
+        raise ValueError("Dòng đặt sẵn quá dài để đặt lên ảnh mẫu.")
+    return fonts, "\n".join(lines), spacing
+
+
+def emphasis_flags(lines: list[str], explicit: list[bool] | None = None) -> list[bool]:
+    """Cờ nhấn cho TỪNG TỪ (theo thứ tự các dòng đã ngắt). Có cờ tay đúng số từ thì dùng;
+    không thì tự chọn: từ có chữ số + cả dòng cuối khi ≥ 2 dòng (EMPHASIS_AUTO)."""
+    words = [w for ln in lines for w in ln.split()]
+    if explicit is not None and len(explicit) == len(words):
+        return list(explicit)
+    if not EMPHASIS_AUTO:
+        return [False] * len(words)
+    flags = [any(ch.isdigit() for ch in w) for w in words]
+    if len(lines) >= 2:
+        n_last = len(lines[-1].split())
+        for i in range(len(words) - n_last, len(words)):
+            flags[i] = True
+    return flags
+
+
+def _draw_rich_block(
+    draw: ImageDraw.ImageDraw,
+    lines: list[str],
+    font: ImageFont.FreeTypeFont,
+    center: tuple[float, float],
+    spacing: int,
+    stroke_width: int,
+    colours: list[tuple],
+    stroke_fill: tuple,
+    fonts: list[ImageFont.FreeTypeFont] | None = None,
+) -> None:
+    """Vẽ khối chữ nhiều dòng CĂN GIỮA như multiline_text(anchor="mm", align="center")
+    nhưng từng TỪ một màu riêng (colours theo thứ tự từ). Khoảng cách dòng lấy đúng công
+    thức của Pillow (_prepare_multiline_text) nên bố cục khớp với fit_text đã đo.
+    fonts: font RIÊNG từng dòng (dòng phóng to, fit_text_lines); None = `font` cho mọi dòng.
+    Mỗi dòng cao b_i = bbox("A") + viền, cách nhau `spacing`; cùng một font thì tâm các
+    dòng rơi đúng vị trí của công thức cũ."""
+    cx, cy = center
+    fonts = list(fonts) if fonts and len(fonts) == len(lines) else [font] * len(lines)
+    heights = [draw.textbbox((0, 0), "A", font=f, stroke_width=stroke_width)[3] + stroke_width
+               for f in fonts]
+    total_h = sum(heights) + spacing * (len(lines) - 1)
+    y = cy - total_h / 2.0
+    k = 0
+    for idx, line in enumerate(lines):
+        f = fonts[idx]
+        y_mid = y + heights[idx] / 2.0
+        space_w = draw.textlength(" ", font=f)
+        words = line.split()
+        widths = [draw.textlength(w, font=f) for w in words]
+        total = sum(widths) + space_w * max(0, len(words) - 1)
+        x = cx - total / 2.0
+        for w, wd in zip(words, widths):
+            draw.text((x, y_mid), w, fill=colours[k], font=f, anchor="lm",
+                      stroke_width=stroke_width, stroke_fill=stroke_fill)
+            x += wd + space_w
+            k += 1
+        y += heights[idx] + spacing
+
+
+def _title_colours(flags: list[bool]) -> list[tuple]:
+    m = bang_mau()
+    return [(*(m["nhan"] if f else m["loi"]), 255) for f in flags]
+
+
+def _ve_bong(
+    layer: Image.Image,
+    lines: list[str],
+    font: ImageFont.FreeTypeFont,
+    center: tuple[float, float],
+    spacing: int,
+    stroke_w: int,
+    down: int,
+    blur: int,
+    fonts: list[ImageFont.FreeTypeFont] | None = None,
+) -> None:
+    """BÓNG TỐI MỀM dưới khối chữ: bản sao màu TITLE_SHADOW (viền dày stroke_w) lệch THẲNG
+    xuống `down`, làm mờ Gaussian `blur`, hạ alpha TITLE_SHADOW_OPACITY rồi phủ lên layer.
+    Tách chữ khỏi tờ giấy sáng mà không thành mảng đen cứng."""
+    so_tu = sum(len(ln.split()) for ln in lines)
+    mau = (*bang_mau()["bong"], 255)
+    bong = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    _draw_rich_block(ImageDraw.Draw(bong), lines, font, (center[0], center[1] + down), spacing,
+                     stroke_w, [mau] * so_tu, mau, fonts=fonts)
+    bong = bong.filter(ImageFilter.GaussianBlur(max(1, blur)))
+    if TITLE_SHADOW_OPACITY < 1:
+        bong.putalpha(bong.getchannel("A").point(lambda a: round(a * TITLE_SHADOW_OPACITY)))
+    layer.alpha_composite(bong)
+
+
 def draw_title_text(
     layer: Image.Image,
     content: str,
@@ -601,26 +1084,23 @@ def draw_title_text(
     center: tuple[int, int],
     spacing: int,
     scale_x: float,
+    flags: list[bool] | None = None,
+    fonts: list[ImageFont.FreeTypeFont] | None = None,
 ) -> None:
-    """Vẽ tiêu đề cổ điển: BÓNG KEM lệch xuống → viền TRẮNG → lõi đỏ rượu đồng nhất."""
-    draw = ImageDraw.Draw(layer)
-    common = dict(font=font, spacing=spacing, anchor="mm", align="center")
-    cx, cy = center
-    down = round(TITLE_CREAM_OFFSET * scale_x)
+    """Vẽ tiêu đề cổ điển: BÓNG TỐI MỀM lệch xuống → viền TRẮNG → lõi đỏ rượu, từ nhấn cam
+    (flags theo từ; None = tự chọn, xem emphasis_flags). fonts: font riêng từng dòng
+    (dòng phóng to) — None = `font` cho mọi dòng."""
     white_w = max(2, round(TITLE_WHITE_STROKE * scale_x))
-    cream_stroke = max(1, round(TITLE_CREAM_STROKE * scale_x))
+    lines = content.split("\n")
+    flags = emphasis_flags(lines, flags)
 
-    # 1) Bóng kem: bản sao màu kem lệch THẲNG xuống, hơi dày hơn cả viền trắng để
-    #    ló ra phía dưới viền (không lệch ngang → không nghiêng).
-    draw.multiline_text(
-        (cx, cy + down), content, fill=(*TITLE_CREAM, 255),
-        stroke_width=white_w + cream_stroke, stroke_fill=(*TITLE_CREAM, 255), **common,
-    )
-    # 2) Viền TRẮNG bao quanh + lõi chữ đỏ rượu / mận đậm (MỘT màu đồng nhất).
-    draw.multiline_text(
-        center, content, fill=(*TITLE_COLOR, 255),
-        stroke_width=white_w, stroke_fill=(*TITLE_WHITE, 255), **common,
-    )
+    # 1) Bóng tối mềm lệch THẲNG xuống (không lệch ngang → không nghiêng), viền dày hơn viền
+    #    trắng một chút để ló ra quanh chữ.
+    _ve_bong(layer, lines, font, center, spacing, white_w + 1,
+             round(TITLE_SHADOW_OFFSET * scale_x), round(TITLE_SHADOW_BLUR * scale_x), fonts=fonts)
+    # 2) Viền (trắng / đen theo KIEU_CHU) bao quanh + lõi chữ, từ nhấn màu riêng.
+    _draw_rich_block(ImageDraw.Draw(layer), lines, font, center, spacing, white_w,
+                     _title_colours(flags), (*bang_mau()["vien"], 255), fonts=fonts)
 
 
 def _fit_vertical_title(
@@ -650,6 +1130,33 @@ def _fit_vertical_title(
     raise ValueError("Tiêu đề quá dài để đặt lên thumbnail dọc.")
 
 
+def _fit_vertical_title_lines(
+    lines: list[str], big: int | None, box_width: int, box_height: int,
+    scale_big: float = BIG_LINE_SCALE,
+) -> tuple[list[ImageFont.FreeTypeFont], str, int, int]:
+    """Bản dọc với DÒNG ĐẶT SẴN (dùng lại dòng của bản ngang): tìm cỡ chữ lớn nhất, dòng
+    `big` to hơn scale_big lần. Trả (font từng dòng, nội dung, spacing, stroke); không
+    vừa → ValueError (bên gọi rơi về _fit_vertical_title tự ngắt dòng)."""
+    measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    maximum_size = max(60, round(min(box_width * 0.26, box_height * 0.5)))
+    for size in range(maximum_size, 40, -2):
+        fonts = [find_font(round(size * scale_big)) if i == big else find_font(size)
+                 for i in range(len(lines))]
+        spacing = max(8, round(size * 0.16))
+        stroke = max(3, round(size * V_TITLE_STROKE_RATIO))
+        edge = stroke + max(2, round(stroke * 0.35))
+        ok, total_h = True, spacing * (len(lines) - 1)
+        for ln, f in zip(lines, fonts):
+            left, top, right, bottom = measure.textbbox((0, 0), ln, font=f, stroke_width=edge)
+            if right - left > box_width:
+                ok = False
+                break
+            total_h += bottom - top
+        if ok and total_h <= box_height:
+            return fonts, "\n".join(lines), spacing, stroke
+    raise ValueError("Dòng đặt sẵn quá dài cho thumbnail dọc.")
+
+
 def _draw_vertical_title(
     layer: Image.Image,
     content: str,
@@ -657,18 +1164,19 @@ def _draw_vertical_title(
     center: tuple[int, int],
     spacing: int,
     stroke: int,
+    flags: list[bool] | None = None,
+    fonts: list[ImageFont.FreeTypeFont] | None = None,
 ) -> None:
-    """Vẽ tiêu đề bản dọc: BÓNG KEM lệch xuống → viền TRẮNG → lõi đỏ rượu đồng nhất."""
-    draw = ImageDraw.Draw(layer)
-    common = dict(font=font, spacing=spacing, anchor="mm", align="center")
-    cx, cy = center
-    down = max(1, round(stroke * 1.2))   # bóng kem lệch xuống theo cỡ chữ bản dọc
-    # 1) Bóng kem lệch thẳng xuống (bản sao màu kem, dày hơn viền trắng để ló ra dưới).
-    draw.multiline_text((cx, cy + down), content, fill=(*TITLE_CREAM, 255),
-                        stroke_width=round(stroke * 1.5), stroke_fill=(*TITLE_CREAM, 255), **common)
-    # 2) Viền TRẮNG bao quanh + lõi chữ đỏ rượu đồng nhất.
-    draw.multiline_text(center, content, fill=(*TITLE_COLOR, 255),
-                        stroke_width=stroke, stroke_fill=(*TITLE_WHITE, 255), **common)
+    """Vẽ tiêu đề bản dọc: BÓNG TỐI MỀM lệch xuống → viền TRẮNG → lõi đỏ rượu, từ nhấn cam.
+    fonts: font riêng từng dòng (dòng phóng to) — None = `font` cho mọi dòng."""
+    lines = content.split("\n")
+    flags = emphasis_flags(lines, flags)
+    # 1) Bóng tối mềm lệch thẳng xuống, lệch/mờ theo cỡ viền của bản dọc.
+    _ve_bong(layer, lines, font, center, spacing, stroke + 1,
+             max(2, round(stroke * 1.6)), max(2, round(stroke * 1.4)), fonts=fonts)
+    # 2) Viền (theo KIEU_CHU) bao quanh + lõi chữ, từ nhấn màu riêng.
+    _draw_rich_block(ImageDraw.Draw(layer), lines, font, center, spacing, stroke,
+                     _title_colours(flags), (*bang_mau()["vien"], 255), fonts=fonts)
 
 
 # ── Bản dọc: kéo dài khung tiêu đề ───────────────────────────────────────────────
@@ -908,7 +1416,8 @@ def add_vertical_photo(base: Image.Image, photo_path: Path, frame_path: Path,
     sprite, inner = _vertical_photo_frame(frame_path, box)
     inner_size = (max(1, inner[2] - inner[0]), max(1, inner[3] - inner[1]))
     photo = Image.open(photo_path).convert("RGBA")
-    photo = ImageOps.fit(photo, inner_size, method=Image.Resampling.LANCZOS, centering=(0.5, 0.4))
+    photo = ImageOps.fit(photo, inner_size, method=Image.Resampling.LANCZOS,
+                         centering=photo_centering(photo_path, inner_size, (0.5, 0.4)))
     mask = Image.new("L", inner_size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, inner_size[0] - 1, inner_size[1] - 1),
                                            radius=V_PHOTO_CORNER_RADIUS, fill=255)
@@ -943,6 +1452,8 @@ def add_title_vertical(
     if not photo_path.is_file():
         raise FileNotFoundError(f"Không tìm thấy ảnh mèo: {photo_path}")
     title = strip_brand_suffix(title)   # bỏ '| Mimi audio' khỏi chữ trên thumbnail
+    # *từ* / [cụm] = nhấn tay; "\n" + "^" = dòng đặt sẵn / dòng to (🤖 tieu_de_bocuc).
+    title, marks, dong, big = parse_title_markup(title)
     if logo_path is None:
         logo_path = random_logo()
     if source is None:
@@ -957,14 +1468,16 @@ def add_title_vertical(
     cx0, cy0, cx1, cy1 = content
 
     # 3) Hàng đầu: logo tròn (trái) + thẻ số đầu mèo nhuộm màu logo (phải).
+    #    DAN_LOGO = False → không dán logo, thẻ số dời vào GIỮA hàng cho cân.
     accent = logo_accent_colour(logo_path) if logo_path.is_file() else (170, 90, 210)
-    if logo_path.is_file():
+    if DAN_LOGO and logo_path.is_file():
         logo = ImageOps.contain(load_logo_cropped(logo_path), (V_LOGO_SIZE, V_HEADER_HEIGHT),
                                 method=Image.Resampling.LANCZOS)
         paste_with_shadow(base, logo, (cx0, cy0 + (V_HEADER_HEIGHT - logo.height) // 2))
     if number:
         badge = _vertical_badge_sprite(number, accent)
-        paste_with_shadow(base, badge, (cx1 - badge.width, cy0 + (V_HEADER_HEIGHT - badge.height) // 2))
+        bx = cx1 - badge.width if DAN_LOGO else (cx0 + cx1 - badge.width) // 2
+        paste_with_shadow(base, badge, (bx, cy0 + (V_HEADER_HEIGHT - badge.height) // 2))
 
     # 4) Chia phần còn lại cho tiêu đề (trên) và ảnh (dưới).
     body_top = cy0 + V_HEADER_HEIGHT + V_ROW_GAP
@@ -976,9 +1489,18 @@ def add_title_vertical(
     # 5) Tiêu đề.
     box_width, box_height = title_box[2] - title_box[0], title_box[3] - title_box[1]
     center = ((title_box[0] + title_box[2]) // 2, (title_box[1] + title_box[3]) // 2)
-    font, content_text, spacing, stroke = _fit_vertical_title(title, box_width, box_height, max_lines)
+    fonts = None
+    if dong:
+        try:   # dùng lại dòng của bản ngang; không vừa thì tự ngắt lại như cũ
+            fonts, content_text, spacing, stroke = _fit_vertical_title_lines(dong, big, box_width, box_height)
+            font = fonts[0]
+        except ValueError as e:
+            logging.warning(f"Bản dọc: dòng đặt sẵn không vừa ({e}) → tự ngắt dòng.")
+            fonts = None
+    if fonts is None:
+        font, content_text, spacing, stroke = _fit_vertical_title(title, box_width, box_height, max_lines)
     title_layer = Image.new("RGBA", VERTICAL_CANVAS, (0, 0, 0, 0))
-    _draw_vertical_title(title_layer, content_text, font, center, spacing, stroke)
+    _draw_vertical_title(title_layer, content_text, font, center, spacing, stroke, flags=marks, fonts=fonts)
     base.alpha_composite(title_layer)
 
     # 6) Ảnh mèo trong khung anhdoc cùng màu logo (kéo ngang vừa bề rộng nội dung).
@@ -1006,6 +1528,8 @@ def add_title(
     logo: Path | None = None,
 ) -> Path:
     title = strip_brand_suffix(title)   # bỏ '| Mimi audio' khỏi chữ trên thumbnail
+    # *từ* / [cụm] = nhấn tay; "\n" + "^" = dòng đặt sẵn / dòng to (🤖 tieu_de_bocuc).
+    title, marks, dong, big = parse_title_markup(title)
     # Không truyền mẫu khung tiêu đề → chọn NGẪU NHIÊN một mẫu "tiêu đề*.png".
     if source is None:
         source = random_title_template()
@@ -1021,19 +1545,20 @@ def add_title(
     # Tỷ lệ này được thiết kế cho ảnh 1920x1080; vẫn co giãn nếu ảnh mẫu thay đổi kích thước.
     scale_x = width / 1920
     scale_y = height / 1080
-    x0, y0, x1, y1 = text_box_for(source)   # mỗi mẫu khung tiêu đề có vùng đặt chữ riêng
-    box = (
-        round(x0 * scale_x), round(y0 * scale_y),
-        round(x1 * scale_x), round(y1 * scale_y),
-    )
-    box_width, box_height = box[2] - box[0], box[3] - box[1]
-    center = ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+    # Mỗi mẫu khung tiêu đề có hộp chữ (rộng + hẹp dự phòng) và ô cấm (thẻ số, góc gấp, hoạ
+    # tiết) riêng, cùng hệ toạ độ canvas; khối chữ trượt dọc trong hộp để né ô cấm.
+    def _ti_le(r: tuple) -> tuple:
+        return (round(r[0] * scale_x), round(r[1] * scale_y), round(r[2] * scale_x), round(r[3] * scale_y))
+    ung_vien = [(_ti_le(bx), [_ti_le(c) for c in cm]) for bx, cm in text_boxes_for(source)]
+    white_w = max(2, round(TITLE_WHITE_STROKE * scale_x))
 
-    font, content, spacing = fit_text(title, box_width, box_height, max_lines)
+    # 🤖 dòng đặt sẵn (AI / gõ tay) nếu vừa khung và không làm chữ nhỏ quá; không thì tự ngắt.
+    fonts, lines, spacing, center, _theo_ai = chon_bo_cuc(title, ung_vien, dong, big, max_lines, white_w)
+    font, content = fonts[0], "\n".join(lines)
     text_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
 
-    # Chữ cổ điển: bóng KEM lệch thẳng xuống + lõi đỏ rượu (xem draw_title_text).
-    draw_title_text(text_layer, content, font, center, spacing, scale_x)
+    # Chữ cổ điển: bóng tối mềm lệch thẳng xuống + viền trắng + lõi đỏ rượu (draw_title_text).
+    draw_title_text(text_layer, content, font, center, spacing, scale_x, flags=marks, fonts=fonts)
 
     # Xoay nhẹ theo góc của tờ giấy trong ảnh mẫu (góc ≈ 0 với ảnh phẳng hiện tại).
     text_layer = text_layer.rotate(TEXT_ANGLE, resample=Image.Resampling.BICUBIC, center=center)
@@ -1054,8 +1579,8 @@ def add_title(
                                 round_corners=round_corners)
     if number:
         result = add_number_to_tag(result, number, number_frame_path)
-    # Khung trang trí trên cùng CÙNG MÀU logo (frame_for_logo). Khung trên không còn in sẵn
-    # logo nên logo được dán lại đúng vị trí gốc (H_LOGO_BOX), lớp trên cùng.
+    # Khung trang trí trên cùng CÙNG MÀU logo (frame_for_logo). Khung trên không in sẵn
+    # logo; add_logo_to_frame chỉ dán lại (H_LOGO_BOX) khi DAN_LOGO = True.
     result = Image.alpha_composite(result, load_canvas_layer(frame_for_logo(logo), result.size))
     result = add_logo_to_frame(result, logo)
 

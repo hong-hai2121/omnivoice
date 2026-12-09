@@ -264,6 +264,10 @@
     <div class="foldbody">
     <div class="chks">
       {{ chk('make_video', 'Tự dựng video ngang', opts) }}
+      {# 🎬 Intro kênh (09/12/2026): file .mp4 mới nhất trong myvoice/intro/ nối vào đầu video
+         ngang ngay trong lượt ffmpeg dựng (scripts/video_intro.py) — không mã hoá lại. #}
+      {{ chk('ngang_intro', '🎬 Ghép intro kênh vào đầu video ngang', opts,
+             'Lấy file .mp4 mới nhất trong thư mục myvoice/intro/ (đổi intro = bỏ file mới vào) nối vào đầu YOUTUBE.mp4 ngay trong lượt dựng, scale về 1920×1080, tiếng đổi mẫu cho khớp giọng. Video gốc cho bản dọc không có intro. Thiếu file thì dựng không intro.') }}
       {# 🎞 Lấy VIDEO TẢI XUỐNG của tập làm video nguồn (24/10/2026) thay ghép clip
          videongang/: file tải về giữ nguyên tiếng cho bước nhận diện + dịch; tới lúc
          dựng video mới tắt tiếng gốc, phóng to N% cắt giữa, kéo thời lượng khớp giọng. #}

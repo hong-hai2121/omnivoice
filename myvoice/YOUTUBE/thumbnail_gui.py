@@ -556,6 +556,11 @@ class ThumbnailGUI:
         action.columnconfigure(status_col, weight=1)
         self.create_button = ttk.Button(action, text="✦ Tạo thumbnail", style="Thumb.TButton", command=self._start_render)
         self.create_button.grid(row=0, column=0, sticky="w")
+        # 🤖 Hỏi AI bố cục tiêu đề (09/12/2026, tieu_de_bocuc): điền lại ô tiêu đề dạng
+        # nhiều dòng + [cụm nhấn] + ^dòng to để xem/sửa trước khi bấm Tạo.
+        self.bocuc_button = ttk.Button(action, text="🤖 Hỏi AI bố cục", style="ThumbSoft.TButton",
+                                       command=self._hoi_ai_bocuc)
+        self.bocuc_button.grid(row=1, column=0, sticky="w", pady=(6, 0))
         # Nút CHỦ ĐỘNG tải kịch bản lên Drive — tải cả nhiều link lẫn 1 link. Không
         # còn tự động tải khi tạo thumbnail; chỉ tải khi bấm nút này.
         self.upload_drive_button = None
@@ -644,11 +649,27 @@ class ThumbnailGUI:
     def _choose_random_photo(self) -> None:
         if self.running:
             return
-        if not self.photos:
-            messagebox.showerror("Không có ảnh", f"Không tìm thấy ảnh trong:\n{renderer.CAT_IMAGE_DIR}")
-            return
-        choices = [path for path in self.photos if path != self.selected_photo] or self.photos
-        self.selected_photo = random.choice(choices)
+        # 09/12/2026: Pixabay bật thì nút 🎲 tải một ảnh MỚI về Anh/ (và thêm vào danh
+        # sách); tắt/lỗi thì xoay vòng ảnh có sẵn như cũ.
+        moi = None
+        try:
+            import anh_pixabay
+            if anh_pixabay.san_sang():
+                self.status_var.set("🌐 Đang lấy ảnh mới từ Pixabay...")
+                self.root.update_idletasks()
+                moi = anh_pixabay.lay_anh_moi(lambda m: self.status_var.set(m))
+        except Exception as e:
+            self.status_var.set(f"Pixabay lỗi: {e}")
+        if moi is not None:
+            if moi not in self.photos:
+                self.photos.append(moi)
+            self.selected_photo = moi
+        else:
+            if not self.photos:
+                messagebox.showerror("Không có ảnh", f"Không tìm thấy ảnh trong:\n{renderer.CAT_IMAGE_DIR}")
+                return
+            choices = [path for path in self.photos if path != self.selected_photo] or self.photos
+            self.selected_photo = random.choice(choices)
         self.photo_name_var.set(f"Đang dùng: {self.selected_photo.name}")
         self._update_preview(self.selected_photo)
 
@@ -758,6 +779,28 @@ class ThumbnailGUI:
             daemon=True,
         ).start()
 
+    def _hoi_ai_bocuc(self) -> None:
+        """Gửi tiêu đề đang gõ cho AI (gemini_backend chung) hỏi xuống dòng / nhấn / dòng to,
+        rồi thay nội dung ô tiêu đề bằng bản đánh dấu — chưa tạo ảnh."""
+        title = self.title_text.get("1.0", "end").strip()
+        if not title:
+            messagebox.showwarning("Thiếu tiêu đề", "Nhập tiêu đề trước khi hỏi AI.", parent=self.root)
+            return
+        self.bocuc_button.configure(state="disabled")
+        self.status_var.set("🤖 Đang hỏi AI bố cục tiêu đề...")
+        self.status_label.configure(fg="#D97706")
+
+        def worker():
+            try:
+                import tieu_de_bocuc
+                clean, _f, _d, _b = renderer.parse_title_markup(title)
+                markup, _plan = tieu_de_bocuc.hoi_ai(clean, log=lambda m: None)
+                self.events.put(("bocuc", markup or ""))
+            except Exception:
+                self.events.put(("bocuc_loi", traceback.format_exc()))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def _render_worker(self, title: str, number: str, photo_path: Path) -> None:
         try:
             output = renderer.add_title(
@@ -812,6 +855,21 @@ class ThumbnailGUI:
                     if doc_error:
                         lines.append(f"(Bản dọc lỗi: {doc_error})")
                     messagebox.showinfo("Hoàn tất", "\n\n".join(lines), parent=self.root)
+                elif kind == "bocuc":
+                    self.bocuc_button.configure(state="normal")
+                    if value:
+                        self.title_text.delete("1.0", "end")
+                        self.title_text.insert("1.0", str(value))
+                        self.status_var.set("🤖 Đã điền bố cục AI — sửa tay được rồi bấm Tạo")
+                        self.status_label.configure(fg="#15803D")
+                    else:
+                        self.status_var.set("🤖 AI không cho bố cục dùng được (giữ tiêu đề)")
+                        self.status_label.configure(fg="#DC2626")
+                elif kind == "bocuc_loi":
+                    self.bocuc_button.configure(state="normal")
+                    self.status_var.set("🤖 Hỏi AI lỗi")
+                    self.status_label.configure(fg="#DC2626")
+                    self.output_var.set(str(value))
                 elif kind == "error":
                     self.running = False
                     self.create_button.configure(state="normal")

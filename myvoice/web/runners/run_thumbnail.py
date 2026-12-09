@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import logging
-import random
 import sys
 import traceback
 from pathlib import Path
@@ -48,15 +47,22 @@ def main(argv=None) -> int:
     try:
         import dien_tieu_de_thumbnail as renderer
 
-        photos = renderer.list_photo_files(renderer.CAT_IMAGE_DIR)
-        if not photos:
-            logging.error(f"❌ Không có ảnh nào trong {renderer.CAT_IMAGE_DIR}.")
-            return ERROR
-        photo = next((p for p in photos if p.name == args.photo), None) if args.photo \
-            else random.choice(photos)
+        # Chọn tên cụ thể → ảnh đó trong Anh/; để trống ("ngẫu nhiên") → ảnh MỚI từ
+        # Pixabay nếu bật, không thì ảnh có sẵn (renderer.chon_anh_thumbnail, 09/12/2026).
+        photo = None
+        if args.photo:
+            try:
+                photos = renderer.list_photo_files(renderer.CAT_IMAGE_DIR)
+            except FileNotFoundError:
+                photos = []
+            photo = next((p for p in photos if p.name == args.photo), None)
+            if photo is None:
+                logging.warning(f"⚠️ Không thấy ảnh “{args.photo}” → lấy ngẫu nhiên.")
         if photo is None:
-            logging.warning(f"⚠️ Không thấy ảnh “{args.photo}” → lấy ngẫu nhiên.")
-            photo = random.choice(photos)
+            photo = renderer.chon_anh_thumbnail(logging.info)
+        if photo is None:
+            logging.error(f"❌ Pixabay không cho ảnh và {renderer.CAT_IMAGE_DIR} trống.")
+            return ERROR
         logging.info(f"🖼  Ảnh nền: {photo.name}")
 
         ep = str(args.episode).strip().zfill(2) if str(args.episode).strip() else ""
@@ -67,6 +73,10 @@ def main(argv=None) -> int:
             out_dir = found or gui.SCRIPT_DIR
         out_dir.mkdir(parents=True, exist_ok=True)
 
+        # 🤖 Bố cục tiêu đề từ AI (tieu_de_bocuc, 09/12/2026): tiêu đề gõ sẵn dấu dòng
+        # ("\n" / " // " / "^") thì giữ nguyên; không thì hỏi AI (cache trong thư mục tập).
+        import tieu_de_bocuc
+        title = tieu_de_bocuc.lay_bocuc(out_dir, title, logging.info)
         out_png = out_dir / (f"thumbnail{ep}.png" if ep else "thumbnail.png")
         renderer.add_title(renderer.random_title_template(), out_png, title, photo,
                            renderer.FRAME_IMAGE, ep, renderer.NUMBER_FRAME_IMAGE)

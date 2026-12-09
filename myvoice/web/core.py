@@ -540,6 +540,71 @@ def list_photos() -> list[str]:
         return []
 
 
+def pixabay_cau_hinh() -> dict:
+    """Ô Pixabay trong khối Thumbnail (09/12/2026): {bat, api_key, q, key_an, san_sang}.
+    Key nằm ở YOUTUBE/pixabay.json (gitignore), không ở web_settings.json."""
+    try:
+        import anh_pixabay
+        cfg = anh_pixabay.doc_cau_hinh()
+        return {"bat": cfg["bat"], "api_key": cfg["api_key"], "q": cfg["q"],
+                "key_an": anh_pixabay.key_an(cfg["api_key"]),
+                "san_sang": anh_pixabay.san_sang(cfg)}
+    except Exception:
+        return {"bat": False, "api_key": "", "q": "cat", "key_an": "(trống)", "san_sang": False}
+
+
+def pixabay_luu(bat: bool, api_key: str, q: str) -> dict:
+    """Lưu 3 ô của form vào pixabay.json. Ô key để trống = GIỮ key cũ (form không in
+    key ra trang), muốn xoá key thì gõ dấu '-'."""
+    import anh_pixabay
+    api_key = (api_key or "").strip()
+    thay = {"bat": bool(bat), "q": (q or "").strip() or "cat"}
+    if api_key == "-":
+        thay["api_key"] = ""
+    elif api_key:
+        thay["api_key"] = api_key
+    return anh_pixabay.luu_cau_hinh(**thay)
+
+
+def pixabay_thu(api_key: str, q: str) -> tuple[bool, str]:
+    """Nút 🔌 Thử key: ô key trống thì thử key đang lưu."""
+    import anh_pixabay
+    api_key = (api_key or "").strip()
+    if not api_key or api_key == "-":
+        api_key = anh_pixabay.doc_cau_hinh()["api_key"]
+    return anh_pixabay.thu_ket_noi(api_key, q)
+
+
+def bocuc_cau_hinh() -> dict:
+    """Ô 🤖 Hỏi AI bố cục tiêu đề (09/12/2026, YOUTUBE/tieu_de_bocuc.py): {bat, ngan_sach}."""
+    try:
+        import tieu_de_bocuc
+        m, n, n_to = tieu_de_bocuc.ngan_sach()
+        return {"bat": tieu_de_bocuc.dang_bat(), "m": m, "n": n, "n_to": n_to,
+                "bang": tieu_de_bocuc.bang_ngan_sach()}
+    except Exception:
+        return {"bat": True, "m": 4, "n": 18, "n_to": 14, "bang": "2 dòng: ≤10 ký tự/dòng · 3 dòng: ≤14 · 4 dòng: ≤18"}
+
+
+def bocuc_luu(bat: bool) -> dict:
+    import tieu_de_bocuc
+    return tieu_de_bocuc.luu_cau_hinh(bat=bool(bat))
+
+
+def bocuc_thu(title: str) -> tuple[bool, str]:
+    """Nút 🤖 Thử: hỏi AI thật với tiêu đề đang gõ, trả tiêu đề đánh dấu (dòng cách
+    bằng ' // ') để dán lại vào ô tiêu đề; không tạo ảnh, không ghi cache."""
+    import tieu_de_bocuc
+    title = (title or "").strip()
+    if not title:
+        return False, "Chưa có tiêu đề."
+    clean, _f, _d, _b = __import__("dien_tieu_de_thumbnail").parse_title_markup(title)
+    markup, plan = tieu_de_bocuc.hoi_ai(clean, log=lambda m: None)
+    if not markup:
+        return False, "AI không cho bố cục dùng được (xem nhật ký)."
+    return True, markup.replace("\n", " // ")
+
+
 def list_ngang_sources() -> list[str]:
     return gui.list_ngang_sources()
 
@@ -1554,6 +1619,8 @@ def tts_settings() -> tuple[dict | None, str]:
         ngang_tu_nguon=bool(opts.get("ngang_tu_nguon")),
         ngang_nguon_zoom=_i(opts.get("ngang_nguon_zoom"), 120, 100, 200),
         ngang_nguon_lat=bool(opts.get("ngang_nguon_lat")),   # ↔ lật ngang video nguồn (07/12/2026)
+        # 🎬 Intro kênh ghép đầu video ngang (09/12/2026, myvoice/intro/*.mp4 mới nhất); mặc định bật.
+        ngang_intro=bool(opts.get("ngang_intro", True)),
         # ✂ Che chữ Trung cháy sẵn (08/11/2026): bật = cắt mép + dải đen / dải dọc 852;
         # mặc định TẮT = giữ nguyên khung hình gốc 1:1.
         che_chu_trung=bool(opts.get("che_chu_trung", False)),

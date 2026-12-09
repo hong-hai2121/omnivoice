@@ -435,7 +435,9 @@ def _thumb_ctx(tap: str = "") -> dict:
             "missing": core.missing_episodes(),
             "epsrc": web.get("epsrc", "manual"),
             "thumb_photo": web.get("thumb_photo", ""),
-            "thumb_doc": bool(web.get("thumb_doc", True))}
+            "thumb_doc": bool(web.get("thumb_doc", True)),
+            "pixabay": core.pixabay_cau_hinh(),   # 🌐 ảnh mèo Pixabay (09/12/2026)
+            "bocuc": core.bocuc_cau_hinh()}       # 🤖 AI bố cục tiêu đề (09/12/2026)
 
 
 # ── Trang chủ: Home — MỌI nút chức năng (view "🏠 Home (đầy đủ)" bên GUI) ───
@@ -1938,6 +1940,20 @@ def _save_thumb_from_form(form) -> None:
         "thumb_photo": str(form.get("photo", "")),
         "thumb_doc": "doc" in form,
     })
+    # 🌐 Pixabay (09/12/2026) — key đi vào YOUTUBE/pixabay.json, không vào web_settings.
+    # Ô key chỉ có mặt khi form thumbnail gửi lên (các form khác không có ô này).
+    if "pixabay_q" in form or "pixabay_key" in form:
+        try:
+            core.pixabay_luu("pixabay_bat" in form, str(form.get("pixabay_key", "")),
+                             str(form.get("pixabay_q", "")))
+        except Exception as e:
+            log(f"⚠️ Không lưu được cấu hình Pixabay: {e}")
+    # 🤖 AI bố cục tiêu đề (09/12/2026): hidden "bocuc_co" đánh dấu form có ô này.
+    if "bocuc_co" in form:
+        try:
+            core.bocuc_luu("bocuc_bat" in form)
+        except Exception as e:
+            log(f"⚠️ Không lưu được cấu hình bố cục AI: {e}")
 
 
 @app.post("/thumbnail/luu")
@@ -1945,10 +1961,36 @@ async def save_thumb_only(request: Request):
     """Nút 💾 của khối Thumbnail: chỉ lưu tuỳ chọn, không tạo ảnh."""
     _save_thumb_from_form(await request.form())
     web = core.load_web_settings()
+    px = core.pixabay_cau_hinh()
     log(f"💾 Đã lưu tuỳ chọn thumbnail (đánh số: {web['epsrc']} · ảnh nền: "
         f"{web['thumb_photo'] or 'ngẫu nhiên'} · bản dọc: "
-        f"{'có' if web['thumb_doc'] else 'không'}).")
+        f"{'có' if web['thumb_doc'] else 'không'} · Pixabay: "
+        f"{'bật' if px['bat'] else 'tắt'}, key {px['key_an']}, từ khoá “{px['q']}”).")
     return _saved(request, "/thumbnail")
+
+
+@app.post("/thumbnail/bocuc/thu")
+async def bocuc_try(request: Request):
+    """Nút 🤖 Thử: hỏi AI bố cục cho tiêu đề đang gõ (không tạo ảnh). Trả tiêu đề đánh dấu
+    cạnh nút để dán lại vào ô tiêu đề (dòng cách ' // ', [cụm] nhấn, ^dòng to)."""
+    form = await request.form()
+    try:
+        ok, msg = core.bocuc_thu(str(form.get("title", "")))
+    except Exception as e:
+        ok, msg = False, f"lỗi: {e}"
+    log(("🤖 Bố cục AI: " if ok else "❌ Bố cục AI: ") + msg)
+    import html as _html
+    return _saved(request, "/thumbnail", note=("✅ " if ok else "❌ ") + _html.escape(msg))
+
+
+@app.post("/thumbnail/pixabay/thu")
+async def pixabay_try(request: Request):
+    """Nút 🔌 Thử key: gọi API Pixabay với key + từ khoá đang gõ (không lưu, không tải
+    ảnh). Trả mẩu chữ đặt cạnh nút (htmx)."""
+    form = await request.form()
+    ok, msg = core.pixabay_thu(str(form.get("pixabay_key", "")), str(form.get("pixabay_q", "")))
+    log(("✅ Pixabay: " if ok else "❌ Pixabay: ") + msg)
+    return _saved(request, "/thumbnail", note=("✅ " if ok else "❌ ") + msg)
 
 
 @app.post("/thumbnail")

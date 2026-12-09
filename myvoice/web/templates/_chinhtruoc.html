@@ -36,9 +36,19 @@
   {% endif %}
   <div class="ct-luoi">
     <div class="ct-trai">
-      <div class="ct-man" id="ctMan" style="aspect-ratio: {{ m.w }} / {{ m.h }}; max-height: 78vh; max-width: calc(78vh * {{ m.w }} / {{ m.h }})">
-        <div class="ct-zoom" id="ctZoom">
+      {# Khung = ĐÚNG bản ngang 16:9 cuối cùng (09/12/2026 — user thấy bản dựng khác khung xem trước):
+         video nguồn hẹp hơn 16:9 (4:3, 1:1, dọc) thì giữ trọn chiều cao ở giữa, hai bên là chính
+         video phóng kín + làm mờ (video_khung.loc_nen_mo); rộng hơn thì dải đen trên/dưới. Ô vạch
+         đứt = vùng 1:1 bản dọc sẽ lấy (video_doc_khung cắt giữa) để biết chỗ đặt hình dán. #}
+      {% set ti_le = m.w / m.h %}
+      {% set hep = ti_le < (16 / 9 - 0.02) %}
+      {% set giua_w = (ti_le / (16 / 9) * 100) if hep else 100 %}
+      {% set giua_h = 100 if hep else ((16 / 9) / ti_le * 100) %}
+      <div class="ct-man" id="ctMan" style="aspect-ratio: 16 / 9; max-height: 78vh; max-width: calc(78vh * 16 / 9)">
+        {% if hep %}<video id="ctNen" class="ct-nen" src="/chinhtruoc/nguon?ep={{ ep }}" preload="metadata" playsinline muted></video>{% endif %}
+        <div class="ct-zoom" id="ctZoom" style="left: {{ '%.3f' % ((100 - giua_w) / 2) }}%; width: {{ '%.3f' % giua_w }}%; top: {{ '%.3f' % ((100 - giua_h) / 2) }}%; height: {{ '%.3f' % giua_h }}%">
           <video id="ctVideo" src="/chinhtruoc/nguon?ep={{ ep }}" preload="metadata" playsinline></video>
+          {% if m.w > m.h %}<i class="ct-vungdoc" style="left: {{ '%.3f' % ((m.w - m.h) / 2 / m.w * 100) }}%; width: {{ '%.3f' % (m.h / m.w * 100) }}%" title="Bản dọc chỉ lấy vùng 1:1 này (cắt giữa) — hình dán ngoài vạch sẽ bị cắt ở bản dọc"><b>vùng bản dọc</b></i>{% endif %}
           {# 🏷 Hình dán: TRONG lớp phóng (dán trước khi phóng). Kéo thân = dời, kéo góc dưới-phải = đổi cỡ. #}
           <div class="ct-hd tat" id="ctHd" title="Kéo để dời · kéo góc dưới-phải để đổi cỡ">
             <img id="ctHdAnh" alt="" draggable="false">
@@ -52,8 +62,10 @@
         <input type="range" id="ctTua" min="0" max="1000" value="0" step="1" title="Tua">
         <span class="hint" id="ctGio" style="margin:0; min-width:92px; text-align:right">0:00 / 0:00</span>
       </div>
-      <p class="hint">Hình trong khung là <b>mô phỏng</b> lượt dựng: lật → hình dán → phóng cắt giữa (ô ✂ che chữ Trung
-         và logo kênh dán sau nên không vẽ ở đây). Tiếng nghe là tiếng gốc; video thật thay bằng giọng đọc.</p>
+      <p class="hint">Khung là <b>bản ngang 16:9 cuối cùng</b>, mô phỏng lượt dựng: lật → hình dán → phóng cắt giữa{% if hep %};
+         video nguồn {{ m.w }}×{{ m.h }} hẹp hơn 16:9 nên giữ trọn ở giữa, hai bên là chính video làm mờ{% endif %}.
+         Vạch đứt = vùng 1:1 bản dọc sẽ lấy. Ô ✂ che chữ Trung và logo kênh dán sau nên không vẽ ở đây.
+         Tiếng nghe là tiếng gốc; video thật thay bằng giọng đọc.</p>
     </div>
 
     <div class="ct-phai">
@@ -101,8 +113,14 @@
   @media (max-width: 1000px) { .ct-luoi { grid-template-columns: 1fr; } }
   .ct-trai { min-width: 0; }
   .ct-man { position: relative; width: 100%; margin: 0 auto; overflow: clip; background: #000; border-radius: var(--r-sm); }
-  .ct-zoom { position: absolute; inset: 0; transform-origin: 50% 50%; }
+  .ct-zoom { position: absolute; transform-origin: 50% 50%; }
   .ct-zoom video { width: 100%; height: 100%; display: block; object-fit: fill; }
+  .ct-nen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+            filter: blur(14px) brightness(.65) saturate(.9); transform: scale(1.06); pointer-events: none; }
+  .ct-vungdoc { position: absolute; top: 0; height: 100%; border-left: 2px dashed rgba(255,255,255,.55);
+                border-right: 2px dashed rgba(255,255,255,.55); pointer-events: none; font-style: normal; }
+  .ct-vungdoc b { position: absolute; left: 50%; bottom: 4px; transform: translateX(-50%); font-size: 11px;
+                  font-weight: 500; color: #fff; background: rgba(0,0,0,.45); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
   .ct-hd { position: absolute; cursor: grab; touch-action: none; outline: 2px dashed rgba(255, 212, 0, .9); outline-offset: 2px; }
   .ct-hd.tat { display: none; }
   .ct-hd img { display: block; width: 100%; height: auto; pointer-events: none; }
@@ -130,7 +148,14 @@
   const panel = $("ctPanel");
   if (!panel) return;
   const EP = {{ ep | tojson }}, W = {{ m.w }}, H = {{ m.h }};
-  const video = $("ctVideo"), lopZoom = $("ctZoom");
+  const video = $("ctVideo"), lopZoom = $("ctZoom"), nen = $("ctNen");
+  // Nền mờ (video nguồn hẹp hơn 16:9): video thứ hai câm, chạy theo video chính.
+  if (nen) {
+    video.addEventListener("play", () => nen.play().catch(() => {}));
+    video.addEventListener("pause", () => nen.pause());
+    video.addEventListener("seeked", () => { nen.currentTime = video.currentTime; });
+    video.addEventListener("timeupdate", () => { if (Math.abs(nen.currentTime - video.currentTime) > 0.35) nen.currentTime = video.currentTime; });
+  }
   const bao = (lines, loi) => (window.mvToast ? window.mvToast(Array.isArray(lines) ? lines : [lines]) : alert(lines));
   panel.scrollIntoView({ behavior: "smooth", block: "start" });
 

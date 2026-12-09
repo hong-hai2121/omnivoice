@@ -1426,12 +1426,16 @@ class App:
     def _make_thumbnail(self, title, number):
         """Render 1 thumbnail vào kịch_bản/output bằng dien_tieu_de_thumbnail."""
         import dien_tieu_de_thumbnail as tr
-        photos = tr.list_photo_files(tr.CAT_IMAGE_DIR)
-        if not photos:
-            raise RuntimeError(f"Không có ảnh nền trong: {tr.CAT_IMAGE_DIR}")
-        photo = random.choice(photos)
+        # Pixabay (ảnh mới) hoặc ảnh có sẵn trong Anh/ — xem renderer.chon_anh_thumbnail.
+        photo = tr.chon_anh_thumbnail(lambda m: self.log(m, "info"))
+        if photo is None:
+            raise RuntimeError(f"Pixabay không cho ảnh và không có ảnh nền trong: {tr.CAT_IMAGE_DIR}")
+        out = tr.next_thumbnail_path()
+        # 🤖 Bố cục tiêu đề từ AI (tieu_de_bocuc, 09/12/2026) — cache cạnh file thumbnail.
+        import tieu_de_bocuc
+        title = tieu_de_bocuc.lay_bocuc(out.parent, title, lambda m: self.log(m, "info"))
         return tr.add_title(
-            tr.random_title_template(), tr.next_thumbnail_path(), title, photo,
+            tr.random_title_template(), out, title, photo,
             tr.FRAME_IMAGE, (number or tr.DEFAULT_NUMBER), tr.NUMBER_FRAME_IMAGE,
         )
 

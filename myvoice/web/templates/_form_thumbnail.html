@@ -22,15 +22,54 @@
         {% endfor %}
       </select>
     </label>
-    <label class="field w2">
+    <label class="field w2" title="Chọn tên = dùng đúng ảnh đó trong myvoice/Anh. Ngẫu nhiên = ảnh MỚI từ Pixabay khi ô 🌐 bật (ảnh tải về Anh/), không thì ảnh có sẵn.">
       <span>Ảnh nền (myvoice/Anh)</span>
       <select name="photo">
-        <option value="">— ngẫu nhiên —</option>
+        <option value="">— ngẫu nhiên{% if pixabay.san_sang %} (Pixabay){% endif %} —</option>
         {% for p in photos %}
           <option value="{{ p }}" {{ 'selected' if thumb_photo == p }}>{{ p }}</option>
         {% endfor %}
       </select>
     </label>
+  </div>
+
+  {# 🌐 Pixabay (09/12/2026): lấy ảnh mèo mới mỗi thumbnail qua https://pixabay.com/api/.
+     Key lưu ở YOUTUBE/pixabay.json (gitignore), KHÔNG in ra trang: ô key trống = giữ
+     key cũ, gõ "-" = xoá key. #}
+  <div class="grid" title="Ảnh mới từ Pixabay cho mỗi thumbnail (từ khoá, ảnh photo, safesearch, ≥1280 px). Tải về myvoice/Anh/pixabay_<id>.jpg, nhớ ảnh đã dùng để không lặp; lỗi mạng/hết hạn mức thì tự dùng ảnh có sẵn.">
+    <div class="chks">
+      <label class="chk"><input type="checkbox" name="pixabay_bat" value="1" {{ 'checked' if pixabay.bat }}>
+        🌐 Ảnh mèo mới từ Pixabay</label>
+    </div>
+    <label class="field">
+      <span>API key Pixabay (đang lưu: {{ pixabay.key_an }})</span>
+      <input type="password" name="pixabay_key" value="" autocomplete="off"
+             placeholder="trống = giữ key cũ · gõ - để xoá">
+    </label>
+    <label class="field">
+      <span>Từ khoá tìm ảnh</span>
+      <input name="pixabay_q" value="{{ pixabay.q }}" maxlength="100">
+    </label>
+    <div class="hang">
+      <button type="button" hx-post="/thumbnail/pixabay/thu" hx-include="closest form"
+              hx-target="#pixabaynote" hx-swap="innerHTML"
+              title="Gọi thử API với key + từ khoá đang nhập (không lưu, không tải ảnh).">🔌 Thử key</button>
+      <span id="pixabaynote" class="luunote"></span>
+    </div>
+    {# 🤖 AI bố cục tiêu đề (09/12/2026, YOUTUBE/tieu_de_bocuc.py): gửi tiêu đề cho AI đang kết
+       nối (ô gemini_backend chung) hỏi xuống dòng / cụm nhấn màu / dòng phóng to; kết quả là
+       tiêu đề đánh dấu — dòng cách " // ", [cụm] nhấn, ^ đầu dòng = dòng to. #}
+    <div class="chks" title="Mỗi tập hỏi AI một lần (nhớ trong thumbnail_bocuc.json của tập). AI chỉ quyết nghĩa: xuống dòng ở đâu, cụm nào nhấn, dòng nào to; code đo chữ cho vừa khung (≤{{ bocuc.m }} dòng; ngân sách {{ bocuc.bang }}). Lỗi / không kết nối thì tự ngắt dòng như cũ.">
+      <input type="hidden" name="bocuc_co" value="1">
+      <label class="chk"><input type="checkbox" name="bocuc_bat" value="1" {{ 'checked' if bocuc.bat }}>
+        🤖 Hỏi AI bố cục tiêu đề (xuống dòng · cụm nhấn · dòng to)</label>
+    </div>
+    <div class="hang">
+      <button type="button" hx-post="/thumbnail/bocuc/thu" hx-include="closest form"
+              hx-target="#bocucnote" hx-swap="innerHTML"
+              title="Hỏi AI với tiêu đề đang gõ, KHÔNG tạo ảnh. Dán kết quả vào ô tiêu đề để sửa tay: dòng cách ' // ', [cụm] = nhấn màu, ^ đầu dòng = dòng to.">🤖 Thử bố cục với tiêu đề đang gõ</button>
+      <span id="bocucnote" class="luunote"></span>
+    </div>
     {# Số in lên video TikTok — để cạnh số tập của thumbnail cho dễ đối chiếu (hai
        số này phải khớp nhau). Ô thuộc form GIỌNG NÓI, xem chú thích trong mảnh. #}
     {% if on_home %}{% include "_field_tiktok_episode.html" %}{% endif %}

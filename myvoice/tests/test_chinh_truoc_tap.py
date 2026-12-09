@@ -113,6 +113,23 @@ class LocNguonTests(unittest.TestCase):
         # Thiếu chỉ số input → không dán.
         self.assertNotIn("overlay", video_khung.loc_nguon(False, 1.0, (Path("a.png"), 0, 0, 100), None))
 
+    def test_nen_mo_cho_nguon_hep(self):
+        """09/12/2026: video nguồn hẹp hơn 16:9 → nền mờ hai bên, giữa giữ trọn chiều cao (không cắt mép)."""
+        self.assertTrue(video_khung.nguon_hep(1440, 1080))
+        self.assertTrue(video_khung.nguon_hep(1080, 1920))
+        self.assertFalse(video_khung.nguon_hep(1920, 1080))
+        self.assertFalse(video_khung.nguon_hep(0, 1080))
+        f, z, thanh = video_khung.loc_nen_mo(1920, 1080, 1.0)
+        self.assertEqual((z, thanh), (1.0, 0))
+        self.assertTrue(f.startswith("split[nm1][nm2];[nm1]scale=1920:1080:force_original_aspect_ratio=increase"))
+        self.assertIn("gblur=sigma=", f)
+        self.assertIn("[nm2]scale=-2:1080:flags=lanczos,crop=min(iw\\,1920):min(ih\\,1080)[giua]", f)
+        self.assertTrue(f.endswith("[nen][giua]overlay=(W-w)/2:(H-h)/2:shortest=0"))
+        self.assertNotIn("unsharp", f)
+        f2, z2, _ = video_khung.loc_nen_mo(1920, 1080, 1.2, che=True)
+        self.assertEqual(z2, 1.2)
+        self.assertIn("[nm2]crop=iw:ih*0.7900:0:ih*0.08,scale=-2:1296:flags=lanczos,unsharp", f2)
+
     def test_chuan_sticker(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "x.png"
@@ -205,6 +222,11 @@ class RouteTests(unittest.TestCase):
         self.assertIn("Đang lấy theo <b>mặc định</b>", html)
         self.assertIn('let hd = {"mau": "live_ngang.png"', html)
         self.assertIn("📌 Lưu làm mặc định cho mọi tập", html)
+        # Khung xem trước = bản ngang 16:9 (video mock 1920×1080 → không nền mờ, giữa 100 %).
+        self.assertIn('style="aspect-ratio: 16 / 9;', html)
+        self.assertNotIn('id="ctNen"', html)
+        self.assertIn('id="ctZoom" style="left: 0.000%; width: 100.000%; top: 0.000%; height: 100.000%"', html)
+        self.assertIn('class="ct-vungdoc" style="left: 21.875%; width: 56.250%"', html)
         self.assertNotIn("Về cài đặt chung", html)
         self.assertEqual(self.c.post("/chinhtruoc/macdinh", data={"hd_mau": "khongco.png"}).status_code, 400)
 
