@@ -7943,7 +7943,9 @@ class App(tk.Tk):
                 logging.info(f"✂ Thẻ tag ≥{tg.MAX_TAGS_LEN} ký tự → bỏ {dropped} tag cuối "
                              + (f"(giữ '{ep_tag}' + tên truyện)." if ep_tag else "(giữ tên truyện)."))
             return {"title": title or "", "title_tiktok": title_tiktok or "",
-                    "desc": desc or "", "tags": tags or ""}
+                    "desc": desc or "", "tags": tags or "",
+                    # 📚 danh sách phát AI chọn ở BƯỚC 4 (10/12/2026) → upload_episode xếp vào
+                    "playlist": (seo.get("playlist") or "").strip()}
         except Exception as e:
             logging.warning(f"Không đọc được nội dung SEO copy: {e}")
             return None
@@ -7965,6 +7967,8 @@ class App(tk.Tk):
                 "===== TIÊU ĐỀ TIKTOK =====\n" + blocks.get("title_tiktok", "") + "\n\n"
                 "===== MÔ TẢ =====\n" + blocks["desc"] + "\n\n"
                 "===== THẺ TAG =====\n" + blocks["tags"] + "\n"
+                + ("\n===== DANH SÁCH PHÁT =====\n" + blocks["playlist"] + "\n"
+                   if blocks.get("playlist") else "")
             )
             Path(out_path).write_text(content, encoding="utf-8")
             logging.info(f"💾 Đã lưu nội dung copy YouTube (tiêu đề/mô tả/thẻ tag) "

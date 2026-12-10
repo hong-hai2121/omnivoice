@@ -580,15 +580,21 @@ def bocuc_cau_hinh() -> dict:
     try:
         import tieu_de_bocuc
         m, n, n_to = tieu_de_bocuc.ngan_sach()
-        return {"bat": tieu_de_bocuc.dang_bat(), "m": m, "n": n, "n_to": n_to,
-                "bang": tieu_de_bocuc.bang_ngan_sach()}
+        return {"bat": tieu_de_bocuc.dang_bat(), "chon_mau": tieu_de_bocuc.dang_chon_mau(),
+                "m": m, "n": n, "n_to": n_to, "bang": tieu_de_bocuc.bang_ngan_sach(),
+                "mau": [ten for ten, _cx in tieu_de_bocuc.mau_ai().values()]}
     except Exception:
-        return {"bat": True, "m": 4, "n": 18, "n_to": 14, "bang": "2 dòng: ≤10 ký tự/dòng · 3 dòng: ≤14 · 4 dòng: ≤18"}
+        return {"bat": True, "chon_mau": True, "m": 4, "n": 18, "n_to": 14,
+                "bang": "2 dòng: ≤10 ký tự/dòng · 3 dòng: ≤14 · 4 dòng: ≤18", "mau": []}
 
 
-def bocuc_luu(bat: bool) -> dict:
+def bocuc_luu(bat: bool, chon_mau: bool | None = None) -> dict:
+    """Lưu ô 🤖 bố cục + ô 🎨 AI chọn màu chữ (10/12/2026); chon_mau=None → giữ giá trị cũ."""
     import tieu_de_bocuc
-    return tieu_de_bocuc.luu_cau_hinh(bat=bool(bat))
+    thay = {"bat": bool(bat)}
+    if chon_mau is not None:
+        thay["chon_mau"] = bool(chon_mau)
+    return tieu_de_bocuc.luu_cau_hinh(**thay)
 
 
 def bocuc_thu(title: str) -> tuple[bool, str]:
@@ -1538,7 +1544,9 @@ def seo_blocks(folder, episode: str) -> dict | None:
         title_fb = tg.compose_facebook_title(seo.get("title", ""), ep, desc)
         return {"title": title or "", "title_tiktok": title_tiktok or "",
                 "title_facebook": title_fb or "",
-                "desc": desc or "", "tags": tags or ""}
+                "desc": desc or "", "tags": tags or "",
+                # 📚 danh sách phát AI chọn ở BƯỚC 4 (10/12/2026) → upload_episode xếp vào
+                "playlist": (seo.get("playlist") or "").strip()}
     except Exception:
         return None
 

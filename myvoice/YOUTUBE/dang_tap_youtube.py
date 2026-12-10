@@ -435,6 +435,20 @@ def upload_episode(folder, episode, blocks, log, progress_cb=None):
     if short:
         log(f"✅ Short tập {ep}: {short['url']} — {short['publish_at_text']}", "ok")
 
+    # 📚 Danh sách phát theo thể loại (10/12/2026): tên do AI chọn ở BƯỚC 4 của SEO
+    # (blocks['playlist']); không có trên kênh thì tạo mới rồi thêm. Video đã lên kênh nên
+    # mọi lỗi ở đây chỉ là cảnh báo (xep_vao_danh_sach không ném lỗi).
+    pl = None
+    ten_pl = (blocks.get("playlist") or "").strip()
+    if ten_pl:
+        try:
+            import danh_sach_phat
+            pl = danh_sach_phat.xep_vao_danh_sach(video_id, ten_pl, lambda m: log(m, "info"))
+        except Exception as e:
+            log(f"⚠️ Tập {ep}: lỗi xếp danh sách phát “{ten_pl}” ({e}) — video vẫn đã đăng.", "warn")
+    else:
+        log(f"ℹ️ Tập {ep}: SEO không có dòng 'Danh sách phát' → không xếp vào danh sách phát.", "info")
+
     rec = {
         "episode": ep,
         "video_id": video_id,
@@ -455,6 +469,11 @@ def upload_episode(folder, episode, blocks, log, progress_cb=None):
         "short_publish_at": short["publish_at"] if short else "",
         "short_publish_at_text": short["publish_at_text"] if short else "",
         "thumbnail": thumb.name if thumb else "",
+        # 📚 danh sách phát: tên AI chọn + kết quả xếp (rỗng = không xếp được / không có tên)
+        "playlist_ai": ten_pl,
+        "playlist": pl["playlist_title"] if pl else "",
+        "playlist_id": pl["playlist_id"] if pl else "",
+        "playlist_created": bool(pl and pl.get("created")),
         "made_for_kids": bool(cfg.get("made_for_kids", False)),
         "contains_ai": bool(cfg.get("contains_ai", True)),
         "channel_id": _current_channel_id(),

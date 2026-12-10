@@ -101,7 +101,18 @@ class DeBaiTests(unittest.TestCase):
         for buoc in ("BƯỚC 1: CHỌN TIÊU ĐỀ VIDEO", "BƯỚC 2: VIẾT THẺ TAG YOUTUBE",
                      "BƯỚC 3: VIẾT MÔ TẢ VIDEO CHUẨN SEO"):
             self.assertIn(buoc, p)
-        self.assertNotIn("BƯỚC 4", p)
+        # 📚 10/12/2026: BƯỚC 4 xếp danh sách phát — tên thể loại điền lúc gửi (seo_prompt).
+        self.assertIn("BƯỚC 4: XẾP DANH SÁCH PHÁT", p)
+        self.assertIn(seo.MOC_DANH_SACH_PHAT, p)
+        self.assertIn("Danh sách phát:", p)
+        with patch.object(seo, "seo_prompt", wraps=seo.seo_prompt), \
+             patch("danh_sach_phat.lay_danh_sach", return_value=[{"id": "a", "title": "Thiên Kim Thật Giả – Hào Môn | Mimi Audio"}]):
+            day_du = seo.seo_prompt(quiet)
+        self.assertNotIn(seo.MOC_DANH_SACH_PHAT, day_du)
+        self.assertIn('"Thiên Kim Thật Giả – Hào Môn"', day_du)      # bỏ đuôi | Mimi Audio
+        self.assertTrue(day_du.rstrip().endswith(seo.EXCERPT_MARK))
+        with patch("danh_sach_phat.lay_danh_sach", return_value=[]):
+            self.assertIn("chưa có danh sách phát", seo.seo_prompt(quiet))
         # Mốc mà seo_docx_parser tìm theo từ khoá vẫn được yêu cầu trong đầu ra.
         for moc in ("CHỌN TIÊU ĐỀ", "THẺ TAG", "MÔ TẢ VIDEO", "Tiêu đề tốt nhất được chọn"):
             self.assertIn(moc, p)
@@ -146,6 +157,12 @@ class _StubBase(unittest.TestCase):
         sl = patch.object(seo.time, "sleep", lambda s: self.sleeps.append(s))
         sl.start()
         self.addCleanup(sl.stop)
+        # 📚 không gọi API YouTube lấy danh sách phát trong test
+        dsp = patch("danh_sach_phat.lay_danh_sach",
+                    return_value=[{"id": "a", "title": "Truyện Cổ Đại – Cung Đấu, Trạch Đấu | Mimi Audio"}])
+        dsp.start()
+        self.addCleanup(dsp.stop)
+        self.de_bai = seo.seo_prompt(quiet)
 
     def prompts(self):
         if not os.path.exists(self.log):
@@ -168,7 +185,8 @@ class GptCliTests(_StubBase):
         self.assertEqual(len(ps), 1)                                  # đúng MỘT lệnh codex exec
         p = ps[0]
         self.assertTrue(p.startswith(dich_gptcli.CLI_HEADER))
-        self.assertIn(seo.SEO_PROMPT.strip(), p)
+        self.assertIn(self.de_bai.strip(), p)                          # đề bài đã điền tên thể loại
+        self.assertIn("Truyện Cổ Đại – Cung Đấu, Trạch Đấu", p)
         self.assertTrue(p.rstrip().endswith(seo.EXCERPT_MARK + "\n\n" + EXCERPT))   # đoạn ở cuối
         self.assertEqual(p.count(seo.EXCERPT_MARK), 2)                # một trong đề bài, một mốc thật
         for rac in ("ĐOẠN CẦN DỊCH", "ĐUÔI BẢN DỊCH", "Đuôi bản dịch đoạn trước",
@@ -215,10 +233,45 @@ class GptCliTests(_StubBase):
         args, kwargs = send.call_args
         self.assertIs(args[0], drv)
         self.assertEqual(args[1], EXCERPT)                            # đoạn trích = nội dung tin
-        self.assertEqual(kwargs["prefix"], seo.SEO_PROMPT)            # đề bài kết bằng mốc, đứng trước
+        self.assertEqual(kwargs["prefix"], self.de_bai)               # đề bài (đã điền thể loại) kết bằng mốc, đứng trước
         self.assertEqual(self.prompts(), [])                          # không đụng codex
         self.assertEqual(parse_seo_docx(self.out)["title"], TITLE)
 
+
+
+class DanhSachPhatParserTests(unittest.TestCase):
+    """📚 BƯỚC 4 (10/12/2026): dòng 'Danh sách phát: <tên>' cuối câu trả lời → khoá playlist,
+    mô tả dừng trước mục này; SEO cũ không có bước 4 → playlist rỗng, mô tả như cũ."""
+    BUOC4 = "\n---\n\n## 📚 BƯỚC 4: XẾP DANH SÁCH PHÁT\n\n**Danh sách phát:** Truyện Cổ Đại – Cung Đấu, Trạch Đấu\n"
+
+    def _parse(self, ans):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "seo.docx"
+            seo.save_seo_docx(ans, str(out))
+            return parse_seo_docx(str(out))
+
+    def test_cung_dong_in_dam(self):
+        got = self._parse(SEO_ANSWER + self.BUOC4)
+        self.assertEqual(got["playlist"], "Truyện Cổ Đại – Cung Đấu, Trạch Đấu")
+        self.assertTrue(got["description"].endswith("mỗi ngày."))
+        self.assertNotIn("Danh sách phát", got["description"])
+        self.assertNotIn("BƯỚC 4", got["description"])
+        self.assertEqual(got["title"], TITLE)
+        self.assertIn("Lão Tần", got["tags"])
+        self.assertFalse(got["issues"])
+
+    def test_dong_ke_trich_dan_va_ten_moi(self):
+        ans = SEO_ANSWER + self.BUOC4.replace("**Danh sách phát:** Truyện Cổ Đại – Cung Đấu, Trạch Đấu",
+                                              "Danh sách phát:\n> Truyện Trinh Thám – Phá Án, Kỳ Án")
+        got = self._parse(ans)
+        self.assertEqual(got["playlist"], "Truyện Trinh Thám – Phá Án, Kỳ Án")
+        self.assertTrue(got["description"].endswith("mỗi ngày."))
+
+    def test_khong_co_buoc_4(self):
+        got = self._parse(SEO_ANSWER)
+        self.assertEqual(got["playlist"], "")
+        self.assertTrue(got["description"].endswith("mỗi ngày."))
+        self.assertTrue(seo._looks_like_seo(SEO_ANSWER + self.BUOC4))
 
 if __name__ == "__main__":
     unittest.main()

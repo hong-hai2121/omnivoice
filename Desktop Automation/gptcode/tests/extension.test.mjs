@@ -5,7 +5,7 @@ import { mkdtemp, writeFile, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { importQueue, validateJob, isTikTok, mergeScan, episodeKey } from "../extension/model.js";
+import { importQueue, validateJob, isTikTok, mergeScan, episodeKey, BUILD } from "../extension/model.js";
 import { pageTask } from "../extension/dom.js";
 import { isolatedExtension } from "./helpers.mjs";
 
@@ -144,7 +144,11 @@ test("dashboard imports existing queue, defaults scheduling and publishing on, r
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length > 0);
   assert.equal(await dashboard.locator("#schedule").isChecked(), true);
   assert.equal(await dashboard.locator("#publish").isChecked(), true);
-  assert.equal((await message({ type: "status" })).running, false);
+  const status = await message({ type: "status" });
+  assert.equal(status.running, false);
+  // The worker reports the build it runs; a fresh load matches the panel, so no stale-code banner shows.
+  assert.equal(status.build, BUILD);
+  assert.equal(await dashboard.locator("#stale-build").isHidden(), true);
   await mkdir(path.join(root, "test-results"), { recursive: true });
   for (const [width, height, name] of [[1440, 960, "desktop"], [390, 844, "mobile"]]) {
     await dashboard.setViewportSize({ width, height });

@@ -19,15 +19,26 @@ QUEUE_FILE = Path(__file__).resolve().parent.parent / "danh_sach.json"
 EPISODE_FOLDER = re.compile(r"^[A-Za-z]?(\d+)")
 NO_VIDEO = "chưa có video"
 KIND_NAMES = {"dai": "Full", "nua": "Nửa video", "ngan": "Short"}
+# 10/12/2026: tiêu đề TikTok = "Truyện Full <tiêu đề YouTube>" (trước là "Full ở …").
+TITLE_PREFIX = "Truyện Full"
+OLD_TITLE_PREFIXES = ("full ở ",)
 # TikTok Studio rejects uploads longer than one hour; such files are never offered.
+# 10/12/2026: bản được chọn quá 60 phút thì BỎ QUA tập (không còn tự rơi sang Nửa video).
 TIKTOK_MAX_SECONDS = 60 * 60
 VARIANTS = ("dai", "nua", "ngan")
+
+
+# 10/12/2026: video d\u1ecdc t\u1ea1m t\u1eaft (make_video_doc=false) n\u00ean t\u1eadp m\u1edbi KH\u00d4NG c\u00f2n "[Full] \u2026" /
+# facebook*.mp4; b\u1ea3n Full l\u1ea5y th\u00eam YOUTUBE.mp4 (video ngang \u0111\u00e3 \u0111\u0103ng YouTube, 16:9, c\u00f3 ti\u1ebfng).
+# KH\u00d4NG l\u1ea5y YOUTUBE_goc.mp4 (b\u1ea3n g\u1ed1c kh\u00f4ng ti\u1ebfng cho video d\u1ecdc). ffmpeg ghi th\u1eb3ng YOUTUBE.mp4
+# trong l\u00fac d\u1ef1ng (~40 ph\u00fat) n\u00ean file ch\u01b0a \u0111\u1ecdc \u0111\u01b0\u1ee3c th\u1eddi l\u01b0\u1ee3ng (moov ch\u01b0a ghi) = \u0111ang d\u1ef1ng \u2192 b\u1ecf.
+HORIZONTAL_FULL = "YOUTUBE.mp4"
 
 
 def pick_video(folder, kind):
     names = sorted(p for p in folder.iterdir() if p.is_file())
     patterns = {
-        "dai": (("[Full] ", ".mp4"), ("facebook", ".mp4")),
+        "dai": (("[Full] ", ".mp4"), ("facebook", ".mp4"), (HORIZONTAL_FULL, "")),
         "nua": (("Full \u1edf ", ".mp4"), ("tiktok", ".mp4")),
         "ngan": (("short.mp4", ""),),
     }[kind]
@@ -36,6 +47,26 @@ def pick_video(folder, kind):
             if item.name.startswith(prefix) and item.name.lower().endswith(suffix or prefix.lower()):
                 return item
     return None
+
+
+def is_horizontal_full(path):
+    return path is not None and path.name == HORIZONTAL_FULL
+
+
+def tiktok_title(title):
+    """"Truy\u1ec7n Full <ti\u00eau \u0111\u1ec1 YouTube>"; b\u1ecf ti\u1ec1n t\u1ed1 c\u0169 "Full \u1edf " n\u1ebfu c\u00f3, kh\u00f4ng l\u1eb7p ti\u1ec1n t\u1ed1 m\u1edbi."""
+    title = str(title or "").strip()
+    if not title:
+        return ""
+    low = title.lower()
+    for old in OLD_TITLE_PREFIXES:
+        if low.startswith(old):
+            title = title[len(old):].strip()
+            low = title.lower()
+            break
+    if low.startswith(TITLE_PREFIX.lower()):
+        return title
+    return f"{TITLE_PREFIX} {title}"
 
 
 def video_duration(path):
@@ -115,8 +146,12 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                 candidate = pick_video(folder, variant)
                 if candidate is None or not candidate.resolve().is_relative_to(root) or candidate.stat().st_size == 0:
                     continue
-                candidates[variant] = candidate
                 seconds = video_duration(candidate)
+                if is_horizontal_full(candidate) and seconds is None:
+                    # YOUTUBE.mp4 đang được ffmpeg ghi (chưa có moov) → chưa phải video xong.
+                    notes.append(f"{folder.name}: {candidate.name} đang dựng dở (chưa đọc được thời lượng), chờ lần quét sau")
+                    continue
+                candidates[variant] = candidate
                 if seconds is not None:
                     durations[variant] = int(round(seconds))
                 if seconds is not None and seconds > TIKTOK_MAX_SECONDS:
@@ -124,8 +159,8 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                     notes.append(f"{folder.name}: bỏ bản {KIND_NAMES[variant]} dài {hms(seconds)} (quá 60 phút, TikTok không nhận)")
                 else:
                     variants[variant] = str(candidate)
-            # The wanted kind; a Full file over the limit falls back to Nửa video on its own.
-            chosen = kind if kind in variants else "nua" if kind == "dai" and "dai" in too_long and "nua" in variants else None
+            # The wanted kind only; a file over the limit means the episode is skipped (no fallback).
+            chosen = kind if kind in variants else None
             video = candidates.get(chosen) if chosen else None
             # New scripts are listed before their video is rendered; other folders need a video.
             if not candidates and not EPISODE_FOLDER.match(folder.name):
@@ -143,24 +178,18 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
             if not episode:
                 match = EPISODE_FOLDER.match(folder.name)
                 episode = match.group(1) if match else ""
-            if title and not title.lower().startswith("full \u1edf"):
-                title = f"Full \u1edf {title}"
+            title = tiktok_title(title)
             uploaded = (folder / "tiktok_upload.json").is_file()
             if uploaded:
                 status, note = "\u0111\u00e3 \u0111\u0103ng", "Da co bien nhan tiktok_upload.json"
             elif video is None:
                 status = NO_VIDEO
                 if kind in too_long:
-                    note = f"Bản {KIND_NAMES[kind]} dài {hms(too_long[kind])}, quá 60 phút TikTok không nhận"
+                    note = f"B\u1ea3n {KIND_NAMES[kind]} d\u00e0i {hms(too_long[kind])}, qu\u00e1 60 ph\u00fat TikTok kh\u00f4ng nh\u1ead\u006e \u2192 b\u1ecf qua t\u1ead\u0070"
                 else:
                     note = f"Chua co ban {KIND_NAMES[kind]}"
                 if variants:
                     note += " (co ban khac, doi o Phien ban video)"
-            elif chosen != kind:
-                status = "cho"
-                note = f"Bản {KIND_NAMES[kind]} dài {hms(too_long[kind])} quá 60 phút, dùng {KIND_NAMES[chosen]}"
-                if chosen in durations:
-                    note += f" {hms(durations[chosen])}"
             else:
                 status, note = "cho", ""
             rows.append({

@@ -1,10 +1,21 @@
-import { importQueue, isTikTok, episodeKey, rowKey, mergeScan, pruneMissingFolders, syncStatuses, videoKind, switchVariants, statusGroup, queueSkipReason, dropPosted, formatDuration, videoDuration, NO_VIDEO, TIKTOK_UPLOAD_URL, TIKTOK_MAX_SECONDS } from "./model.js";
+import { importQueue, isTikTok, episodeKey, rowKey, mergeScan, pruneMissingFolders, syncStatuses, videoKind, switchVariants, statusGroup, queueSkipReason, dropPosted, formatDuration, videoDuration, NO_VIDEO, TIKTOK_UPLOAD_URL, TIKTOK_MAX_SECONDS, BUILD } from "./model.js";
 import { syncSchedule, episodeNumber } from "./schedule.js";
 import { applyPostList, postAnchors } from "./posts.js";
 
 const $ = id => document.getElementById(id);
 const version = chrome.runtime.getManifest().version;
 $("build-version").textContent = "v" + version;
+// This page and the manifest are read from disk each time they open; the background worker keeps the
+// scripts Chrome cached at the last extension reload. A worker without `build`, or with another one,
+// is running old code: every run would use it, whatever version the header shows.
+const checkBuild = status => {
+  const stale = status?.build !== BUILD;
+  $("stale-build").hidden = !stale;
+  if (stale) $("stale-build-text").textContent = `Chrome đang chạy code CŨ của tiện ích (bản nền: ${status?.build || "trước 10/12/2026"}; trên đĩa: ${BUILD}). `
+    + "Mọi lần chạy đều dùng code cũ dù số phiên bản ở trên đã mới. Mở chrome://extensions, bấm Tải lại ở OmniVoice TikTok rồi mở lại bảng này.";
+  return stale;
+};
+$("open-extensions").addEventListener("click", () => chrome.tabs.create({ url: `chrome://extensions/?id=${chrome.runtime.id}` }));
 const icons = () => globalThis.lucide?.createIcons();
 const compact = matchMedia("(max-width: 700px)");
 const adaptPanel = () => { $("scan-source").open = !compact.matches; };
@@ -15,8 +26,8 @@ let rows = [], selected = "", busy = false, selectors = {};
 let checkedIds = [];
 let scanBusy = false, variantBusy = false, initialized = false, ignoredFolders = [];
 let scheduleSource = null, tiktokList = null;
-// Full by default; the scanner swaps in the half video on its own when the Full file is over an hour.
-let scanSettings = { auto: true, kind: "dai", hashtags: "#truyenaudio #truyenfull #audio #fyp" };
+// Full by default (10/12/2026: a Full file over an hour is skipped, no swap to the half video).
+let scanSettings = { auto: true, kind: "dai", hashtags: "#truyenaudio #truyenfull #audio #fyp", kindByUser: false };
 let saveChain = Promise.resolve();
 // Rows left out of the last publish queue (no video, already on TikTok); shown above every log update of that run.
 let queueNote = "";
@@ -345,7 +356,6 @@ async function changeVariant(kind, ids = checkedIds) {
     await persist();
     const name = ({ dai: "full", nua: "nửa video", ngan: "short" })[kind];
     $("log").textContent = `Đã đổi ${result.changed} video sang bản ${name}.`;
-    if (result.fallback.length) $("log").textContent += `\nBản full quá 60 phút, TikTok không nhận nên dùng nửa video:\n` + result.fallback.join("\n");
     if (result.missing.length) $("log").textContent += `\nKhông có bản ${name}:\n` + result.missing.join("\n");
   } finally { scanBusy = false; variantBusy = false; render(); if (pendingAdopt) adoptSaved().catch(showError); }
 }
@@ -432,7 +442,8 @@ $("select-all").addEventListener("change", () => {
 });
 for (const id of ["scan-kind", "scan-hashtags", "auto-scan"]) {
   $(id).addEventListener("change", () => {
-    scanSettings = { auto: $("auto-scan").checked, kind: $("scan-kind").value, hashtags: $("scan-hashtags").value.trim() };
+    scanSettings = { auto: $("auto-scan").checked, kind: $("scan-kind").value, hashtags: $("scan-hashtags").value.trim(),
+      kindByUser: scanSettings.kindByUser || id === "scan-kind" };
     persist();
     if (scanSettings.auto || id === "scan-kind") scan(true);
   });
@@ -518,9 +529,13 @@ async function init() {
   for (const row of rows) Object.assign(row, saved.rowResults?.[row.id] || {});
   checkedIds = saved.checkedIds || (saved.selected ? [saved.selected] : []);
   scanSettings = { ...scanSettings, ...saved.scanSettings }; ignoredFolders = saved.ignoredFolders || [];
+  // 10/12/2026: Full is the default; a stored Nửa video / Short choice from older versions is reset once
+  // unless the user picked it in the menu themselves (kindByUser).
+  if (!scanSettings.kindByUser && scanSettings.kind !== "dai") scanSettings.kind = "dai";
   $("auto-scan").checked = scanSettings.auto; $("scan-kind").value = scanSettings.kind; $("scan-hashtags").value = scanSettings.hashtags;
   for (const input of document.querySelectorAll("[data-key]")) input.value = selectors[input.dataset.key] || "";
   const status = await chrome.runtime.sendMessage({ type: "status" });
+  checkBuild(status);
   busy = status.running;
   if (saved.progress?.status === "running" && !busy) {
     saved.progress.status = "stopped";
@@ -537,6 +552,7 @@ setInterval(async () => {
   if (!busy) return;
   try {
     const status = await chrome.runtime.sendMessage({ type: "status" });
+    checkBuild(status);
     if (!status.running) setBusy(false);
   } catch { setBusy(false); }
 }, 1500);

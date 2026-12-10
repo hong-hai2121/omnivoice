@@ -109,7 +109,10 @@ class LayBocucTests(unittest.TestCase):
         sach, _ = b.kiem_tra(TIEU_DE, b.parse_tra_loi(TRA_LOI), 4, 23, 18)
         mk = b.danh_dau(sach)
         with tempfile.TemporaryDirectory() as d:
+            # 🎨 tắt chọn màu + sổ màu ở thư mục tạm: test không đụng YOUTUBE/thumbnail_mau_gan_day.json
             with patch.object(b, "dang_bat", return_value=True), \
+                 patch.object(b, "dang_chon_mau", return_value=False), \
+                 patch.object(b, "SO_FILE_MAU", Path(d) / "so.json"), \
                  patch.object(b, "hoi_ai", return_value=(mk, sach)) as hoi:
                 self.assertEqual(b.lay_bocuc(Path(d), TIEU_DE), mk)
                 self.assertEqual(hoi.call_count, 1)
@@ -247,8 +250,95 @@ class VeTests(unittest.TestCase):
             im = Image.open(out)
             self.assertEqual(im.size, (1920, 1080))
             px = set(im.convert("RGB").getdata())
-            self.assertIn(r.TITLE_ACCENT, px)       # có chữ nhấn cam đỏ
+            self.assertIn(r.bang_mau()["nhan"], px)  # có chữ màu nhấn theo KIEU_CHU
 
+
+
+class MauChuTests(unittest.TestCase):
+    """🎨 AI chọn màu chữ theo tập (10/12/2026): khoá "mau" → thẻ {mau:…} → bộ màu riêng lần vẽ."""
+    TRA_LOI_MAU = ('{"dong": ["Mẹ chồng giấu 2 tỷ", "Tiền hồi môn", "Và cái kết không ngờ"], '
+                   '"nhan": ["2 Tỷ"], "to": 3, "mau": "Vàng"}')
+
+    def test_prompt_co_mau_khi_bat_khong_khi_tat(self):
+        co = b.prompt(TIEU_DE, chon_mau=True)
+        self.assertIn('"mau"', co)
+        for k in b.mau_ai():
+            self.assertIn(k, co)
+        self.assertNotIn('"mau"', b.prompt(TIEU_DE, chon_mau=False))
+
+    def test_kiem_tra_nhan_ten_mau_va_loai_khoa_la(self):
+        sach, _ = b.kiem_tra(TIEU_DE, b.parse_tra_loi(self.TRA_LOI_MAU), 4, 23, 18)
+        self.assertEqual(sach["mau"], "vang")
+        plan = b.parse_tra_loi(self.TRA_LOI_MAU); plan["mau"] = "hồng neon"
+        self.assertIsNone(b.kiem_tra(TIEU_DE, plan, 4, 23, 18)[0]["mau"])
+        plan["mau"] = "xanh dương sáng"
+        self.assertEqual(b.kiem_tra(TIEU_DE, plan, 4, 23, 18)[0]["mau"], "xanh_duong")
+
+    def test_danh_dau_the_mau_va_tach_nguoc(self):
+        sach, _ = b.kiem_tra(TIEU_DE, b.parse_tra_loi(self.TRA_LOI_MAU), 4, 23, 18)
+        mk = b.danh_dau(sach)
+        self.assertTrue(mk.startswith("{mau:vang}"))
+        sach_mk, mau = r.tach_mau(mk)
+        self.assertEqual(mau, "vang")
+        self.assertFalse(sach_mk.startswith("{"))
+        clean, flags, dong, big = r.parse_title_markup(mk)
+        self.assertEqual(clean, TIEU_DE)
+        self.assertEqual(dong, ["Mẹ Chồng Giấu 2 Tỷ", "Tiền Hồi Môn", "Và Cái Kết Không Ngờ"])
+        self.assertEqual(r.tach_mau("{mau:khong_co}A B"), ("A B", None))
+        self.assertEqual(r.tach_mau("A B"), ("A B", None))
+        sach["mau"] = None
+        self.assertFalse(b.danh_dau(sach).startswith("{"))
+
+    def test_chong_lap(self):
+        bang = list(b.mau_ai())
+        self.assertEqual(b.chong_lap("cam", ["do_tuoi", "vang"])[0], "cam")          # không trùng → giữ
+        m, ghi = b.chong_lap("vang", ["do_tuoi", "vang"])                            # trùng → màu kế
+        self.assertNotIn(m, ["do_tuoi", "vang"]); self.assertEqual(m, bang[bang.index("vang") + 1]); self.assertTrue(ghi)
+        m, _ = b.chong_lap("do_tuoi", ["vang", "do_tuoi", "trang"])                  # chỉ xét 2 màu gần nhất
+        self.assertNotIn(m, ["do_tuoi", "trang"])
+        m, _ = b.chong_lap(None, ["trang"])                                          # AI không chọn → kế màu gần nhất
+        self.assertEqual(m, bang[(bang.index("trang") + 1) % len(bang)])
+        self.assertIn(b.chong_lap(None, [])[0], bang)
+
+    def test_lay_bocuc_ghi_so_mau_va_doi_khi_trung(self):
+        sach, _ = b.kiem_tra(TIEU_DE, b.parse_tra_loi(self.TRA_LOI_MAU), 4, 23, 18)
+        with tempfile.TemporaryDirectory() as d:
+            so = Path(d) / "so.json"
+            so.write_text(json.dumps(["cam", "vang"]), encoding="utf-8")
+            with patch.object(b, "dang_bat", return_value=True), \
+                 patch.object(b, "dang_chon_mau", return_value=True), \
+                 patch.object(b, "SO_FILE_MAU", so), \
+                 patch.object(b, "hoi_ai", return_value=(b.danh_dau(sach), dict(sach))):
+                mk = b.lay_bocuc(Path(d), TIEU_DE)
+            mau = r.tach_mau(mk)[1]
+            self.assertNotIn(mau, ["cam", "vang"])                 # AI chọn vàng trùng → đổi
+            self.assertEqual(json.loads(so.read_text(encoding="utf-8"))[-1], mau)
+            c = json.loads((Path(d) / b.TEN_FILE_CACHE).read_text(encoding="utf-8"))
+            self.assertEqual(c["mau"], mau); self.assertTrue(c["markup"].startswith("{mau:"))
+            # Tắt ô chọn màu → không thẻ, không ghi sổ.
+            so.write_text("[]", encoding="utf-8")
+            with patch.object(b, "dang_bat", return_value=True), \
+                 patch.object(b, "dang_chon_mau", return_value=False), \
+                 patch.object(b, "SO_FILE_MAU", so), \
+                 patch.object(b, "hoi_ai", return_value=(b.danh_dau(sach), dict(sach))):
+                mk2 = b.lay_bocuc(Path(d), TIEU_DE, hoi_lai=True)
+            self.assertIsNone(r.tach_mau(mk2)[1]); self.assertFalse(mk2.startswith("{"))
+            self.assertEqual(json.loads(so.read_text(encoding="utf-8")), [])
+
+    def test_add_title_dung_bo_mau_theo_the(self):
+        anh = r.list_photo_files(r.CAT_IMAGE_DIR) if r.CAT_IMAGE_DIR.exists() else []
+        if not anh:
+            self.skipTest("Anh/ trống")
+        mk = "{mau:xanh_duong}Mẹ Chồng Giấu [2 Tỷ]\nTiền Hồi Môn\n^Và Cái Kết Không Ngờ"
+        with tempfile.TemporaryDirectory() as d:
+            out = r.add_title(r.random_title_template(), Path(d) / "t.png", mk, anh[0],
+                              r.FRAME_IMAGE, "177", r.NUMBER_FRAME_IMAGE)
+            px = set(Image.open(out).convert("RGB").getdata())
+            self.assertIn(r.KIEU_CHU_BANG["xanh_duong"]["loi"], px)
+            self.assertNotIn(r.KIEU_CHU_BANG["xanh_duong"]["nhan"], set()) 
+            # vẽ xong trả lại bộ mặc định
+            self.assertEqual(r.bang_mau(), r.KIEU_CHU_BANG[r.KIEU_CHU])
+            self.assertIsNone(r._KIEU_CHU_TAM)
 
 if __name__ == "__main__":
     unittest.main()

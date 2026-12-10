@@ -274,15 +274,49 @@ def parse_seo_docx(path):
                 best_line = t
         tags = [x.strip() for x in best_line.split(",") if x.strip()]
 
-    # ── MÔ TẢ: từ sau dòng chú thích của mục Mô tả tới hết tài liệu ──
+    # ── DANH SÁCH PHÁT (BƯỚC 4, 10/12/2026): dòng "Danh sách phát: <tên>" — tên nằm sau
+    # dấu ':' cùng dòng, hoặc ở dòng nội dung kế (AI xuống dòng / trích dẫn). Dòng mốc mục
+    # "BƯỚC 4: XẾP DANH SÁCH PHÁT" cũng chứa từ khoá nhưng phần sau ':' là tên mục → bỏ qua
+    # nhờ _is_section_marker. Mục này đứng SAU mô tả nên mô tả phải dừng trước nó.
+    playlist = ""
+
+    def _ten_pl(s):
+        """Tên danh sách phát sạch từ một ứng viên; '' nếu rỗng / vẫn là nhãn mục."""
+        s = (s or "").strip().strip("\"'“”‘’").strip()
+        if not s or len(s) > 120 or "DANH SÁCH PHÁT" in _norm(s) or _is_section_marker(s):
+            return ""
+        return s
+
+    for i, t in enumerate(paras):
+        if "DANH SÁCH PHÁT" not in _norm(t) or _STEP_RE.match(_norm(t)):
+            continue            # dòng mốc "BƯỚC 4: XẾP DANH SÁCH PHÁT" không phải dòng tên
+        ung = _ten_pl(_title_after_marker(t))
+        if not ung:
+            for j in range(i + 1, min(i + 4, n)):
+                if paras[j] and not heads[j] and not _is_section_marker(paras[j]):
+                    ung = _ten_pl(_title_after_marker(paras[j])
+                                  if "DANH SÁCH PHÁT" in _norm(paras[j]) else paras[j])
+                    break
+        if ung:
+            playlist = ung
+            break
+    # Mốc đầu tiên của mục danh sách phát (heading BƯỚC 4 hoặc chính dòng "Danh sách phát:")
+    # để cắt mô tả; chỉ tính khi nó đứng sau mục mô tả.
+    i_pl_cut = next((i for i, t in enumerate(paras)
+                     if "DANH SÁCH PHÁT" in _norm(t) and i > i_desc), -1) if i_desc >= 0 else -1
+    if i_pl_cut > 0 and _norm(paras[i_pl_cut - 1]) in ("---", "—", "–"):
+        i_pl_cut -= 1
+
+    # ── MÔ TẢ: từ sau dòng chú thích của mục Mô tả tới hết tài liệu (hoặc tới BƯỚC 4) ──
     description = ""
     if i_desc >= 0:
         start = i_desc + 1
         while start < n and (not paras[start] or _is_note(paras[start])):
             start += 1
-        desc_lines = [ln for ln in paras[start:] if not _is_desc_hint(ln)]
-        while desc_lines and not desc_lines[-1]:   # bỏ dòng trống ở cuối
-            desc_lines.pop()
+        end = i_pl_cut if i_pl_cut > start else n
+        desc_lines = [ln for ln in paras[start:end] if not _is_desc_hint(ln)]
+        while desc_lines and (not desc_lines[-1] or desc_lines[-1].strip() in ("---", "—", "–")):
+            desc_lines.pop()                       # bỏ dòng trống / thanh ngăn ở cuối
         description = "\n".join(desc_lines).strip()
 
     # ── Tổng hợp lỗi CẤU TRÚC để báo cho người dùng nếu Gemini trả khác mong đợi ──
@@ -299,7 +333,8 @@ def parse_seo_docx(path):
         if not description:
             issues.append("Không tìm thấy MÔ TẢ (thiếu mục 'MÔ TẢ VIDEO').")
 
-    return {"title": title, "description": description, "tags": tags, "issues": issues}
+    return {"title": title, "description": description, "tags": tags, "issues": issues,
+            "playlist": playlist}
 
 
 if __name__ == "__main__":

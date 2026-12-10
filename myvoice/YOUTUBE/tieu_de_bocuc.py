@@ -18,6 +18,8 @@ Kết quả chuyển thành TIÊU ĐỀ CÓ ĐÁNH DẤU (danh_dau) để đi qu
   • mỗi dòng = một dòng trên ảnh ("\\n", gõ tay chấp nhận cả " // ")
   • "^" đầu dòng = dòng phóng to (SCALE_TO, cả dòng)
   • [cụm] / *từ* = tô màu nhấn (cú pháp đã có của dien_tieu_de_thumbnail.parse_emphasis)
+  • "{mau:vang}" đầu tiêu đề = bộ màu chữ của tập (10/12/2026, ô 🎨 chon_mau: AI chọn trong
+    dien_tieu_de_thumbnail.MAU_AI theo cảm xúc; chong_lap tránh trùng 2 tập liền trước)
 Sai gì (AI đổi chữ, quá số dòng, JSON hỏng, không kết nối...) → trả tiêu đề gốc để renderer
 tự ngắt dòng + nhấn theo luật cũ; KHÔNG BAO GIỜ chặn pipeline.
 
@@ -46,8 +48,15 @@ for _p in (str(HERE), str(SCRIPTS_DIR)):
 
 CAU_HINH_FILE = HERE / "tieu_de_bocuc.json"
 TEN_FILE_CACHE = "thumbnail_bocuc.json"          # trong thư mục tập
-PHIEN_BAN = 2        # tăng khi đổi PROMPT/ngân sách: cache ghi phiên bản cũ thì hỏi lại (2 = ngân sách theo số dòng 09/12/2026)
-MAC_DINH = {"bat": True}
+PHIEN_BAN = 3        # tăng khi đổi PROMPT/ngân sách: cache ghi phiên bản cũ thì hỏi lại (2 = ngân sách theo số dòng 09/12/2026; 3 = AI chọn màu chữ 10/12/2026)
+# chon_mau (10/12/2026, user: "hỏi AI màu chữ tươi sáng phù hợp để tiêu đề đa dạng hơn"): trong
+# CÙNG câu hỏi bố cục, AI chọn 1 bộ màu trong dien_tieu_de_thumbnail.MAU_AI theo cảm xúc tiêu đề
+# (khoá "mau" trong JSON); kết quả thành thẻ "{mau:khoá}" đầu tiêu đề đánh dấu. Trùng màu với
+# SO_TAP_TRANH tập liền trước (sổ thumbnail_mau_gan_day.json) → đổi sang màu kế trong vòng xoay.
+MAC_DINH = {"bat": True, "chon_mau": True}
+SO_FILE_MAU = HERE / "thumbnail_mau_gan_day.json"   # các màu đã dùng gần đây (mới nhất cuối)
+SO_TAP_TRANH = 2                                    # không trùng màu với bấy nhiêu tập liền trước
+SO_MAU_NHO = 12
 
 SCALE_TO = 1.25            # dòng "cú đấm" to hơn các dòng khác bấy nhiêu (user: "to lên chút")
 MAX_DONG = 4               # bản ngang: renderer add_title(max_lines=4)
@@ -69,6 +78,7 @@ def doc_cau_hinh() -> dict:
     except (OSError, ValueError):
         pass
     cfg["bat"] = bool(cfg.get("bat", True))
+    cfg["chon_mau"] = bool(cfg.get("chon_mau", True))
     return cfg
 
 
@@ -81,6 +91,72 @@ def luu_cau_hinh(**thay) -> dict:
 
 def dang_bat() -> bool:
     return doc_cau_hinh()["bat"]
+
+
+def dang_chon_mau() -> bool:
+    """Ô 🎨 AI chọn màu chữ (chỉ có nghĩa khi dang_bat())."""
+    return doc_cau_hinh()["chon_mau"]
+
+
+# ── Bộ màu AI được chọn ────────────────────────────────────────────────────────
+_MAU_AI_DU_PHONG = {
+    "do_tuoi": ("đỏ tươi", "kịch tính, trả thù, vả mặt, phẫn nộ"),
+    "vang": ("vàng", "tiền bạc, hào môn, gia tài, giàu có"),
+    "cam": ("cam tươi", "hài hước, ấm áp, đời thường"),
+    "xanh_la": ("xanh lá sáng", "trùng sinh, hồi sinh, làm lại, may mắn"),
+    "xanh_duong": ("xanh dương sáng", "bí ẩn, lạnh lùng, hệ thống, xuyên không"),
+    "trang": ("trắng", "bi thương, cảm động, chia ly"),
+}
+
+
+def mau_ai() -> dict[str, tuple[str, str]]:
+    """Bảng màu AI được chọn: khoá → (tên, cảm xúc) — nguồn ở dien_tieu_de_thumbnail.MAU_AI."""
+    try:
+        import dien_tieu_de_thumbnail as r
+        return dict(r.MAU_AI)
+    except Exception:
+        return dict(_MAU_AI_DU_PHONG)
+
+
+def bang_mau_ai() -> str:
+    """Dòng liệt kê cho đề bài: 'do_tuoi = đỏ tươi (kịch tính, …); vang = vàng (…); …'."""
+    return "; ".join(f"{k} = {ten} ({cx})" for k, (ten, cx) in mau_ai().items())
+
+
+def doc_so_mau() -> list[str]:
+    try:
+        d = json.loads(SO_FILE_MAU.read_text(encoding="utf-8"))
+        return [str(x) for x in d] if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def ghi_so_mau(mau: str) -> None:
+    try:
+        so = (doc_so_mau() + [mau])[-SO_MAU_NHO:]
+        SO_FILE_MAU.write_text(json.dumps(so, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        logging.warning(f"🎨 Không ghi được {SO_FILE_MAU.name}: {e}")
+
+
+def chong_lap(mau: str | None, gan_day: list[str] | None = None) -> tuple[str, str]:
+    """Màu cho tập này: AI chọn `mau` (None/lạ → màu kế màu dùng gần nhất); trùng với
+    SO_TAP_TRANH màu gần nhất → lấy màu KẾ TIẾP trong vòng xoay MAU_AI chưa dùng gần đây.
+    Trả (màu, ghi chú đổi | "")."""
+    bang = list(mau_ai())
+    gan = [m for m in (gan_day if gan_day is not None else doc_so_mau()) if m in bang][-SO_TAP_TRANH:]
+    if mau not in bang:
+        goc = gan[-1] if gan else bang[-1]
+        bat_dau, ghi = (bang.index(goc) + 1) % len(bang), "AI không chọn màu"
+    elif mau in gan:
+        bat_dau, ghi = (bang.index(mau) + 1) % len(bang), f"trùng {mau} với {len(gan)} tập trước"
+    else:
+        return mau, ""
+    for i in range(len(bang)):
+        ung = bang[(bat_dau + i) % len(bang)]
+        if ung not in gan:
+            return ung, f"{ghi} → {ung}"
+    return bang[bat_dau], ghi
 
 
 # ── Ngân sách ký tự theo khung ──────────────────────────────────────────────────
@@ -167,23 +243,36 @@ VIỆC CẦN LÀM:
    với, khi, là, bị, được) đứng cuối dòng. Số và đơn vị đi liền nhau (2 Tỷ, 388 Tệ, 18 Tuổi).
 2. Chọn 1–2 cụm (mỗi cụm 1–3 từ) gây tò mò nhất để tô màu nhấn: con số, bí mật, cái kết,
    sự thật, kẻ phản diện. Không tô quá một nửa số chữ.
-3. Chọn dòng mang "cú đấm" (thường là dòng cuối) để phóng to, nếu có.
+3. Chọn dòng mang "cú đấm" (thường là dòng cuối) để phóng to, nếu có.{phan_mau}
 
 CHỈ TRẢ LỜI BẰNG JSON, không giải thích, không rào ```:
-{{"dong": ["...", "...", "..."], "nhan": ["cụm 1", "cụm 2"], "to": 3}}
+{{"dong": ["...", "...", "..."], "nhan": ["cụm 1", "cụm 2"], "to": 3{json_mau}}}
 - "dong": các dòng theo thứ tự.  "nhan": cụm tô màu, chép đúng chữ trong tiêu đề.
-- "to": số thứ tự dòng phóng to (1 là dòng đầu), hoặc 0 nếu không phóng.
+- "to": số thứ tự dòng phóng to (1 là dòng đầu), hoặc 0 nếu không phóng.{giai_thich_mau}
 
 VÍ DỤ:
 Tiêu đề: Mẹ Chồng Giấu 2 Tỷ Tiền Hồi Môn Và Cái Kết Không Ngờ
-{{"dong": ["Mẹ Chồng Giấu 2 Tỷ", "Tiền Hồi Môn", "Và Cái Kết", "Không Ngờ"], "nhan": ["2 Tỷ", "Cái Kết Không Ngờ"], "to": 4}}"""
+{{"dong": ["Mẹ Chồng Giấu 2 Tỷ", "Tiền Hồi Môn", "Và Cái Kết", "Không Ngờ"], "nhan": ["2 Tỷ", "Cái Kết Không Ngờ"], "to": 4{vi_du_mau}}}"""
+
+# Phần hỏi màu (chỉ ghép khi chon_mau bật): chữ viền đen trên giấy sáng, chọn MỘT khoá.
+PHAN_MAU = """
+4. Chọn MỘT tông màu chữ hợp cảm xúc của tiêu đề (chữ viền đen trên tờ giấy sáng màu), chỉ
+   dùng đúng khoá trong danh sách: {bang_mau}."""
+GIAI_THICH_MAU = '\n- "mau": khoá màu đã chọn (một trong: {khoa}).'
 
 
 def prompt(tieu_de: str, m: int | None = None, n: int | None = None, n_to: int | None = None,
-           bang: dict[int, int] | None = None) -> str:
+           bang: dict[int, int] | None = None, chon_mau: bool | None = None) -> str:
     m0, n0, nto0 = ngan_sach()
-    return PROMPT.format(tieu_de=tieu_de.strip(), m=m or m0, n=n or n0, n_to=n_to or nto0,
-                         bang=bang_ngan_sach(bang))
+    if chon_mau is None:
+        chon_mau = dang_chon_mau()
+    khoa = list(mau_ai())
+    return PROMPT.format(
+        tieu_de=tieu_de.strip(), m=m or m0, n=n or n0, n_to=n_to or nto0, bang=bang_ngan_sach(bang),
+        phan_mau=PHAN_MAU.format(bang_mau=bang_mau_ai()) if chon_mau else "",
+        json_mau=', "mau": "khoá"' if chon_mau else "",
+        giai_thich_mau=GIAI_THICH_MAU.format(khoa=", ".join(khoa)) if chon_mau else "",
+        vi_du_mau=', "mau": "vang"' if chon_mau else "")
 
 
 # ── Đọc + kiểm câu trả lời ─────────────────────────────────────────────────────
@@ -267,7 +356,23 @@ def kiem_tra(tieu_de: str, plan: dict, m: int | None = None, n: int | None = Non
     if sum(flags) > max(1, int(len(goc) * NHAN_TOI_DA)):
         flags = [False] * len(goc)       # tô quá nửa → bỏ nhấn, giữ xuống dòng + phóng to
         nhan_dung = []
-    return {"dong": dong, "nhan": nhan_dung, "to": to, "flags": flags}, ""
+    # 🎨 màu AI chọn: chỉ nhận khoá có trong bảng (AI ghi tên "vàng"/"đỏ tươi" cũng dò ra), lạ → None.
+    mau = _khoa_mau(plan.get("mau"))
+    return {"dong": dong, "nhan": nhan_dung, "to": to, "flags": flags, "mau": mau}, ""
+
+
+def _khoa_mau(x) -> str | None:
+    """'vang' / 'Vàng' / 'xanh dương sáng' → khoá trong mau_ai(); không khớp → None."""
+    if not x:
+        return None
+    s = _khoa(str(x)).replace(" ", "_")
+    bang = mau_ai()
+    if s in bang:
+        return s
+    for k, (ten, _cx) in bang.items():
+        if s == _khoa(ten).replace(" ", "_"):
+            return k
+    return None
 
 
 def danh_dau(plan: dict) -> str:
@@ -295,7 +400,9 @@ def danh_dau(plan: dict) -> str:
             parts[-1] += "]"
         s = " ".join(parts)
         ra.append(("^" + s) if i == plan.get("to") else s)
-    return "\n".join(ra)
+    mk = "\n".join(ra)
+    # 🎨 bộ màu theo tập → thẻ "{mau:khoá}" đầu tiêu đề (renderer tách bằng tach_mau).
+    return (f"{{mau:{plan['mau']}}}" + mk) if plan.get("mau") else mk
 
 
 def co_danh_dau(tieu_de: str) -> bool:
@@ -353,7 +460,7 @@ def ghi_cache(folder: Path, tieu_de: str, markup: str, plan: dict | None) -> Non
         (Path(folder) / TEN_FILE_CACHE).write_text(json.dumps({
             "tieu_de": tieu_de, "markup": markup, "phien_ban": PHIEN_BAN,
             "dong": (plan or {}).get("dong"), "nhan": (plan or {}).get("nhan"),
-            "to": (plan or {}).get("to"),
+            "to": (plan or {}).get("to"), "mau": (plan or {}).get("mau"),
             "luc": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         }, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError as e:
@@ -392,8 +499,20 @@ def lay_bocuc(folder: Path | None, tieu_de: str, log=None, hoi_lai: bool = False
         if not markup:
             log("🤖 Không lấy được bố cục từ AI → renderer tự ngắt dòng + nhấn theo luật cũ.")
             return tieu_de
+        # 🎨 màu chữ theo tập: AI chọn, code tránh trùng SO_TAP_TRANH tập liền trước rồi ghi sổ.
+        if dang_chon_mau():
+            mau, ghi = chong_lap(plan.get("mau"))
+            plan["mau"] = mau
+            markup = danh_dau(plan)
+            ghi_so_mau(mau)
+            if ghi:
+                log(f"🎨 Màu chữ: {ghi}")
+        else:
+            plan["mau"] = None
+            markup = danh_dau(plan)
         log("🤖 Bố cục AI: " + " / ".join(plan["dong"]) + (f" · to: dòng {plan['to']}" if plan["to"] else "")
-            + (f" · nhấn: {', '.join(plan['nhan'])}" if plan["nhan"] else ""))
+            + (f" · nhấn: {', '.join(plan['nhan'])}" if plan["nhan"] else "")
+            + (f" · màu: {mau_ai().get(plan['mau'], (plan['mau'],))[0]}" if plan.get("mau") else ""))
         if folder is not None:
             ghi_cache(folder, tieu_de, markup, plan)
         return markup

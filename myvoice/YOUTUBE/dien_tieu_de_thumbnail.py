@@ -114,19 +114,73 @@ TEXT_ANGLE = 0.0
 TEXT_PADDING = 10
 
 # ── Bảng màu tiêu đề (KIEU_CHU) ─────────────────────────────────────────────────
-# "co_dien": lõi đỏ rượu + viền TRẮNG + bóng mận (mặc định, các hằng TITLE_* bên dưới).
+# "co_dien": lõi đỏ rượu + viền TRẮNG + bóng mận (kiểu cũ, các hằng TITLE_* bên dưới).
 # "do_tuoi": 09/12/2026 user muốn xem thử "viền đen, chữ sáng ví dụ đỏ tươi": lõi đỏ tươi + viền
 #            ĐEN + bóng đen, cụm nhấn vàng. Đổi KIEU_CHU là đổi cả bản ngang lẫn dọc.
-KIEU_CHU = "co_dien"
+#            10/12/2026 user duyệt ("sửa thành kiểu mới đi") → MẶC ĐỊNH từ tập 226.
+# 10/12/2026 (user: "hỏi AI màu chữ tươi sáng phù hợp để tiêu đề đa dạng hơn"): thêm 5 bộ cùng
+# viền ĐEN + bóng đen, chỉ khác lõi/nhấn (MAU_AI). AI (tieu_de_bocuc) chọn MỘT khoá trong MAU_AI
+# theo cảm xúc tiêu đề, ghi vào tiêu đề đánh dấu dạng "{mau:vang}" ở đầu → add_title /
+# add_title_vertical tách ra (tach_mau) và dùng cho RIÊNG lần vẽ đó; không có thẻ → KIEU_CHU.
+# Màu nhấn CỐ ĐỊNH theo bộ (vàng; bộ vàng thì nhấn đỏ) — đã thử trên cả 5 mẫu giấy.
+KIEU_CHU = "do_tuoi"
+_DEN, _BONG = (16, 8, 10), (0, 0, 0)
 KIEU_CHU_BANG = {
-    "co_dien": dict(loi=(120, 24, 40), vien=(255, 255, 255), nhan=(250, 96, 10), bong=(60, 14, 30)),
-    "do_tuoi": dict(loi=(236, 28, 36), vien=(16, 8, 10), nhan=(255, 212, 0), bong=(0, 0, 0)),
+    "co_dien":    dict(loi=(120, 24, 40), vien=(255, 255, 255), nhan=(250, 96, 10), bong=(60, 14, 30)),
+    "do_tuoi":    dict(loi=(236, 28, 36),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
+    "vang":       dict(loi=(255, 212, 0),   vien=_DEN, nhan=(236, 28, 36), bong=_BONG),
+    "cam":        dict(loi=(255, 120, 0),   vien=_DEN, nhan=(240, 255, 60), bong=_BONG),
+    "xanh_la":    dict(loi=(90, 220, 60),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
+    "xanh_duong": dict(loi=(0, 180, 255),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
+    "trang":      dict(loi=(255, 255, 255), vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
 }
+# Bộ AI được chọn (thứ tự = vòng xoay khi phải tránh lặp): khoá → (tên hiện, cảm xúc gợi ý).
+MAU_AI: dict[str, tuple[str, str]] = {
+    "do_tuoi":    ("đỏ tươi",        "kịch tính, trả thù, vả mặt, phẫn nộ"),
+    "vang":       ("vàng",           "tiền bạc, hào môn, gia tài, giàu có"),
+    "cam":        ("cam tươi",       "hài hước, ấm áp, đời thường"),
+    "xanh_la":    ("xanh lá sáng",   "trùng sinh, hồi sinh, làm lại, may mắn"),
+    "xanh_duong": ("xanh dương sáng", "bí ẩn, lạnh lùng, hệ thống, xuyên không"),
+    "trang":      ("trắng",          "bi thương, cảm động, chia ly"),
+}
+_MAU_TAG_RE = re.compile(r"\{\s*mau\s*:\s*([a-z_]+)\s*\}", re.I)
+_KIEU_CHU_TAM: str | None = None       # bộ màu của RIÊNG lần vẽ đang chạy (theo thẻ {mau:…})
 
 
 def bang_mau() -> dict:
-    """Bộ màu đang dùng: {loi, vien, nhan, bong} (RGB)."""
-    return KIEU_CHU_BANG.get(KIEU_CHU, KIEU_CHU_BANG["co_dien"])
+    """Bộ màu đang dùng: {loi, vien, nhan, bong} (RGB) — thẻ {mau:…} của lần vẽ, không thì KIEU_CHU."""
+    return KIEU_CHU_BANG.get(_KIEU_CHU_TAM or KIEU_CHU, KIEU_CHU_BANG["co_dien"])
+
+
+def tach_mau(title: str) -> tuple[str, str | None]:
+    """Tách thẻ "{mau:khoá}" khỏi tiêu đề đánh dấu → (tiêu đề không thẻ, khoá | None).
+    Khoá lạ (không có trong KIEU_CHU_BANG) → None (vẽ theo KIEU_CHU)."""
+    t = title or ""
+    m = _MAU_TAG_RE.search(t)
+    if not m:
+        return t, None
+    khoa = m.group(1).lower()
+    sach = (t[:m.start()] + t[m.end():]).lstrip()
+    return sach, (khoa if khoa in KIEU_CHU_BANG else None)
+
+
+def the_mau(mau: str | None) -> str:
+    """Thẻ để ghép vào đầu tiêu đề đánh dấu: "{mau:vang}" (rỗng khi None)."""
+    return f"{{mau:{mau}}}" if mau else ""
+
+
+class _kieu_chu_tam:
+    """with _kieu_chu_tam(khoa): bang_mau() trả bộ màu `khoa` trong khối, xong trả lại như cũ."""
+    def __init__(self, khoa: str | None):
+        self.khoa = khoa
+    def __enter__(self):
+        global _KIEU_CHU_TAM
+        self.truoc = _KIEU_CHU_TAM
+        if self.khoa in KIEU_CHU_BANG:
+            _KIEU_CHU_TAM = self.khoa
+    def __exit__(self, *exc):
+        global _KIEU_CHU_TAM
+        _KIEU_CHU_TAM = self.truoc
 
 
 # ── Kiểu chữ tiêu đề CỔ ĐIỂN ────────────────────────────────────────────────────
@@ -933,8 +987,9 @@ def parse_title_markup(title: str) -> tuple[str, list[bool] | None, list[str] | 
     • *từ* / [cụm] = tô màu nhấn (None = không đánh dấu → emphasis_flags tự chọn).
     • "\n" (hoặc " // ") tách dòng ĐẶT SẴN — renderer không tự ngắt dòng nữa, chỉ tìm cỡ chữ.
     • Dòng bắt đầu bằng "^" = dòng phóng to cả dòng (BIG_LINE_SCALE).
-    Một dòng, không "^" → dòng đặt sẵn = None (ngắt dòng tự động như cũ)."""
-    raw = (title or "").replace(" // ", "\n")
+    Một dòng, không "^" → dòng đặt sẵn = None (ngắt dòng tự động như cũ).
+    Thẻ "{mau:…}" (bộ màu theo tập) bị bỏ — add_title/add_title_vertical tách riêng bằng tach_mau."""
+    raw = tach_mau(title or "")[0].replace(" // ", "\n")
     lines_raw = [ln.strip() for ln in raw.split("\n") if ln.strip()]
     words: list[str] = []
     flags: list[bool] = []
@@ -1431,7 +1486,7 @@ def add_vertical_photo(base: Image.Image, photo_path: Path, frame_path: Path,
     _composite_clipped(base, sprite, (x, y))
 
 
-def add_title_vertical(
+def _add_title_vertical_goc(
     output: Path,
     title: str,
     photo_path: Path,
@@ -1515,7 +1570,7 @@ def add_title_vertical(
     return output
 
 
-def add_title(
+def _add_title_goc(
     source: Path | None,
     output: Path,
     title: str,
@@ -1588,6 +1643,27 @@ def add_title(
     output = unique_path(output)
     result.save(output, format="PNG")
     return output
+
+
+def add_title(source: Path | None, output: Path, title: str, photo_path: Path, frame_path: Path,
+              number: str, number_frame_path: Path, max_lines: int = 4,
+              background: Path | None = None, logo: Path | None = None) -> Path:
+    """Thumbnail NGANG. Tiêu đề có thẻ "{mau:khoá}" (AI chọn màu theo tập, tieu_de_bocuc) → vẽ
+    bằng bộ màu đó cho riêng lần này; không thẻ / khoá lạ → KIEU_CHU. Xem _add_title_goc."""
+    title, mau = tach_mau(title)
+    with _kieu_chu_tam(mau):
+        return _add_title_goc(source, output, title, photo_path, frame_path, number,
+                              number_frame_path, max_lines, background, logo)
+
+
+def add_title_vertical(output: Path, title: str, photo_path: Path, number: str,
+                       logo_path: Path | None = None, max_lines: int = 5,
+                       source: Path | None = None, background: Path | None = None) -> Path:
+    """Thumbnail DỌC — cùng thẻ "{mau:…}" như add_title (bản dọc dùng cùng màu bản ngang)."""
+    title, mau = tach_mau(title)
+    with _kieu_chu_tam(mau):
+        return _add_title_vertical_goc(output, title, photo_path, number, logo_path, max_lines,
+                                       source, background)
 
 
 def parse_args() -> argparse.Namespace:

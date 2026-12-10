@@ -77,6 +77,9 @@ NEN_NHO = (270, 480)
 NEN_MO_TOI = 0.35
 # Khối trên (dồn sát mép trên của dải): tiêu đề chữ trắng viền đen cao TIEU_DE_CAO canh giữa,
 # logo cao LOGO_H góc trái phía trên tiêu đề.
+# 09/12/2026: KHÔNG dán logo cũ nữa (cùng chốt video_khung.DAN_LOGO / thumbnail DAN_LOGO); hàng
+# logo để trống, dòng_tren (Short) vẫn canh giữa màn hình. Muốn dán lại đặt DAN_LOGO = True.
+DAN_LOGO = False
 LOGO_H = 150
 TIEU_DE_CAO = 170
 TIEU_DE_CO = (64, 40)                                # cỡ chữ thử từ lớn xuống nhỏ (bước 2)
@@ -201,16 +204,19 @@ def ve_lop_tap(mau: str, episode: str, title: str, out_png: Path, log=print,
     th = _th()
     bc = bo_cuc(che)
     base = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # logo cùng màu, cắt sát, cao LOGO_H, có bóng mềm
-    logo = th.load_logo_cropped(duong_logo(mau))
-    logo = logo.resize((round(logo.width * LOGO_H / logo.height), LOGO_H), Image.LANCZOS)
-    th.paste_with_shadow(base, logo, bc["logo"])
+    # logo cùng màu, cắt sát, cao LOGO_H, có bóng mềm — chỉ khi DAN_LOGO (tắt từ 09/12/2026)
+    logo_w = 0
+    if DAN_LOGO:
+        logo = th.load_logo_cropped(duong_logo(mau))
+        logo = logo.resize((round(logo.width * LOGO_H / logo.height), LOGO_H), Image.LANCZOS)
+        th.paste_with_shadow(base, logo, bc["logo"])
+        logo_w = logo.width + 30
     d = ImageDraw.Draw(base)
     so = re.sub(r"\D", "", str(episode or ""))
     tieu_de = (title or "").strip() or (f"Mimi audio Số {int(so)}" if so else "Mimi audio")
     _ve_tieu_de(d, bc["tieu_de"], tieu_de)
     if dong_tren:
-        trai, phai = bc["logo"][0] + logo.width + 30, W - 40     # khoảng trống bên phải logo
+        trai, phai = bc["logo"][0] + logo_w, W - 40     # khoảng trống bên phải logo (không logo = cả hàng)
         for co in range(DONG_TREN_CO, 23, -2):                   # chữ quá dài → co cho vừa khoảng trống
             font = _font(FONT_CHU, co)
             rong = d.textlength(dong_tren, font=font) + 2 * VIEN_CHU

@@ -63,6 +63,11 @@
       <input type="hidden" name="bocuc_co" value="1">
       <label class="chk"><input type="checkbox" name="bocuc_bat" value="1" {{ 'checked' if bocuc.bat }}>
         🤖 Hỏi AI bố cục tiêu đề (xuống dòng · cụm nhấn · dòng to)</label>
+      {# 🎨 AI chọn màu chữ (10/12/2026): cùng câu hỏi, AI chọn 1 trong các bộ màu có sẵn theo cảm
+         xúc tiêu đề; code tránh trùng màu 2 tập liền trước. Tắt → mọi tập đỏ tươi (KIEU_CHU). #}
+      <label class="chk" title="Trong cùng câu hỏi, AI chọn một bộ màu chữ hợp cảm xúc tiêu đề ({{ bocuc.mau | join(' · ') }}); viền đen + bóng đen giữ nguyên, màu nhấn cố định theo bộ. Trùng màu với 2 tập liền trước thì tự đổi sang bộ kế. Tắt → mọi tập dùng đỏ tươi. Sửa tay: khoá &quot;mau&quot; trong thumbnail_bocuc.json của tập, hoặc gõ {mau:vang} đầu tiêu đề.">
+        <input type="checkbox" name="bocuc_mau" value="1" {{ 'checked' if bocuc.chon_mau }}>
+        🎨 AI chọn màu chữ theo tiêu đề (đa dạng từng tập)</label>
     </div>
     <div class="hang">
       <button type="button" hx-post="/thumbnail/bocuc/thu" hx-include="closest form"

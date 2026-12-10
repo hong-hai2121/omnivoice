@@ -1,3 +1,9 @@
+// Build stamp: bump it on every change to a file the service worker imports (background.js, dom.js,
+// driver.js, model.js, posts.js, caption.js, upload.js). Chrome keeps the worker's scripts in its
+// Service Worker ScriptCache until the extension is reloaded, while the panel page and the manifest
+// version are read fresh from disk: on 10/12/2026 the panel showed v0.6.12 while the worker still ran
+// the 24/10 19:19 build. The panel compares its BUILD with the worker's and warns when they differ.
+export const BUILD = '2026-12-10 22:00';
 export const TIKTOK_UPLOAD_URL = 'https://www.tiktok.com/tiktokstudio/upload?from=creator_center&tab=video';
 export const TIKTOK_CONTENT_URL = 'https://www.tiktok.com/tiktokstudio/content';
 export const NO_VIDEO = "chưa có video";
@@ -32,7 +38,7 @@ export function validateJob(row, schedule, now = Date.now()) {
     throw new Error("Can duong dan day du den video tren Windows (mp4, mov, webm).");
   }
   const seconds = videoDuration(row);
-  if (seconds > TIKTOK_MAX_SECONDS) throw new Error(`${row.tieu_de || "Tập này"}: video dài ${formatDuration(seconds)}, quá 60 phút TikTok không nhận. Chọn bản Nửa video hoặc Short.`);
+  if (seconds > TIKTOK_MAX_SECONDS) throw new Error(`${row.tieu_de || "Tập này"}: video dài ${formatDuration(seconds)}, quá 60 phút TikTok không nhận → bỏ qua tập này.`);
   if (schedule) {
     const value = row.gio_dang;
     const date = new Date(value);
@@ -148,7 +154,8 @@ export function videoKind(row) {
   const name = row.video.split(/[\\/]/).at(-1).toLowerCase();
   if (name === "short.mp4") return "ngan";
   if (name.startsWith("full ở ") || name.startsWith("tiktok")) return "nua";
-  if (name.startsWith("[full]") || name.startsWith("facebook")) return "dai";
+  // 10/12/2026: video dọc tạm tắt → bản Full có thể là YOUTUBE.mp4 (video ngang) do bộ quét chọn.
+  if (name.startsWith("[full]") || name.startsWith("facebook") || name === "youtube.mp4") return "dai";
   return "";
 }
 
@@ -179,13 +186,12 @@ export function dropPosted(rows, keepIds, submissions = {}) {
   return dropped;
 }
 
-/* The file of the wanted kind. TikTok refuses anything over an hour, so a Full file that
-   long gives way to the Nửa video automatically (the user's rule: Full under 60 minutes,
-   otherwise the half); the choice itself stays "dai" so a shorter remake is picked up later. */
+/* The file of the wanted kind. TikTok refuses anything over an hour; since 10/12/2026 a Full
+   file that long is simply unavailable (the episode is skipped) instead of giving way to the
+   Nửa video: vertical videos are off, so the half rarely exists and the user asked to skip. */
 export function chooseVariant(item, kind) {
   const variants = item?.variants || {};
-  if (variants[kind]) return { video: variants[kind], kind };
-  if (kind === "dai" && item?.thoi_luong?.dai > TIKTOK_MAX_SECONDS && variants.nua) return { video: variants.nua, kind: "nua", fallback: true };
+  if (variants[kind] && !(item?.thoi_luong?.[kind] > TIKTOK_MAX_SECONDS)) return { video: variants[kind], kind };
   return null;
 }
 
@@ -193,18 +199,17 @@ export function switchVariants(rows, ids, kind, available) {
   const catalog = new Map(available.map(row => [rowKey(row), row]));
   const selected = new Set(ids);
   let changed = 0;
-  const missing = [], fallback = [];
+  const missing = [];
   for (const row of rows) {
     if (!selected.has(row.id)) continue;
     const source = catalog.get(rowKey(row));
     const pick = chooseVariant(source, kind);
     if (!pick) { missing.push(row.tieu_de || row.video || row.thu_muc); continue; }
-    if (pick.fallback) fallback.push(row.tieu_de || row.video || row.thu_muc);
     if (row.video !== pick.video) changed++;
     row.video = pick.video; row.variantChoice = kind; row.variants = source.variants; row.thoi_luong = source.thoi_luong || {};
     if (row.trang_thai === NO_VIDEO) { row.trang_thai = "cho"; row.ghi_chu = ""; }
   }
-  return { changed, missing, fallback };
+  return { changed, missing };
 }
 
 export function statusGroup(row) {
@@ -220,13 +225,17 @@ export function statusGroup(row) {
 
 /* Why a selected row is left out of a publish queue ("" = it runs). A script without its
    video, a row TikTok already lists, or one with a click receipt would otherwise stop the
-   whole queue before the first upload; skipped rows keep their place and their schedule. */
+   whole queue before the first upload; skipped rows keep their place and their schedule.
+   10/12/2026 (user): a row over 60 minutes, without a title, or marked lỗi by an earlier run
+   is skipped even when ticked; "Cho phép đăng lại" is the explicit way to run a lỗi row again. */
 export function queueSkipReason(row, { repost = false, submissions = {} } = {}) {
   const group = statusGroup(row);
   if (!row.video || group === "novideo") return "chưa có video";
   if (group === "running") return "đang chạy";
   const seconds = videoDuration(row);
   if (seconds > TIKTOK_MAX_SECONDS) return `video dài ${formatDuration(seconds)}, quá 60 phút TikTok không nhận`;
+  if (!String(row.tieu_de || "").trim()) return "chưa có tiêu đề";
+  if (group === "error" && !repost) return `lỗi lần trước (${String(row.ghi_chu || "").split("\n")[0].slice(0, 80) || "xem ghi chú"}); bật Cho phép đăng lại nếu muốn chạy lại`;
   if (repost) return "";
   if (group === "done") return "đã đăng / đã lên lịch trên TikTok";
   if (submissions[episodeKey(row.video) || row.video.toLowerCase()]) return "đã có biên nhận bấm Đăng / Lên lịch; bật Cho phép đăng lại nếu muốn đăng thêm";

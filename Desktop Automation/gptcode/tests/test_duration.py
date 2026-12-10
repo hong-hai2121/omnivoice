@@ -50,7 +50,8 @@ class DurationTests(unittest.TestCase):
         self.assertEqual(hms(3613), "1:00:13")
         self.assertEqual(hms(1807.6), "30:08")
 
-    def test_a_full_file_over_sixty_minutes_gives_way_to_the_half_video(self):
+    def test_a_full_file_over_sixty_minutes_skips_the_episode(self):
+        """10/12/2026 (user): quá 60 phút thì bỏ qua tập, không còn tự lấy Nửa video thay."""
         folder = self.episode("A139", {
             "[Full] Mimi audio Số 139 - Tên.mp4": mp4_bytes(TIKTOK_MAX_SECONDS + 13),
             "Full ở Mimi audio Số 139 - Tên.mp4": mp4_bytes(1807),
@@ -58,9 +59,10 @@ class DurationTests(unittest.TestCase):
         })
         full = scan_episodes(self.root, "dai")
         row = full["muc"][0]
-        self.assertEqual(row["video"], str(folder / "Full ở Mimi audio Số 139 - Tên.mp4"), "the half video stands in automatically")
-        self.assertEqual(row["trang_thai"], "cho")
-        self.assertIn("Bản Full dài 1:00:13 quá 60 phút, dùng Nửa video 30:07", row["ghi_chu"])
+        self.assertEqual(row["video"], "", "no automatic swap to the half video")
+        self.assertEqual(row["trang_thai"], NO_VIDEO)
+        self.assertIn("Bản Full dài 1:00:13, quá 60 phút TikTok không nhận → bỏ qua tập", row["ghi_chu"])
+        self.assertIn("doi o Phien ban video", row["ghi_chu"])
         self.assertEqual(set(row["variants"]), {"nua", "ngan"})
         self.assertEqual(row["thoi_luong"], {"dai": 3613, "nua": 1807, "ngan": 168})
         self.assertEqual(len(full["ghi_chu"]), 1)

@@ -24,7 +24,19 @@ Chrome sẽ báo quyền debugger và hiển thị thanh thông báo khi extensi
 với tab. Đó là cơ chế chính thức của Chrome. Không mở DevTools trên tab đang chạy
 vì có thể ngắt kết nối debugger. Khi nâng cấp mã, bấm Reload ở `chrome://extensions`
 rồi tải lại bảng điều khiển.
-Số phiên bản nằm cạnh tên bảng (hiện tại `v0.6.8`). Nhật ký khôi phục khi mở lại
+**Số phiên bản không chứng minh code mới đang chạy.** Chrome đọc lại manifest và trang bảng
+điều khiển từ đĩa mỗi lần mở, nhưng service worker nền (background.js, dom.js, driver.js…)
+nằm trong `Service Worker/ScriptCache` của hồ sơ Chrome cho tới khi bấm Reload. Ngày
+10/12/2026 bảng hiện `v0.6.12` trong khi worker vẫn chạy bản 24/10 19:19 (dom.js chưa biết
+popup giờ kiểu Picker của TikTok → mỗi video lỗi "Trang dang co thong bao/hoi thoai" ở bước
+Đăng, hàng đợi tải lại trang và chuyển video kế tiếp, lỗi tiếp). Từ bản 0.6.13, `model.js`
+có hằng `BUILD`; bảng so `BUILD` của mình với `BUILD` worker trả về trong `status`, lệch thì
+hiện **khung đỏ "Chrome đang chạy code CŨ"** kèm nút **Mở trang Tiện ích để Tải lại**.
+Khi sửa bất kỳ file nào worker nạp, đổi `BUILD` để khung này có tác dụng. Muốn kiểm tra
+thủ công: `grep -l pageTask "<hồ sơ Chrome>/Service Worker/ScriptCache/*"` rồi tìm chuỗi
+đặc trưng của bản mới trong các file đó.
+
+Số phiên bản nằm cạnh tên bảng (hiện tại `v0.6.13`). Nhật ký khôi phục khi mở lại
 được ghi rõ **Lần chạy trước**, không phải lỗi vừa phát sinh. Lần chạy mới thay
 nhật ký cũ và lưu thời điểm cùng phiên bản đã xử lý. Nếu vẫn thấy giao diện cũ,
 đóng bảng/cửa sổ tiện ích, Reload chính tiện ích rồi mở lại; F5 TikTok không cập nhật tiện ích.
@@ -47,14 +59,19 @@ nhật ký cũ và lưu thời điểm cùng phiên bản đã xử lý. Nếu v
    Vẫn dùng được cách cũ: để `chay_quet.py` chạy trên cổng 8771 nếu chưa đăng ký.
 
 Thư mục mặc định là `myvoice\kịch_bản` trong cùng repo. Bộ quét chọn `[Full] *.mp4`,
-nếu không có thì lấy `facebook*.mp4`, giống bản cũ. Chọn **Đoạn ngắn** để lấy
+nếu không có thì lấy `facebook*.mp4`, giống bản cũ; không có cả hai (từ 10/12/2026 video
+dọc tạm tắt nên tập mới chỉ có video ngang) thì lấy `YOUTUBE.mp4` — bản 16:9 đã đăng
+YouTube, có tiếng. `YOUTUBE_goc.mp4` (bản gốc không tiếng) không bao giờ được chọn; `YOUTUBE.mp4`
+đang được ffmpeg ghi dở (chưa đọc được thời lượng) cũng bỏ qua tới lần quét sau. Chọn **Đoạn ngắn** để lấy
 `short.mp4`. Chọn **Nửa video** để lấy `Full ở … .mp4`, hoặc `tiktok*.mp4` nếu chưa
 đổi tên. Từ bản 0.6.6 bộ quét đọc thời lượng từng file (header MP4, vài lần đọc đĩa mỗi
-file) vì TikTok Studio không nhận video dài hơn 60 phút: tập nào bản Full dưới 60 phút
-thì vẫn dùng bản Full; bản Full quá 60 phút thì **tự động** lấy bản Nửa video của tập đó
-(dòng ghi `Bản Full dài 1:00:13 quá 60 phút, dùng Nửa video 30:07`), không có Nửa video
-thì dòng thành **Chưa có video**. Menu **Phiên bản video** hiện thời lượng từng bản,
-bản quá dài không chọn được; hàng đợi cũng bỏ qua dòng đang trỏ file quá 60 phút. Đây
+file) vì TikTok Studio không nhận video dài hơn 60 phút. **Từ bản 0.6.12 (10/12/2026)**
+tập nào bản được chọn dài hơn 60 phút thì **bỏ qua tập đó**: dòng thành **Chưa có video**
+với ghi chú `Bản Full dài 1:00:13, quá 60 phút TikTok không nhận → bỏ qua tập`; không còn
+tự rơi sang Nửa video như bản 0.6.6–0.6.11 (video dọc đã tắt nên bản nửa hầu như không có;
+muốn đăng bản nửa thì tự đổi ở menu **Phiên bản video**). Menu đó hiện thời lượng từng bản,
+bản quá dài không chọn được; hàng đợi cũng bỏ qua dòng đang trỏ file quá 60 phút, kể cả khi
+đã tick và bật **Cho phép đăng lại**. Đây
 là bản đã dựng sẵn theo tỷ lệ ở công cụ tạo video, không cắt mới và không mặc định coi
 `short.mp4` là nửa tập. File rỗng được bỏ qua; cần đợi render hoàn tất trước khi nạp
 lên TikTok.
@@ -62,7 +79,9 @@ Thư mục tập (`<chữ><số> - …`, ví dụ `D125 - …`) chưa có video 
 **Chưa có video**, kể cả khi chưa có `youtube_upload.json`. Không nạp lên TikTok được
 cho tới khi dựng xong; lần quét sau tự điền đường dẫn video và chuyển sang **Chờ**.
 Thư mục khác (như `output`) chỉ hiện khi có video.
-Tiêu đề lấy từ `youtube_upload.json`, thêm `Full ở`; hashtag thêm `#MimiAudioSoN`
+Tiêu đề lấy từ `youtube_upload.json`, thêm tiền tố **`Truyện Full`** (từ bản 0.6.12; trước là
+`Full ở`, lần quét sau tự đổi tiền tố cho dòng chưa sửa tay, dòng đã đăng / đã lên lịch giữ nguyên),
+ví dụ `Truyện Full Số 225 | Màn Bẻ Lái Cực Gắt…`; hashtag thêm `#MimiAudioSoN`
 và phần **Hashtag chung**. Có `tiktok_upload.json` thì ghi trạng thái đã đăng.
 
 Chống trùng theo thư mục tập, giữ lịch đăng và nội dung bạn đã sửa. Đường dẫn video
@@ -150,6 +169,8 @@ kiểm tra trực tiếp TikTok. Ví dụ `đang hẹn giờ` trong JSON đượ
 không có nghĩa tác vụ đó đang chạy trong extension. Kết quả mới của extension và
 biên nhận đã đăng được giữ lại, không bị lần quét sau ghi đè bằng trạng thái cũ.
 
+- **Bản quét mặc định** là **Full** (từ 0.6.12 lựa chọn cũ Nửa video / Short lưu trong
+  extension được đặt lại về Full một lần; chọn lại trong menu thì giữ theo bạn).
 - Tích các dòng, bấm **Nửa video**, **Full** hoặc **Short** để đổi hàng loạt.
 - Hoặc đổi bằng menu **Phiên bản video** ngay trên từng dòng. Lựa chọn được giữ qua
   các lần quét và khi mở lại bảng, không đổi mô tả, trạng thái hoặc giờ đăng.
@@ -277,19 +298,23 @@ Từ bản 0.6.5, dòng đã chọn mà **chưa có video** (kịch bản mới 
 liệt kê là đã đăng / đã lên lịch, hoặc dòng đã có biên nhận bấm Đăng (khi chưa bật
 **Cho phép đăng lại**) được bỏ qua chứ không làm hỏng cả hàng đợi; nhật ký ghi
 "Bỏ qua N dòng" cùng lý do, ô trạng thái nút ghi "bỏ qua N đã đăng / lên lịch, M chưa có
-video". Chỉ chọn toàn dòng chưa có video thì nút **Nạp & điền** bị khóa; chỉ chọn toàn
+video". **Từ bản 0.6.12** bỏ qua thêm, dù dòng có tick: dòng **chưa có tiêu đề** (trước đây
+làm cả hàng đợi không chạy), dòng **quá 60 phút**, và dòng đang **báo lỗi** từ lần chạy trước
+(tiêu đề bị mất, không đăng được…) — ghi chú "lỗi lần trước (…); bật Cho phép đăng lại nếu
+muốn chạy lại". Muốn chạy lại một dòng lỗi: tick riêng dòng đó và bật **Cho phép đăng lại**. Chỉ chọn toàn dòng chưa có video thì nút **Nạp & điền** bị khóa; chỉ chọn toàn
 dòng đã đăng / lên lịch thì bấm chạy chỉ ghi "Không có video để chạy", không báo lỗi.
 Từ bản 0.6.8, một video **lỗi giữa chừng** (file không đọc được, ngày giờ không hợp lệ,
 không điền được mô tả, không chọn được lịch...) được ghi lỗi vào dòng đó rồi hàng đợi
-**tự chuyển sang video kế tiếp**: trang tải lên được mở lại (bản nháp lỗi bị bỏ, hộp
-"rời trang?" của TikTok được tắt trước); cuối hàng đợi nhật ký tổng kết "Hàng đợi xong:
+**tự chuyển sang video kế tiếp**: trang tải lên được **tải lại thật** (từ 0.6.12 dùng
+`tabs.reload` khi tab đang ở trang tải lên và chỉ nạp file sau khi trang nạp xong lần mới;
+bản nháp lỗi bị bỏ, hộp "rời trang?" của TikTok được tắt trước); cuối hàng đợi nhật ký tổng kết "Hàng đợi xong:
 N video đã chạy, bỏ qua M video lỗi" kèm từng dòng, ô trạng thái ghi "Đã xử lý · bỏ qua M
 video lỗi". Chẩn đoán lưu (`tiktok-dom-error.json`) là của lần lỗi cuối. Hàng đợi vẫn
 **dừng** trong ba trường hợp: đã bấm Đăng / Lên lịch mà chưa rõ kết quả (video có thể đã
 đăng, phải kiểm tra TikTok), lỗi tab / trang không thuộc riêng video nào (tab rời TikTok,
-trang tải lên không mở được, không nối được debugger), hoặc hai video liên tiếp lỗi ở
+trang tải lên không mở được, không nối được debugger), hoặc **ba** video liên tiếp lỗi ở
 cùng một bước sau khi đã nạp file (dấu hiệu TikTok đổi giao diện; chạy tiếp chỉ tốn thời
-gian tải từng video). Nhật ký ghi số video đã chạy, lỗi và chưa chạy.
+gian tải từng video; trước 0.6.12 là hai). Nhật ký ghi số video đã chạy, lỗi và chưa chạy.
 Từ bản 0.5.14, nếu tab đang ở **Nội dung**, bấm **Nạp & điền** cho video mới sẽ
 tự chuyển cùng tab về `https://www.tiktok.com/tiktokstudio/upload?from=creator_center&tab=video`,
 chờ trang tải xong rồi mới nạp file. Video tiếp theo trong hàng đợi và nút **Mở Studio**

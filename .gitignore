@@ -68,6 +68,8 @@ whisper_cache/
 
 # Cache thời lượng clip videodoc/videongang (sinh tự động, tránh ffprobe lại từ đầu)
 /myvoice/scripts/probe_cache.json
+# sổ màu chữ thumbnail gần đây (trạng thái chạy)
+/myvoice/YOUTUBE/thumbnail_mau_gan_day.json
 
 # Sổ "clip đã lấy" của ghép random (clip_da_lay.py) — trạng thái riêng từng máy
 /myvoice/scripts/clip_da_lay.json
@@ -86,6 +88,8 @@ mt_cache/
 /myvoice/YOUTUBE/token*.json
 /myvoice/YOUTUBE/settings.json
 /myvoice/YOUTUBE/kenh_video_cache.json
+# cache danh sách phát của kênh
+/myvoice/YOUTUBE/danh_sach_phat.json
 # Pixabay (ảnh mèo thumbnail, 09/12/2026): API key + sổ ảnh đã dùng + cache tìm kiếm 24 h
 /myvoice/YOUTUBE/pixabay.json
 /myvoice/YOUTUBE/pixabay_da_dung.json

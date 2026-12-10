@@ -50,15 +50,15 @@ class DrawTests(unittest.TestCase):
         layer = Image.new("RGBA", (900, 400), (0, 0, 0, 0))
         font, content, spacing = r.fit_text("Bữa Tiệc 388 Tệ Và Sự Thật", 880, 380, 3)
         r.draw_title_text(layer, content, font, (450, 200), spacing, 1.0)
-        self.assertTrue(self._mau_co(layer, r.TITLE_COLOR), "thiếu chữ đỏ rượu")
-        self.assertTrue(self._mau_co(layer, r.TITLE_ACCENT), "thiếu chữ cam đỏ (nhấn)")
+        self.assertTrue(self._mau_co(layer, r.bang_mau()["loi"]), "thiếu chữ màu lõi (KIEU_CHU)")
+        self.assertTrue(self._mau_co(layer, r.bang_mau()["nhan"]), "thiếu chữ màu nhấn (KIEU_CHU)")
 
     def test_ve_doc_hai_mau(self):
         layer = Image.new("RGBA", (900, 700), (0, 0, 0, 0))
         font, content, spacing, stroke = r._fit_vertical_title("Mẹ Chồng Giấu 2 Tỷ Và Cái Kết", 880, 680, 4)
         r._draw_vertical_title(layer, content, font, (450, 350), spacing, stroke)
-        self.assertTrue(self._mau_co(layer, r.TITLE_COLOR))
-        self.assertTrue(self._mau_co(layer, r.TITLE_ACCENT))
+        self.assertTrue(self._mau_co(layer, r.bang_mau()["loi"]))
+        self.assertTrue(self._mau_co(layer, r.bang_mau()["nhan"]))
 
     def test_khoi_chu_khong_tran_hop(self):
         # Bố cục từng từ phải nằm trong hộp mà fit_text đã đo (cùng công thức dòng của Pillow).

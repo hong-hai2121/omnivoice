@@ -913,10 +913,10 @@ test('a video failing before its upload is skipped and the queue moves on to the
   assert.match(await dashboard.locator('#operation-error').innerText(), /Missing one: \[Nạp video\]/);
 });
 
-test('two videos failing the same step after their upload stop the queue before the remaining videos', async () => {
+test('three videos failing the same step after their upload stop the queue before the remaining videos (10/12/2026: was two)', async () => {
   // One folder per video: files sharing a folder count as one episode.
   const files = [];
-  for (const name of ['r1', 'r2', 'r3']) {
+  for (const name of ['r1', 'r2', 'r3', 'r4']) {
     const folder = path.join(directory, 'episode-' + name); await mkdir(folder, { recursive: true });
     const file = path.join(folder, name + '.mp4'); await writeFile(file, name); files.push(file);
   }
@@ -926,15 +926,16 @@ test('two videos failing the same step after their upload stop the queue before 
   const rows = files.map((video, index) => ({ ...job().row, id: 'r' + (index + 1), video, tieu_de: 'Repeat ' + (index + 1) }));
   const result = await message(job({ rows, publish: true }));
   assert.equal(result.ok, false);
-  assert.match(result.error, /Hàng đợi dừng: 0 video đã chạy, 2 video lỗi, 1 video chưa chạy/);
-  assert.match(result.error, /cùng bước/);
-  assert.equal(await tab.locator('[type="file"]').evaluate(el => el.files[0].name), 'r2.mp4');
+  assert.match(result.error, /Hàng đợi dừng: 0 video đã chạy, 3 video lỗi, 1 video chưa chạy/);
+  assert.match(result.error, /Ba video liên tiếp lỗi ở cùng bước/);
+  // The second and third videos ran after a real reload of the upload page (the failed draft is gone).
+  assert.equal(await tab.locator('[type="file"]').evaluate(el => el.files[0].name), 'r3.mp4');
   assert.equal(await tab.evaluate(() => window.clicks), 0);
   const results = await dashboard.evaluate(async () => (await chrome.storage.local.get('rowResults')).rowResults);
-  assert.equal(results.r1.trang_thai, 'error'); assert.equal(results.r2.trang_thai, 'error'); assert.equal(results.r3, undefined);
+  assert.equal(results.r1.trang_thai, 'error'); assert.equal(results.r2.trang_thai, 'error'); assert.equal(results.r3.trang_thai, 'error'); assert.equal(results.r4, undefined);
   const progress = await dashboard.evaluate(async () => (await chrome.storage.local.get('progress')).progress);
-  assert.equal(progress.status, 'error'); assert.equal(progress.failed.length, 2);
-  await expect(dashboard.locator('#state')).toHaveText('Lỗi · bỏ qua 2 video lỗi');
+  assert.equal(progress.status, 'error'); assert.equal(progress.failed.length, 3);
+  await expect(dashboard.locator('#state')).toHaveText('Lỗi · bỏ qua 3 video lỗi');
 });
 
 test('a publish click with an unclear outcome stops the queue without touching the next video', async () => {

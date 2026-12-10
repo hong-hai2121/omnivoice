@@ -1,6 +1,6 @@
 """
 Dựng video NGANG 1920×1080 theo độ dài audio: ghép clip kho (hoặc video nguồn) phủ KÍN
-màn hình, chỉ dán thêm logo Mimi audio nhỏ ở góc trên phải.
+màn hình. Logo Mimi audio nhỏ góc trên phải ĐÃ BỎ từ 09/12/2026 (DAN_LOGO = False).
 
 Quy trình:
   - Lấy thời lượng từ file audio (kịch_bản/*.wav) làm thời lượng đích.
@@ -55,6 +55,10 @@ BG_DIR     = BASE_DIR / "Backbround"   # bộ khung CŨ (Khung0/khung1/khung2) �
 # Logo Mimi audio: dùng chung kho logo của thumbnail (logo.png hồng, logo xanh.png, logo
 # tím.png, logo đỏ.png). Mỗi lần dựng chọn NGẪU NHIÊN một màu (random_logo); tên logo ghi
 # vào YOUTUBE_goc.json để bản dọc dán logo cùng màu.
+# 09/12/2026: KHÔNG dán logo cũ lên video nữa (user: "làm video dài vẫn có logo cũ, bỏ logo cũ
+# đi"; thumbnail đã bỏ cùng ngày — dien_tieu_de_thumbnail.DAN_LOGO). Các file logo*.png vẫn để
+# nguyên trong kho (thumbnail dùng làm khoá màu). Muốn dán lại thì đặt DAN_LOGO = True.
+DAN_LOGO   = False
 LOGO_DIR   = BASE_DIR / "YOUTUBE" / "thumbnail"
 LOGO_PATTERN = "logo*.png"
 VIDEO_DIR  = BASE_DIR / "videongang"   # kho video ngang để ghép random
@@ -614,6 +618,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
 
     logo: file logo dán góc trên phải. None (mặc định) → chọn NGẪU NHIÊN một màu trong
           kho logo thumbnail (xem random_logo). Không có file → dựng không logo.
+          CHỈ có tác dụng khi DAN_LOGO = True; mặc định (09/12/2026) tắt → không dán gì.
 
     source_video: (24/10/2026) MỘT video làm nguồn hình thay cho kho clip (video tải
         xuống của tập): tiếng gốc KHÔNG map vào đầu ra (= tắt tiếng), thời lượng kéo/
@@ -643,7 +648,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
     if skip_existing and output.exists():
         log(f"⚠️ {output.name} có sẵn nhưng CỤT/không đọc được (ffmpeg lần trước bị ngắt) → dựng lại.")
 
-    logo = Path(logo) if logo else random_logo()
+    # DAN_LOGO = False (mặc định từ 09/12/2026) → không dán logo, kể cả khi bên gọi truyền file.
+    logo = (Path(logo) if logo else random_logo()) if DAN_LOGO else None
 
     # Chuẩn hóa hiệu ứng: bỏ qua nếu rỗng hoặc file không tồn tại.
     effect = Path(effect) if effect else None
@@ -738,7 +744,10 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         + (f"✂ che chữ Trung: bỏ mép trên {CAT_TREN_MIN:.0%} / dưới {CAT_DUOI_MIN:.0%} của clip"
            if che_chu else "giữ nguyên khung hình gốc (không cắt mép)")
         + (f", dải đen trên/dưới ≈ {thanh} px" if thanh else ""))
-    log(f"Logo       : {logo.name if co_logo else '(không thấy) ' + str(logo)} — {logo_vi_tri}")
+    if logo is None:
+        log("Logo       : KHÔNG dán (DAN_LOGO = False, bỏ logo cũ từ 09/12/2026)")
+    else:
+        log(f"Logo       : {logo.name if co_logo else '(không thấy) ' + str(logo)} — {logo_vi_tri}")
     log(f"Chế độ     : {mode}  (" + ("giữ 1:1, không phóng" if zoom <= 1.0 + 1e-6 else
         f"phóng {zoom:.3g}x lanczos + làm nét nhẹ") + ")")
     log(f"Audio      : {audio_file.name}  ({audio_dur:.2f}s)")

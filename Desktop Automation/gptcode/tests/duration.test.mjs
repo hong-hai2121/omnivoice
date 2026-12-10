@@ -37,24 +37,28 @@ test("a file over sixty minutes is skipped by the queue and refused by validatio
   assert.equal(queueSkipReason({ ...row, thoi_luong: {} }), "", "an unknown length is not a reason to skip");
 });
 
-test("a Full file over sixty minutes gives way to the half video on scans and variant switches", () => {
+test("10/12/2026: a Full file over sixty minutes is skipped on scans and variant switches, no swap to the half", () => {
   // The scanner omits a too-long Full from variants but still reports its length.
-  const long = scanned(139, { video: half(139), variants: { nua: half(139), ngan: `${folder(139)}\\short.mp4` }, thoi_luong: { dai: 3613, nua: 1807, ngan: 168 } });
-  assert.deepEqual(chooseVariant(long, "dai"), { video: half(139), kind: "nua", fallback: true });
-  assert.deepEqual(chooseVariant(scanned(139), "dai"), { video: full(139), kind: "dai" });
-  assert.equal(chooseVariant(long, "ngan")?.fallback, undefined);
-  assert.equal(chooseVariant({ ...long, variants: { ngan: long.variants.ngan } }, "dai"), null, "no half video: nothing to fall back to");
-  const rows = importQueue([scanned(139)]);
+  const long = scanned(139, { video: "", trang_thai: "chưa có video", variants: { nua: half(139), ngan: `${folder(139)}\\short.mp4` }, thoi_luong: { dai: 3613, nua: 1807, ngan: 168 } });
+  assert.equal(chooseVariant(long, "dai"), null, "the half video no longer stands in");
+  const short = scanned(139, { thoi_luong: { dai: 3000, nua: 1500 } });
+  assert.deepEqual(chooseVariant(short, "dai"), { video: full(139), kind: "dai" });
+  assert.deepEqual(chooseVariant(long, "nua"), { video: half(139), kind: "nua" }, "the half is still there when asked for");
+  assert.equal(chooseVariant({ ...long, variants: { ...long.variants, dai: full(139) } }, "dai"), null, "a too-long Full listed by an old scan is refused too");
+  const rows = importQueue([short]);
   rows[0].variantChoice = "dai";
   mergeScan(rows, importQueue([long]));
-  assert.equal(rows[0].video, half(139), "a chosen Full that grew past the limit is replaced by the half");
+  assert.equal(rows[0].video, full(139), "a chosen Full that grew past the limit keeps its last path (the queue skips it by length)");
+  assert.equal(rows[0].thoi_luong.dai, 3613);
+  assert.match(queueSkipReason(rows[0]), /quá 60 phút/);
   assert.equal(rows[0].variantChoice, "dai");
   mergeScan(rows, importQueue([scanned(139, { thoi_luong: { dai: 3000, nua: 1500 } })]));
-  assert.equal(rows[0].video, full(139), "a shorter remake brings the Full back");
+  assert.equal(rows[0].video, full(139), "a shorter remake keeps the Full");
+  assert.equal(queueSkipReason(rows[0]), "");
   const result = switchVariants(rows, [rows[0].id], "dai", importQueue([long]));
-  assert.equal(rows[0].video, half(139));
-  assert.deepEqual(result.fallback, [rows[0].tieu_de]);
-  assert.deepEqual(result.missing, []);
+  assert.equal(rows[0].video, full(139), "nothing to switch to: the row is left alone");
+  assert.deepEqual(result.missing, [rows[0].tieu_de]);
+  assert.equal("fallback" in result, false);
 });
 
 test("the TikTok judge reports a verdict per row, unknown when the list stopped before the episode", () => {

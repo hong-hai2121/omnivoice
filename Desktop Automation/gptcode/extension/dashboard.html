@@ -12,6 +12,7 @@
     <button id="popout" class="icon-button" title="Mở cửa sổ riêng" aria-label="Mở cửa sổ riêng"><i data-lucide="panels-top-left"></i></button>
   </header>
   <main>
+    <div id="stale-build" role="alert" hidden><span id="stale-build-text"></span><button id="open-extensions" type="button">Mở trang Tiện ích để Tải lại</button></div>
     <section class="connection">
       <div class="connection-label"><i data-lucide="monitor"></i><label for="tab">TikTok Studio</label></div>
       <div class="toolbar">
@@ -56,7 +57,7 @@
       <div class="toolbar actions">
         <label class="check"><input id="schedule" type="checkbox" checked>Đặt ngày giờ</label>
         <label class="check"><input id="publish" type="checkbox" checked>Bấm Đăng / Lên lịch</label>
-        <label class="check"><input id="repost" type="checkbox">Cho phép đăng lại</label>
+        <label class="check" title="Chạy lại cả dòng đã đăng / có biên nhận và dòng đang báo lỗi. Tắt (mặc định): dòng lỗi, dòng chưa có tiêu đề, dòng quá 60 phút bị bỏ qua dù có tick."><input id="repost" type="checkbox">Cho phép đăng lại</label>
         <button id="prepare" class="primary"><i data-lucide="upload"></i>Nạp &amp; điền</button>
         <button id="fill"><i data-lucide="text-cursor-input"></i>Điền tiếp</button>
         <button id="check-posts"><i data-lucide="list-checks"></i>Kiểm tra bài đăng</button>

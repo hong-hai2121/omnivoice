@@ -3,7 +3,7 @@ import { observeUpload } from "./upload.js";
 import { auditCaption, captionText } from "./caption.js";
 import { matchContentPost, postTitle, postEpisode } from './posts.js';
 import { pageTask } from "./dom.js";
-import { isTikTok, validateJob, episodeKey, statusGroup, TIKTOK_UPLOAD_URL, TIKTOK_CONTENT_URL } from "./model.js";
+import { isTikTok, validateJob, episodeKey, statusGroup, TIKTOK_UPLOAD_URL, TIKTOK_CONTENT_URL, BUILD } from "./model.js";
 
 let running = null;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -210,11 +210,22 @@ async function run(request, token) {
       stage = 'Mở trang tải lên';
       await report('running', 'Đang tự mở trang tải lên TikTok cho video tiếp theo...');
       await check();
-      await chrome.tabs.update(token.tabId, { url: TIKTOK_UPLOAD_URL });
-      await waitFor(async () => {
-        tab = await chrome.tabs.get(token.tabId);
-        return tab.status === 'complete' && /^\/tiktokstudio\/upload\/?$/.test(new URL(tab.url).pathname);
-      }, 30_000, 'Trang tải lên TikTok chưa sẵn sàng sau 30 giây. Chưa nạp video; kiểm tra kết nối hoặc đăng nhập.');
+      // 10/12/2026: after a failed video the tab is still on the upload page with its broken draft, so the
+      // page is reloaded for real (tabs.reload) and the wait only ends after a fresh load completes;
+      // tabs.update with the same URL could return before the old "complete" status changed.
+      let loaded = false;
+      const onUpdated = (tabId, info) => { if (tabId === token.tabId && info.status === 'complete') loaded = true; };
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      try {
+        if (/^\/tiktokstudio\/upload\/?$/.test(new URL(tab.url).pathname)) await chrome.tabs.reload(token.tabId, { bypassCache: false });
+        else await chrome.tabs.update(token.tabId, { url: TIKTOK_UPLOAD_URL });
+        await waitFor(async () => {
+          tab = await chrome.tabs.get(token.tabId);
+          return loaded && tab.status === 'complete' && /^\/tiktokstudio\/upload\/?$/.test(new URL(tab.url).pathname);
+        }, 30_000, 'Trang tải lên TikTok chưa sẵn sàng sau 30 giây. Chưa nạp video; kiểm tra kết nối hoặc đăng nhập.');
+      } finally { chrome.tabs.onUpdated.removeListener(onUpdated); }
+      // The upload widget mounts a moment after "complete".
+      await sleep(1500);
     }
     if (request.type !== "inspect" && !/\/(tiktokstudio|creator-center)\/upload/.test(new URL(tab.url).pathname)) {
       throw new Error("Mo trang Tai len TikTok Studio truoc khi chay.");
@@ -728,9 +739,11 @@ async function runQueue(request) {
       if (Object.entries(approvals).some(([key, receipt]) => !keys.includes(key) || !submissions[key] || !sameReceipt(submissions[key], receipt))) throw new Error('Bien nhan da thay doi hoac khong thuoc video da chon. Xac nhan lai yeu cau dang lai.');
       if (keys.some((key, index) => submissions[key] && !Object.hasOwn(approvals, key) && !(rows.length === 1 && canResumeConfirmation(submissions[key], { ...request, row: rows[index] })))) throw new Error("Hang doi co video da bam Dang / Len lich. Kiem tra TikTok; chon Cho phep dang lai va xac nhan neu muon dang them lan nua.");
     }
-    // A video that fails is written to its own row and the queue moves on; it stops only when the page may
-    // already hold a submission, when the tab or page itself is the problem, or when two videos in a row fail
-    // the same step after their upload (a layout change: every further upload would fail the same way).
+    // A video that fails is written to its own row and the queue moves on (the upload page is reloaded for the
+    // next one); it stops only when the page may already hold a submission, when the tab or page itself is the
+    // problem, or when three videos in a row fail the same step after their upload (a layout change: every
+    // further upload would fail the same way). 10/12/2026: raised from two to three on the user's request that
+    // a failed episode be skipped and the next one posted.
     const queued = rows.length > 1;
     const failed = [], completed = [];
     const title = row => row.tieu_de || row.thu_muc?.split(/[\\/]/).at(-1) || row.video;
@@ -739,12 +752,12 @@ async function runQueue(request) {
     // The queue outcome is stored once more without a row id, so the panel shows the whole picture.
     const summarize = (status, head) => chrome.storage.local.set({ progress: { status, version: chrome.runtime.getManifest().version,
       updatedAt: new Date().toISOString(), queue: { completed: completed.length, failed: failed.length }, failed, log: [head, ...lines()] } });
-    let result, previous = null;
+    let result, previous = null, sameStep = 0;
     for (const [index, row] of rows.entries()) {
       if (token.cancelled) throw new Error("Da dung hang doi.");
       try {
         result = await run({ ...request, row, freshUpload: index > 0, queued }, token);
-        completed.push(row); previous = null;
+        completed.push(row); previous = null; sameStep = 0;
       } catch (error) {
         if (!queued || token.cancelled) throw error;
         const entry = { id: row.id, title: title(row), message: error.message, stage: error.stage };
@@ -756,9 +769,8 @@ async function runQueue(request) {
         };
         if (error.fatal) await stop("Lỗi ở tab / trang TikTok, không thuộc riêng video này.");
         if (error.committed) await stop("Đã bấm Đăng / Lên lịch mà chưa rõ kết quả; video có thể đã được đăng. Kiểm tra TikTok trước khi chạy tiếp.");
-        if (previous && !["Kiểm tra dữ liệu", "Nạp video"].includes(error.stage) && shape(previous.message) === shape(error.message)) {
-          await stop("Hai video liên tiếp lỗi ở cùng bước; có thể TikTok đổi giao diện. Xuất chẩn đoán lỗi để sửa.");
-        }
+        sameStep = previous && !["Kiểm tra dữ liệu", "Nạp video"].includes(error.stage) && shape(previous.message) === shape(error.message) ? sameStep + 1 : 1;
+        if (sameStep >= 3) await stop("Ba video liên tiếp lỗi ở cùng bước; có thể TikTok đổi giao diện. Xuất chẩn đoán lỗi để sửa.");
         previous = entry;
       }
     }
@@ -779,7 +791,8 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
     if (running) running.cancelled = true;
     respond({ ok: true }); return false;
   }
-  if (request.type === "status") { respond({ ok: true, running: !!running && !running.reading }); return false; }
+  // `build` is the stamp of the code this worker actually runs; the panel compares it with the one on disk.
+  if (request.type === "status") { respond({ ok: true, running: !!running && !running.reading, build: BUILD }); return false; }
   if (request.type === "readPosts") {
     readPostList(request).then(result => respond({ ok: true, ...result }), error => respond({ ok: false, error: error.message }));
     return true;

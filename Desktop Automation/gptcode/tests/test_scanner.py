@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from chay_quet import NO_VIDEO, make_server, native_reply, scan_episodes, scan_payload
+from chay_quet import NO_VIDEO, TIKTOK_MAX_SECONDS, make_server, native_reply, scan_episodes, scan_payload
 
 
 class ScannerTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class ScannerTests(unittest.TestCase):
         folder = self.episode()
         row = scan_episodes(self.root)["muc"][0]
         self.assertEqual(row["video"], str(folder / "[Full] test.mp4"))
-        self.assertEqual(row["tieu_de"], "Full \u1edf Ti\u1ebfng Vi\u1ec7t")
+        self.assertEqual(row["tieu_de"], "Truy\u1ec7n Full Ti\u1ebfng Vi\u1ec7t")
         self.assertTrue(row["hashtag"].startswith("#MimiAudioSo105 "))
         self.assertEqual(scan_episodes(self.root, "ngan")["muc"][0]["video"], str(folder / "short.mp4"))
 
@@ -102,6 +102,67 @@ class ScannerTests(unittest.TestCase):
         self.assertFalse(result["folders_complete"])
         self.assertEqual(len(result["folders"]), 1)
         self.assertTrue(result["ghi_chu"])
+
+    def test_horizontal_youtube_mp4_is_the_full_fallback(self):
+        """10/12/2026: video dọc tạm tắt → bản Full lấy YOUTUBE.mp4 khi không có [Full]/facebook;
+        YOUTUBE_goc.mp4 (không tiếng) không bao giờ được chọn; file dựng dở (không moov) bị bỏ."""
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_duration import mp4_bytes
+        folder = self.episode(name="J225 - nguon", files=())
+        (folder / "YOUTUBE_goc.mp4").write_bytes(mp4_bytes(2700))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], "")
+        self.assertEqual(row["trang_thai"], NO_VIDEO)
+        # đang dựng: có file nhưng chưa đọc được thời lượng → vẫn chưa có video, có ghi chú
+        (folder / "YOUTUBE.mp4").write_bytes(b"\x00" * 4096)
+        result = scan_episodes(self.root)
+        self.assertEqual(result["muc"][0]["video"], "")
+        self.assertEqual(result["muc"][0]["trang_thai"], NO_VIDEO)
+        self.assertTrue(any("YOUTUBE.mp4" in n and "dựng dở" in n for n in result["ghi_chu"]))
+        # dựng xong → bản Full = YOUTUBE.mp4, có thời lượng, trạng thái chờ
+        (folder / "YOUTUBE.mp4").write_bytes(mp4_bytes(2700))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], str(folder / "YOUTUBE.mp4"))
+        self.assertEqual(row["trang_thai"], "cho")
+        self.assertEqual(row["variants"], {"dai": str(folder / "YOUTUBE.mp4")})
+        self.assertEqual(row["thoi_luong"]["dai"], 2700)
+        self.assertEqual(row["tieu_de"], "Truy\u1ec7n Full Ti\u1ebfng Vi\u1ec7t")
+        # có bản dọc [Full] thì vẫn ưu tiên bản dọc
+        (folder / "[Full] test.mp4").write_bytes(mp4_bytes(2700))
+        self.assertEqual(scan_episodes(self.root)["muc"][0]["video"], str(folder / "[Full] test.mp4"))
+        # YOUTUBE.mp4 quá 60 phút → không nhận, như bản Full cũ
+        (folder / "[Full] test.mp4").unlink()
+        (folder / "YOUTUBE.mp4").write_bytes(mp4_bytes(TIKTOK_MAX_SECONDS + 5))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["trang_thai"], NO_VIDEO)
+        self.assertIn("quá 60 phút", row["ghi_chu"])
+        self.assertIn("bỏ qua tập", row["ghi_chu"])
+
+    def test_full_over_an_hour_is_skipped_not_swapped_for_half(self):
+        """10/12/2026 (user): tập dài hơn 1 giờ thì bỏ qua, không còn tự rơi sang Nửa video."""
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_duration import mp4_bytes
+        folder = self.episode(name="K230 - nguon", files=())
+        (folder / "[Full] test.mp4").write_bytes(mp4_bytes(TIKTOK_MAX_SECONDS + 60))
+        (folder / "Full \u1edf test.mp4").write_bytes(mp4_bytes(1800))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], "")
+        self.assertEqual(row["trang_thai"], NO_VIDEO)
+        self.assertIn("quá 60 phút", row["ghi_chu"])
+        self.assertIn("bỏ qua tập", row["ghi_chu"])
+        # bản Nửa video vẫn được liệt kê để đổi tay ở menu Phiên bản video
+        self.assertEqual(set(row["variants"]), {"nua"})
+        self.assertEqual(row["thoi_luong"], {"dai": TIKTOK_MAX_SECONDS + 60, "nua": 1800})
+        self.assertEqual(scan_episodes(self.root, "nua")["muc"][0]["video"], str(folder / "Full \u1edf test.mp4"))
+
+    def test_title_prefix_truyen_full(self):
+        from chay_quet import tiktok_title
+        self.assertEqual(tiktok_title("S\u1ed1 225 | T\u00ean"), "Truy\u1ec7n Full S\u1ed1 225 | T\u00ean")
+        self.assertEqual(tiktok_title("Full \u1edf S\u1ed1 225 | T\u00ean"), "Truy\u1ec7n Full S\u1ed1 225 | T\u00ean")
+        self.assertEqual(tiktok_title("Truy\u1ec7n Full S\u1ed1 1"), "Truy\u1ec7n Full S\u1ed1 1")
+        self.assertEqual(tiktok_title(""), "")
 
     def test_http_readonly_and_origin_validation(self):
         self.episode()

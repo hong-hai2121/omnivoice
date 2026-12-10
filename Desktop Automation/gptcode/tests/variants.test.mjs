@@ -35,3 +35,25 @@ test("bulk variant switch persists through scanning and keeps status, captions a
   assert.equal(rows[0].video, available[0].variants.dai);
   assert.equal(rows[1].video, available[1].variants.nua);
 });
+
+test("videoKind: YOUTUBE.mp4 (video ngang, 10/12/2026) là bản Full; YOUTUBE_goc.mp4 không phải", async () => {
+  const { videoKind, videoDuration } = await import("../extension/model.js");
+  assert.equal(videoKind({ video: "D:\\kb\\J225 - x\\YOUTUBE.mp4" }), "dai");
+  assert.equal(videoKind({ video: "D:\\kb\\J225 - x\\youtube.mp4" }), "dai");
+  assert.equal(videoKind({ video: "D:\\kb\\J225 - x\\YOUTUBE_goc.mp4" }), "");
+  assert.equal(videoKind({ video: "D:\\kb\\A1\\[Full] v.mp4" }), "dai");
+  assert.equal(videoDuration({ video: "D:\\kb\\J225 - x\\YOUTUBE.mp4", thoi_luong: { dai: 2700 } }), 2700);
+});
+
+test("10/12/2026: a Full file over 60 minutes is unavailable, no swap to the half video", async () => {
+  const { chooseVariant, switchVariants, importQueue } = await import("../extension/model.js");
+  const item = { ...catalog(230), thoi_luong: { dai: 3700, nua: 1800 } };
+  assert.equal(chooseVariant(item, "dai"), null);
+  assert.deepEqual(chooseVariant(item, "nua"), { video: item.variants.nua, kind: "nua" });
+  const available = importQueue([item]);
+  const rows = importQueue([{ ...item, video: "" }]);
+  const result = switchVariants(rows, [rows[0].id], "dai", available);
+  assert.equal(result.changed, 0);
+  assert.deepEqual(result.missing, ["Video 230"]);
+  assert.equal("fallback" in result, false);
+});

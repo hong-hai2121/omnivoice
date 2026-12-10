@@ -1951,7 +1951,7 @@ def _save_thumb_from_form(form) -> None:
     # 🤖 AI bố cục tiêu đề (09/12/2026): hidden "bocuc_co" đánh dấu form có ô này.
     if "bocuc_co" in form:
         try:
-            core.bocuc_luu("bocuc_bat" in form)
+            core.bocuc_luu("bocuc_bat" in form, "bocuc_mau" in form)
         except Exception as e:
             log(f"⚠️ Không lưu được cấu hình bố cục AI: {e}")
 

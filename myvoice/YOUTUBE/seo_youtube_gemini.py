@@ -103,7 +103,7 @@ SEO_ATTEMPTS = max(1, int(os.environ.get("OMNI_SEO_ATTEMPTS", "2")))
 # Đặt OMNI_SEO_PROMPT để đổi đề bài mà không sửa code (thiếu mốc thì excerpt_body tự thêm).
 EXCERPT_MARK = "ĐOẠN TRÍCH TRUYỆN:"
 SEO_PROMPT = os.environ.get("OMNI_SEO_PROMPT", "").strip() or """\
-Tôi là kênh "Mimi audio" (truyện audio, truyện full, audio dài kỳ, nội dung kịch tính, nghẹt thở — KHÔNG PHẢI truyện dễ ngủ). Bạn là chuyên gia nội dung và SEO YouTube. ĐOẠN TRÍCH TRUYỆN nằm ở CUỐI tin này, ngay sau dòng "ĐOẠN TRÍCH TRUYỆN:". Hãy đọc đoạn trích rồi làm TRỌN cả 3 bước dưới đây trong MỘT câu trả lời duy nhất: không chào hỏi, không hỏi lại, không chờ tôi gửi thêm gì, không nhắc lại yêu cầu — chỉ in kết quả theo đúng định dạng ở cuối.
+Tôi là kênh "Mimi audio" (truyện audio, truyện full, audio dài kỳ, nội dung kịch tính, nghẹt thở — KHÔNG PHẢI truyện dễ ngủ). Bạn là chuyên gia nội dung và SEO YouTube. ĐOẠN TRÍCH TRUYỆN nằm ở CUỐI tin này, ngay sau dòng "ĐOẠN TRÍCH TRUYỆN:". Hãy đọc đoạn trích rồi làm TRỌN cả 4 bước dưới đây trong MỘT câu trả lời duy nhất: không chào hỏi, không hỏi lại, không chờ tôi gửi thêm gì, không nhắc lại yêu cầu — chỉ in kết quả theo đúng định dạng ở cuối.
 
 ---
 
@@ -144,13 +144,39 @@ Viết mô tả ĐẦY ĐỦ chuẩn SEO YouTube, dài 900 – 1.400 ký tự, d
 
 ---
 
+### 📚 BƯỚC 4: XẾP DANH SÁCH PHÁT (THỂ LOẠI)
+Kênh đang có các danh sách phát theo thể loại: <<DANH_SACH_PHAT>>.
+Dựa vào đoạn trích, chọn ĐÚNG MỘT danh sách phát khớp nhất với thể loại truyện và chép NGUYÊN tên đó. Chỉ khi truyện thật sự không thuộc danh sách nào thì đề xuất MỘT tên thể loại mới, ngắn gọn (3 – 8 từ), cùng phong cách các tên trên (ví dụ: "Truyện Trinh Thám – Phá Án, Kỳ Án"), không ghi đuôi "| Mimi Audio".
+In đúng một dòng, không giải thích: Danh sách phát: <tên danh sách phát>
+
+---
+
 ### ⚠️ ĐỊNH DẠNG ĐẦU RA (bắt buộc)
-- Dùng thanh ngăn cách (---) và tiêu đề lớn Markdown cho từng bước, đúng chữ: "## 🎯 BƯỚC 1: CHỌN TIÊU ĐỀ VIDEO", "## 🏷️ BƯỚC 2: VIẾT THẺ TAG YOUTUBE", "## 📝 BƯỚC 3: VIẾT MÔ TẢ VIDEO CHUẨN SEO".
+- Dùng thanh ngăn cách (---) và tiêu đề lớn Markdown cho từng bước, đúng chữ: "## 🎯 BƯỚC 1: CHỌN TIÊU ĐỀ VIDEO", "## 🏷️ BƯỚC 2: VIẾT THẺ TAG YOUTUBE", "## 📝 BƯỚC 3: VIẾT MÔ TẢ VIDEO CHUẨN SEO", "## 📚 BƯỚC 4: XẾP DANH SÁCH PHÁT".
 - Sau danh sách 5 tiêu đề, ghi dòng "**🏆 Tiêu đề tốt nhất được chọn:**" rồi xuống dòng, tiêu đề quán quân nằm RIÊNG một dòng dạng trích dẫn (>), không kèm ghi chú số ký tự.
 - Thẻ tag ở Bước 2 đặt riêng trong một khối mã (code block) gồm đúng một dòng, để dễ sao chép.
-- Toàn bộ bằng tiếng Việt, giọng sắc sảo; tuân thủ tuyệt đối các quy định trên; không in gì ngoài ba bước này.
+- Bước 4 đứng CUỐI CÙNG, sau mô tả, chỉ gồm tiêu đề bước và dòng "Danh sách phát: …".
+- Toàn bộ bằng tiếng Việt, giọng sắc sảo; tuân thủ tuyệt đối các quy định trên; không in gì ngoài bốn bước này.
 
 """ + EXCERPT_MARK
+
+# 📚 Danh sách thể loại (danh_sach_phat.py) được điền vào đề bài LÚC GỬI (seo_prompt): lấy từ
+# API kênh, lỗi thì cache; chưa có gì thì bảo AI tự đề xuất. Đề bài tuỳ chỉnh qua
+# OMNI_SEO_PROMPT không có mốc <<DANH_SACH_PHAT>> thì giữ nguyên (không có bước 4).
+MOC_DANH_SACH_PHAT = "<<DANH_SACH_PHAT>>"
+
+
+def seo_prompt(log=None) -> str:
+    """Đề bài SEO đầy đủ cho lần gửi này (tên thể loại trên kênh điền vào Bước 4)."""
+    if MOC_DANH_SACH_PHAT not in SEO_PROMPT:
+        return SEO_PROMPT
+    try:
+        import danh_sach_phat
+        ten = danh_sach_phat.ten_the_loai_cho_de_bai(log)
+    except Exception as e:
+        (log or print)(f"📚 Không lấy được danh sách phát cho đề bài SEO: {e}")
+        ten = ""
+    return SEO_PROMPT.replace(MOC_DANH_SACH_PHAT, ten or "(kênh chưa có danh sách phát nào — hãy đề xuất tên thể loại)")
 
 
 def excerpt_body(text):
@@ -324,6 +350,7 @@ def run(input_path, output_path, max_chars=0, keep_open=True, log=print, driver=
 
     log(f"📤 Gửi đoạn đầu ({len(text)} ký tự) KÈM TRỌN ĐỀ BÀI SEO trong MỘT tin (đề bài "
         f"trước, đoạn trích sau mốc “{EXCERPT_MARK}”) qua {g.browser_label()}...")
+    de_bai = seo_prompt(log)        # 📚 kèm tên thể loại (danh sách phát) đang có trên kênh
 
     own_driver = driver is None
     fallback = None     # Firefox dự phòng mở GIỮA CHỪNG — của riêng hàm này, luôn đóng
@@ -342,7 +369,7 @@ def run(input_path, output_path, max_chars=0, keep_open=True, log=print, driver=
                 _open_chat(driver, log)
                 # MỘT tin: đề bài SEO (SEO_PROMPT, kết bằng mốc) rồi tới đoạn trích.
                 ans = strip_outer_fence(
-                    g.send_to_gemini(driver, excerpt_body(text), prefix=SEO_PROMPT, on_log=log))
+                    g.send_to_gemini(driver, excerpt_body(text), prefix=de_bai, on_log=log))
             except Exception as e:
                 # 03/10/2026: extension báo "Gemini chưa xác nhận nhận tin nhắn" lúc 04:23
                 # cho cả 5 tập 119, 125–128 → lỗi ném thẳng ra ngoài, mỗi tập chết sau
