@@ -580,7 +580,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 source_dir=None, logo: Path | None = None, goc_out: Path | None = None,
                 source_video: Path | None = None, source_zoom: float = 1.0,
                 source_flip: bool = False, che_chu: bool = False,
-                source_sticker=None, intro: Path | None = None) -> Path:
+                source_sticker=None, intro: Path | None = None,
+                source_cat_dau: float = 0.0) -> Path:
     """
     Dựng video ngang không khung + logo nhỏ từ một file audio cụ thể.
 
@@ -638,6 +639,11 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         ĐẦU video ngang NGAY TRONG lượt ffmpeg này (bộ lọc concat): scale/pad về cw×ch, tiếng đổi
         mẫu về cùng sample rate / số kênh với giọng đọc (lấy mức cao hơn). Video gốc cho bản dọc
         (goc_out) tách TRƯỚC chỗ ghép nên không có intro. Thời lượng ra = intro + audio. None = không.
+    source_cat_dau: (11/12/2026, khung 🎛 Chỉnh trước tập — scripts/video_chinhtruoc.py, mặc định 5 s)
+        ✂ BỎ N giây ĐẦU video nguồn trước khi làm video nền (nhạc hiệu / lời mở đầu): ffmpeg -ss
+        đặt TRƯỚC -i nên cắt chính xác (có encode lại) và -stream_loop lặp lại cũng từ mốc đó;
+        thời lượng còn lại mới đem kéo khớp audio. Cùng cấp với tắt tiếng gốc — nhận diện/dịch
+        đã nghe trọn video trước đó. Chỉ áp khi dùng source_video; còn lại < 0,5 s → không bỏ.
     """
     # Trả về sớm nếu đã có sẵn (chế độ dùng lại) — tránh dựng lại tốn thời gian.
     audio_file = Path(audio_file)
@@ -673,6 +679,18 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
             if nguon and nguon_dur <= 0.5:
                 log(f"[Cảnh báo] Video nguồn {nguon.name} quá ngắn ({nguon_dur:.2f}s) → ghép clip kho như cũ.")
                 nguon = None
+    # ✂ Bỏ N giây đầu video nguồn (khung 🎛 Chỉnh trước tập): trừ vào thời lượng trước khi tính kéo.
+    cat_dau = 0.0
+    if nguon:
+        try:
+            cat_dau = max(0.0, float(source_cat_dau or 0.0))
+        except (TypeError, ValueError):
+            cat_dau = 0.0
+        if cat_dau > 0 and nguon_dur - cat_dau < 0.5:
+            log(f"[Cảnh báo] Video nguồn {nguon.name} chỉ dài {nguon_dur:.2f}s, không bỏ được {cat_dau:g}s đầu → giữ nguyên.")
+            cat_dau = 0.0
+        elif cat_dau > 0:
+            nguon_dur -= cat_dau
     # 🏷 Hình dán chỉ đi cùng video nguồn; mẫu mất file / cỡ vô lý → bỏ, không hỏng lượt dựng.
     hd = chuan_sticker(source_sticker) if nguon else None
     if source_sticker and nguon and not hd:
@@ -753,7 +771,8 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
     log(f"Audio      : {audio_file.name}  ({audio_dur:.2f}s)")
     lat = bool(source_flip) and nguon is not None
     if nguon:
-        log(f"Video nguồn: {nguon.name} ({nguon_dur:.2f}s) → kéo x{keo:.3f} = {total:.2f}s, "
+        log(f"Video nguồn: {nguon.name} ({nguon_dur:.2f}s"
+            + (f" sau khi ✂ bỏ {cat_dau:g}s đầu" if cat_dau else "") + f") → kéo x{keo:.3f} = {total:.2f}s, "
             f"tắt tiếng gốc, phóng to {zoom * 100:.0f}%" + (", ↔ lật ngang" if lat else "")
             + ("" if total >= audio_dur - 0.05 else " (ngắn hơn audio → lặp lại từ đầu)"))
         if hd:
@@ -850,8 +869,9 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
         cmd = [
             "ffmpeg", "-y",
             "-stream_loop", "-1",                       # lặp video nền: không hết frame trước audio
-            # 0: video nguồn (một file, 🎞) hoặc danh sách clip ghép
-            *(["-i", str(nguon)] if nguon
+            # 0: video nguồn (một file, 🎞; ✂ -ss TRƯỚC -i bỏ quãng đầu, lặp lại cũng từ mốc đó)
+            # hoặc danh sách clip ghép
+            *((["-ss", f"{cat_dau:.3f}"] if cat_dau > 0 else []) + ["-i", str(nguon)] if nguon
               else ["-f", "concat", "-safe", "0", "-i", str(concat_list)]),
             "-loop", "1", "-i", str(logo_path),  # 1: lớp logo (PNG trong suốt cw×ch)
             "-i", str(audio_file),               # 2: audio
@@ -919,6 +939,7 @@ def build_video(audio_file: Path, *, mode: str = MODE, log=print, effect=None,
                 "inner": [0, 0, cw, ch], "box": [0, 0, cw, ch], "audio": audio_file.name,
                 "source_video": nguon.name if nguon else "",
                 "lat": lat,                      # ↔ đã lật ngang hình gốc
+                "cat_dau": round(cat_dau, 3),    # ✂ giây đầu video nguồn đã bỏ
                 "hinhdan": hd[0].name if hd else "",   # 🏷 hình dán đã dán vào hình gốc
                 # 🎬 intro chỉ có ở YOUTUBE.mp4 (ghép đầu, dài intro_dur) — video gốc KHÔNG có,
                 # nên mốc giờ YOUTUBE.mp4 = mốc video gốc + intro_dur.

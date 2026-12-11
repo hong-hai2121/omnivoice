@@ -281,6 +281,17 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
         <input name="tat_dau_phut" type="number" min="0.5" max="600" step="0.5"
                value="{{ settings.tat_dau_phut or '3' }}" style="width:64px">
         phút đầu (sau khi nhận diện, trước khi giảm tốc)</label>
+      {# ✂ 11/12/2026 (user): "cắt số giây đầu video trước khi làm video nền, cùng cấp với tắt
+         âm thanh video gốc; đoạn đầu vẫn cần nhận diện giọng nói trước khi cắt; mặc định 5s".
+         Whisper nghe trọn bài → SRT dời lên N/tốc độ giây, câu nằm quá nửa trong quãng bỏ thì
+         bỏ; video chậm render từ giây N của bản gốc (video_chamlai_srt.py --cat-dau). Video chậm
+         có sẵn mà lệch thời lượng thì ① tự render lại. Lối cắt gốc trước: chỉ đoạn 1. #}
+      <label class="chk" title="Sau khi nhận diện xong (Whisper vẫn nghe trọn bài), BỎ N giây đầu của video gốc rồi mới làm video nền: phụ đề dời lên theo, câu nằm quá nửa trong quãng bị bỏ thì bỏ luôn. Video chậm cũ lệch thời lượng sẽ tự render lại khi chạy ①.">
+        <input type="checkbox" name="cat_dau" {{ 'checked' if settings.cat_dau }}>
+        ✂ Bỏ
+        <input name="cat_dau_giay" type="number" min="0.5" max="600" step="0.5"
+               value="{{ settings.cat_dau_giay or '5' }}" style="width:64px">
+        giây đầu video gốc trước khi làm video nền (sau khi nhận diện; cùng cấp với 🔇)</label>
       <label class="chk"><input type="checkbox" name="auto2" {{ 'checked' if settings.auto2 }}>
         ⛓ Xong thì tự chạy bước ② dịch</label>
     </div>

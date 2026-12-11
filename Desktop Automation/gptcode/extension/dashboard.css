@@ -30,6 +30,10 @@ svg { width: 17px; height: 17px; flex-shrink: 0; }
 .scan-tools label:not(.check) { display: grid; gap: 6px; }
 .scan-tools .hashtags { flex: 1 1 260px; }
 .scan-tools .check { min-height: 36px; margin: 0; }
+.slot-count { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 8px 12px 10px; border: 1px solid #d7dee2; border-radius: 8px; }
+.slot-count legend { padding: 0 4px; font-size: 12px; color: #59676d; }
+.slot-count .check { margin: 0; min-height: 0; font-size: 13px; }
+.slot-count input { accent-color: #0f766e; }
 #update-status { font-size: 12px; color: #087465; overflow-wrap: anywhere; margin: -8px 0 12px; }
 #update-status:empty { display: none; }
 #scan-status { font-size: 12px; color: #656b76; overflow-wrap: anywhere; margin: 12px 0; }

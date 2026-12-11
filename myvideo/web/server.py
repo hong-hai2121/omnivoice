@@ -136,6 +136,11 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # giảm tốc (video_chamlai_srt.py --tat-dau, giây theo video gốc; steps.tat_dau_giay).
                 # Mặc định tắt; bật thì 3 phút. Video chậm đã render thì ① không làm lại.
                 tat_dau=False, tat_dau_phut="3",
+                # ✂ 11/12/2026 (user): BỎ N giây đầu video gốc trước khi làm video nền — cùng cấp
+                # với 🔇, cũng sau nhận diện (video_chamlai_srt.py --cat-dau; steps.cat_dau_giay).
+                # Mặc định TẮT (ô này làm thêm cho myvideo; yêu cầu "mặc định 5s" của user là cho khung
+                # 🎛 Chỉnh trước tập bên myvoice — scripts/video_chinhtruoc.py). Bật thì 5 giây.
+                cat_dau=False, cat_dau_giay="5",
                 # ⏩ 06/12/2026 (user): đoạn làm chậm 0,8 xong ④ thì tăng tốc 1,15 rồi mới 🧩 ghép
                 # bản chính (cả hai lối chia; video không chia không đụng). "1" = không tăng.
                 ghep_tocdo="1.15",
@@ -2524,6 +2529,9 @@ def _settings_from_form(form) -> dict:
         **_chia_tu_form(g),
         # 🔇 tắt tiếng gốc N phút đầu (khối ①): số phút cho lẻ (2,5), rỗng/rác → 3.
         tat_dau=bool(g("tat_dau")), tat_dau_phut=_phut(g("tat_dau_phut")) or "3",
+        # ✂ bỏ N giây đầu video gốc (khối ①, cùng cấp 🔇): cho lẻ (2,5), rỗng/rác → 5 (_phut kẹp 0…600,
+        # đơn vị ở đây là GIÂY). Ô tick vắng (trang cũ còn mở) → tắt, như mọi ô tick khác của form.
+        cat_dau=bool(g("cat_dau")), cat_dau_giay=_phut(g("cat_dau_giay")) or "5",
         vesub=bool(g("vesub")),
         xuatdoc=bool(g("xuatdoc")),
         # 📱 Short / 📲 <1h: ô tick + % phóng dải dọc + hai dòng kêu gọi (bỏ { } \ của ASS,

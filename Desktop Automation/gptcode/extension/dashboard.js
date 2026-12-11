@@ -1,5 +1,5 @@
 import { importQueue, isTikTok, episodeKey, rowKey, mergeScan, pruneMissingFolders, syncStatuses, videoKind, switchVariants, statusGroup, queueSkipReason, dropPosted, formatDuration, videoDuration, NO_VIDEO, TIKTOK_UPLOAD_URL, TIKTOK_MAX_SECONDS, BUILD } from "./model.js";
-import { syncSchedule, episodeNumber } from "./schedule.js";
+import { syncSchedule, episodeNumber, slotsForCount } from "./schedule.js";
 import { applyPostList, postAnchors } from "./posts.js";
 
 const $ = id => document.getElementById(id);
@@ -27,7 +27,10 @@ let checkedIds = [];
 let scanBusy = false, variantBusy = false, initialized = false, ignoredFolders = [];
 let scheduleSource = null, tiktokList = null;
 // Full by default (10/12/2026: a Full file over an hour is skipped, no swap to the half video).
-let scanSettings = { auto: true, kind: "dai", hashtags: "#truyenaudio #truyenfull #audio #fyp", kindByUser: false };
+// `slots`: "json" keeps khung_gio from danh_sach.json; "2" | "3" | "5" | "7" spreads that many daily slots over 07:00–20:00.
+let scanSettings = { auto: true, kind: "dai", hashtags: "#truyenaudio #truyenfull #audio #fyp", kindByUser: false, slots: "json" };
+const slotRadio = () => document.querySelector('input[name="slot-count"]:checked')?.value || "json";
+const showSlotRadio = () => { for (const input of document.querySelectorAll('input[name="slot-count"]')) input.checked = input.value === String(scanSettings.slots || "json"); };
 let saveChain = Promise.resolve();
 // Rows left out of the last publish queue (no video, already on TikTok); shown above every log update of that run.
 let queueNote = "";
@@ -262,9 +265,9 @@ async function execute(type) {
   } finally { setBusy(false); }
 }
 function updateSchedule() {
-  const result = syncSchedule(rows, scheduleSource, new Date(), postAnchors(tiktokList));
+  const result = syncSchedule(rows, scheduleSource, new Date(), postAnchors(tiktokList), slotsForCount(scanSettings.slots));
   $("schedule-status").textContent = result.anchor
-    ? `Mốc cuối: ${result.anchor.replace("T", " ")} · Khung giờ: ${result.slots} · Lấy từ ${result.anchorFrom === "tiktok" ? "lịch trên TikTok" : "danh_sach.json"}`
+    ? `Mốc cuối: ${result.anchor.replace("T", " ")} · Khung giờ: ${result.slots}${result.slotsFrom === "panel" ? ` (${scanSettings.slots} khung chọn trên bảng)` : ""} · Mốc lấy từ ${result.anchorFrom === "tiktok" ? "lịch trên TikTok" : "danh_sach.json"}`
     : (result.notes[0] || "Chưa đọc lịch từ danh_sach.json.");
   if (result.anchor && result.notes.length) $("schedule-status").textContent += " · " + result.notes.join("; ");
   return result;
@@ -363,7 +366,7 @@ async function changeVariant(kind, ids = checkedIds) {
    withTikTok: Cập nhật kịch bản, which also reads the scheduled/published posts on TikTok. */
 async function scan(manual = false, withTikTok = false) {
   if (busy || scanBusy) return;
-  if (!manual && (!scanSettings.auto || document.activeElement?.closest("#rows, .scan-tools"))) return;
+  if (!manual && (!scanSettings.auto || document.activeElement?.closest("#rows, .scan-tools, #slot-count"))) return;
   scanBusy = true; setBusy(busy);
   $("scan-status").textContent = "Đang quét kịch_bản...";
   if (manual) $("update-status").textContent = $("scan-status").textContent;
@@ -442,10 +445,17 @@ $("select-all").addEventListener("change", () => {
 });
 for (const id of ["scan-kind", "scan-hashtags", "auto-scan"]) {
   $(id).addEventListener("change", () => {
-    scanSettings = { auto: $("auto-scan").checked, kind: $("scan-kind").value, hashtags: $("scan-hashtags").value.trim(),
+    scanSettings = { ...scanSettings, auto: $("auto-scan").checked, kind: $("scan-kind").value, hashtags: $("scan-hashtags").value.trim(),
       kindByUser: scanSettings.kindByUser || id === "scan-kind" };
     persist();
     if (scanSettings.auto || id === "scan-kind") scan(true);
+  });
+}
+// Picking a slot count reflows every auto-scheduled video right away; posted rows and manual times stay.
+for (const input of document.querySelectorAll('input[name="slot-count"]')) {
+  input.addEventListener("change", () => {
+    scanSettings = { ...scanSettings, slots: slotRadio() };
+    updateSchedule(); render(); persist();
   });
 }
 on("refresh", refreshTabs);
@@ -500,14 +510,14 @@ for (const input of document.querySelectorAll("[data-key]")) {
 const ownStamp = stamp => String(stamp || "").startsWith(viewId + ":");
 // Take the other page's list, but never under an edit, scan or variant switch in progress here.
 async function adoptSaved() {
-  if (scanBusy || variantBusy || document.activeElement?.closest("#rows, .scan-tools, #selectors")) { pendingAdopt = true; return; }
+  if (scanBusy || variantBusy || document.activeElement?.closest("#rows, .scan-tools, #slot-count, #selectors")) { pendingAdopt = true; return; }
   pendingAdopt = false;
   const saved = await chrome.storage.local.get(["rows", "rowsStamp", "scanSettings", "ignoredFolders", "selectors", "scheduleSource", "tiktokPosts"]);
   if (ownStamp(saved.rowsStamp)) return;
   rows = saved.rows || []; ignoredFolders = saved.ignoredFolders || []; selectors = saved.selectors || {};
   scheduleSource = saved.scheduleSource || scheduleSource; tiktokList = saved.tiktokPosts || tiktokList;
   scanSettings = { ...scanSettings, ...saved.scanSettings };
-  $("auto-scan").checked = scanSettings.auto; $("scan-kind").value = scanSettings.kind; $("scan-hashtags").value = scanSettings.hashtags;
+  $("auto-scan").checked = scanSettings.auto; $("scan-kind").value = scanSettings.kind; $("scan-hashtags").value = scanSettings.hashtags; showSlotRadio();
   for (const input of document.querySelectorAll("[data-key]")) input.value = selectors[input.dataset.key] || "";
   updateSchedule(); render();
 }
@@ -532,7 +542,7 @@ async function init() {
   // 10/12/2026: Full is the default; a stored Nửa video / Short choice from older versions is reset once
   // unless the user picked it in the menu themselves (kindByUser).
   if (!scanSettings.kindByUser && scanSettings.kind !== "dai") scanSettings.kind = "dai";
-  $("auto-scan").checked = scanSettings.auto; $("scan-kind").value = scanSettings.kind; $("scan-hashtags").value = scanSettings.hashtags;
+  $("auto-scan").checked = scanSettings.auto; $("scan-kind").value = scanSettings.kind; $("scan-hashtags").value = scanSettings.hashtags; showSlotRadio();
   for (const input of document.querySelectorAll("[data-key]")) input.value = selectors[input.dataset.key] || "";
   const status = await chrome.runtime.sendMessage({ type: "status" });
   checkBuild(status);

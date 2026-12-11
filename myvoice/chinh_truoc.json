@@ -26,6 +26,7 @@
  "_mac_dinh": {
   "zoom": 100,
   "lat": true,
+  "cat_dau": 5.0,
   "hinhdan": {
    "mau": "tuongtac_ngang.png",
    "x": 998,
@@ -34,6 +35,19 @@
    "kw": 1440,
    "kh": 1080
   },
-  "updated": "2026-12-09 01:44"
+  "updated": "2026-12-11 01:40"
+ },
+ "227": {
+  "zoom": 100,
+  "lat": true,
+  "cat_dau": 5.0,
+  "hinhdan": {
+   "mau": "tuongtac_ngang.png",
+   "x": 998,
+   "y": 35,
+   "w": 432
+  },
+  "src": "奶奶：我做什么孽啊，四个神经病啊~.mp4",
+  "updated": "2026-12-11 01:40"
  }
 }

@@ -3,6 +3,8 @@
 video và chèn icon che đi vào video gốc, các icon giống bên myvideo; chỉnh phóng to và lật").
 Kiểm: sổ chinh_truoc.json (scripts/video_chinhtruoc.py), chuỗi filter ffmpeg của video_khung,
 và các route web (khung, phát file, lưu, bỏ). Không chạy ffmpeg, không mở app nào."""
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -80,7 +82,7 @@ class SoTests(unittest.TestCase):
         self.assertNotIn("_mac_dinh", vct.tat_ca())            # bảng tập không coi là "tập"
         # Tập chưa chỉnh riêng → theo mặc định; video 1440×1080 → hình dán dời theo tỷ lệ ngang.
         hl = vct.hieu_luc("3", 120, False, (1440, 1080))
-        self.assertEqual((hl["zoom"], hl["lat"], hl["tu"]), (150, True, {"zoom": "mặc định", "lat": "mặc định", "hinhdan": "mặc định"}))
+        self.assertEqual((hl["zoom"], hl["lat"], hl["tu"]), (150, True, {"zoom": "mặc định", "lat": "mặc định", "cat_dau": "chung", "hinhdan": "mặc định"}))
         self.assertEqual(hl["hinhdan"], {"mau": "live_ngang.png", "x": 1050, "y": 40, "w": 360})
         self.assertEqual(vct.ap_dung("3", 120, False, kich_thuoc=(1440, 1080)), (150, True, (self.png, 1050, 40, 360)))
         self.assertEqual(vct.ap_dung("3", 120, False)[2], (self.png, 1400, 40, 480))   # không biết cỡ → giữ nguyên
@@ -88,7 +90,7 @@ class SoTests(unittest.TestCase):
         vct.luu("3", zoom=110, hinhdan_tat=True)
         hl = vct.hieu_luc("3", 120, False, (1920, 1080))
         self.assertEqual((hl["zoom"], hl["lat"], hl["hinhdan"]), (110, True, None))
-        self.assertEqual(hl["tu"], {"zoom": "riêng", "lat": "mặc định", "hinhdan": "riêng"})
+        self.assertEqual(hl["tu"], {"zoom": "riêng", "lat": "mặc định", "cat_dau": "chung", "hinhdan": "riêng"})
         # Mặc định "không dán" + không lật → tập khác theo đó, zoom về ô chung khi mặc định không ghi zoom.
         vct.luu_mac_dinh(lat=False, hinhdan_tat=True)
         self.assertEqual(vct.ap_dung("4", 125, True), (125, False, None))
@@ -229,6 +231,151 @@ class RouteTests(unittest.TestCase):
         self.assertIn('class="ct-vungdoc" style="left: 21.875%; width: 56.250%"', html)
         self.assertNotIn("Về cài đặt chung", html)
         self.assertEqual(self.c.post("/chinhtruoc/macdinh", data={"hd_mau": "khongco.png"}).status_code, 400)
+
+
+class CatDauTests(unittest.TestCase):
+    """✂ Bỏ N giây đầu video nguồn (11/12/2026 — user: "cắt số giây đầu video trước khi làm video nền,
+    cùng cấp với tắt âm thanh video gốc; đoạn đầu vẫn cần nhận diện giọng nói trước khi cắt; mặc
+    định 5s có thể thay đổi sau"): sổ riêng tập > 📌 mặc định > 5 s; route lưu; khung hiện ô."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="catdau_"))
+        self.video = self.tmp / "BV1abc.mp4"
+        self.video.write_bytes(b"\x00" * 64)
+        self.patches = [
+            patch.object(vct, "FILE", self.tmp / "chinh_truoc.json"),
+            patch.object(vct, "HINHDAN_DIR", self.tmp),
+            patch.object(core, "nguon_video_cua_so_tap",
+                         lambda ep: (self.video, "") if vct.chuan_ep(ep) == "95" else (None, "chưa tải")),
+            patch.object(server, "_ct_kich_thuoc", lambda p: (1920, 1080)),
+            patch.object(core, "load_options", lambda: {"ngang_nguon_zoom": 120, "ngang_nguon_lat": False,
+                                                        "ngang_tu_nguon": True}),
+            patch.object(core, "save_options", lambda d: None),
+            patch.object(vct, "mau_hinhdan", lambda: []),
+        ]
+        for p in self.patches:
+            p.start()
+        self.c = TestClient(server.app)
+        self.c.cookies.set(server.COOKIE, server.TOKEN)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_doc_cat_dau(self):
+        self.assertEqual(vct.doc_cat_dau("5"), 5.0)
+        self.assertEqual(vct.doc_cat_dau("2,5"), 2.5)
+        self.assertEqual(vct.doc_cat_dau(0), 0.0)
+        self.assertEqual(vct.doc_cat_dau("-3"), 0.0)
+        self.assertEqual(vct.doc_cat_dau("9999"), 600.0)
+        self.assertIsNone(vct.doc_cat_dau(""))
+        self.assertIsNone(vct.doc_cat_dau(None))
+        self.assertEqual(vct.doc_cat_dau("rác", 5.0), 5.0)
+
+    def test_mac_dinh_5_giay_roi_mac_dinh_luu_roi_rieng(self):
+        self.assertEqual(vct.CAT_DAU_MAC_DINH, 5.0)
+        hl = vct.hieu_luc("95", 120, False)
+        self.assertEqual((hl["cat_dau"], hl["tu"]["cat_dau"]), (5.0, "chung"))
+        self.assertEqual(vct.cat_dau_hieu_luc("95"), 5.0)
+        # 📌 mặc định 8 s → tập chưa chỉnh riêng theo đó; 0 cũng là một giá trị (không bỏ).
+        md = vct.luu_mac_dinh(zoom=120, cat_dau="8")
+        self.assertEqual(md["cat_dau"], 8.0)
+        hl = vct.hieu_luc("95", 120, False)
+        self.assertEqual((hl["cat_dau"], hl["tu"]["cat_dau"]), (8.0, "mặc định"))
+        r = vct.luu("95", cat_dau=0)
+        self.assertEqual(r["cat_dau"], 0.0)
+        hl = vct.hieu_luc("95", 120, False)
+        self.assertEqual((hl["cat_dau"], hl["tu"]["cat_dau"]), (0.0, "riêng"))
+        # Không gửi cat_dau → không ghi khoá (zoom riêng vẫn lưu được), về theo mặc định.
+        self.assertNotIn("cat_dau", vct.luu("95", zoom=130))
+        self.assertEqual(vct.cat_dau_hieu_luc("95"), 8.0)
+        # ap_dung cũ vẫn trả 3 phần tử như trước (không phá chỗ gọi).
+        self.assertEqual(len(vct.ap_dung("95", 120, False)), 3)
+
+    def test_cat_dau_cho_tap_theo_thu_muc(self):
+        logs = []
+        self.assertEqual(vct.cat_dau_cho_tap(Path("D:/x/G95 - Truyện"), log=logs.append), 5.0)
+        self.assertIn("bỏ 5 giây đầu", logs[0])
+        vct.luu("95", cat_dau="12.5")
+        self.assertEqual(vct.cat_dau_cho_tap(Path("D:/x/G95 - Truyện")), 12.5)
+        self.assertEqual(vct.cat_dau_cho_tap(Path("D:/x/output")), 5.0)
+
+    def test_route_luu_va_mac_dinh(self):
+        d = self.c.post("/chinhtruoc/luu", data={"ep": "95", "zoom": "120", "lat": "0", "hd_mau": "khong",
+                                                 "cat_dau": "7,5"}).json()
+        self.assertEqual(d["rieng"]["cat_dau"], 7.5)
+        self.assertEqual(vct.cat_dau_hieu_luc("95"), 7.5)
+        d = self.c.post("/chinhtruoc/macdinh", data={"zoom": "120", "hd_mau": "khong", "cat_dau": "3"}).json()
+        self.assertEqual(d["mac_dinh"]["cat_dau"], 3.0)
+        # Trang cũ còn mở không gửi cat_dau → không đụng khoá.
+        d = self.c.post("/chinhtruoc/luu", data={"ep": "95", "zoom": "125", "hd_mau": "khong"}).json()
+        self.assertNotIn("cat_dau", d["rieng"])
+        self.assertEqual(vct.cat_dau_hieu_luc("95"), 3.0)
+
+    def test_khung_co_o_co_chu(self):
+        html = self.c.get("/partials/chinhtruoc?ep=95").text
+        self.assertIn("✂ Bỏ giây đầu video gốc", html)
+        self.assertIn('id="ctCat" min="0" max="600" step="0.5" value="5"', html)
+        self.assertIn("⏩ Xem từ mốc cắt", html)
+        self.assertIn("chưa có (mặc định 5 giây)", html)
+        self.assertIn('fd.append("cat_dau"', html)
+        vct.luu_mac_dinh(cat_dau="2.5")
+        vct.luu("95", cat_dau="10")
+        html = self.c.get("/partials/chinhtruoc?ep=95").text
+        self.assertIn('value="10"', html)
+        self.assertIn("Đang lấy theo <b>riêng</b>. 📌 Mặc định đã lưu: <b>2.5 giây</b>", html)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "cần ffmpeg + ffprobe")
+class CatDauDungThatTests(unittest.TestCase):
+    """build_video(source_video=…, source_cat_dau=4) trên video lavfi 10 s: 4 s đầu ĐỎ, sau XANH →
+    video nền ra không còn khung đỏ nào (kể cả khi lặp lại vì giọng dài hơn), thời lượng = giọng."""
+
+    def _mau_tai(self, video: Path, t: float) -> str:
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t}", "-i", str(video), "-frames:v", "1",
+                            "-vf", "crop=2:2:iw/2:ih/2,format=rgb24", "-f", "rawvideo", "-"],
+                           capture_output=True, check=True)
+        b = r.stdout[:3]
+        return "do" if b[0] > 150 and b[1] < 100 else "xanh" if b[1] > 150 else f"?{tuple(b)}"
+
+    def test_bo_4_giay_dau(self):
+        import json
+        import video_khung as vk
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            nguon, giong = d / "nguon.mp4", d / "giong.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-y",
+                            "-f", "lavfi", "-i", "color=c=red:s=640x360:r=25:d=4",
+                            "-f", "lavfi", "-i", "color=c=lime:s=640x360:r=25:d=6",
+                            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=24000:d=10",
+                            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-pix_fmt", "yuv420p",
+                            "-c:a", "aac", str(nguon)], check=True)
+            # Giọng 14 s > 6 s còn lại × KEO_MAX 2 → video phải LẶP: lượt lặp cũng phải từ mốc 4 s.
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+                            "-i", "sine=frequency=330:sample_rate=24000", "-t", "14", "-ac", "1", str(giong)], check=True)
+            out, goc = d / "YOUTUBE.mp4", d / "YOUTUBE_goc.mp4"
+            vk.USE_GPU = False
+            logs = []
+            vk.build_video(giong, log=logs.append, output=out, goc_out=goc, source_video=nguon,
+                           source_zoom=1.0, source_cat_dau=4)
+            self.assertTrue(out.exists() and goc.exists())
+            self.assertAlmostEqual(vk.get_duration(out), 14.0, delta=0.3)
+            for t in (0.2, 3, 6, 11, 13.5):
+                self.assertEqual(self._mau_tai(out, t), "xanh", f"khung ở {t}s")
+            self.assertEqual(self._mau_tai(goc, 0.2), "xanh")
+            self.assertTrue(any("✂ bỏ 4s đầu" in m for m in logs), logs)
+            self.assertEqual(json.loads(goc.with_suffix(".json").read_text(encoding="utf-8"))["cat_dau"], 4.0)
+            # Không bỏ → khung đầu vẫn đỏ (đối chứng).
+            out2 = d / "KHONG.mp4"
+            vk.build_video(giong, log=logs.append, output=out2, source_video=nguon, source_zoom=1.0)
+            self.assertEqual(self._mau_tai(out2, 0.2), "do")
+            # Quãng bỏ dài hơn video → không bỏ, cảnh báo.
+            out3 = d / "DAI.mp4"
+            logs.clear()
+            vk.build_video(giong, log=logs.append, output=out3, source_video=nguon, source_zoom=1.0, source_cat_dau=9.8)
+            self.assertEqual(self._mau_tai(out3, 0.2), "do")
+            self.assertTrue(any("không bỏ được" in m for m in logs), logs)
 
 
 if __name__ == "__main__":

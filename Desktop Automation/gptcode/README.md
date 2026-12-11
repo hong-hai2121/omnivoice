@@ -36,7 +36,7 @@ Khi sửa bất kỳ file nào worker nạp, đổi `BUILD` để khung này có
 thủ công: `grep -l pageTask "<hồ sơ Chrome>/Service Worker/ScriptCache/*"` rồi tìm chuỗi
 đặc trưng của bản mới trong các file đó.
 
-Số phiên bản nằm cạnh tên bảng (hiện tại `v0.6.13`). Nhật ký khôi phục khi mở lại
+Số phiên bản nằm cạnh tên bảng (hiện tại `v0.6.14`). Nhật ký khôi phục khi mở lại
 được ghi rõ **Lần chạy trước**, không phải lỗi vừa phát sinh. Lần chạy mới thay
 nhật ký cũ và lưu thời điểm cùng phiên bản đã xử lý. Nếu vẫn thấy giao diện cũ,
 đóng bảng/cửa sổ tiện ích, Reload chính tiện ích rồi mở lại; F5 TikTok không cập nhật tiện ích.
@@ -198,6 +198,12 @@ bản cũ sang `[Full]` hoặc `short.mp4`. Không ghi ngược vào JSON cũ.
   đăng thì 117 nhận `2026-10-03T08:00`, 125 nhận `2026-10-03T20:00`.
 - Giờ trong JSON đã qua mà video chưa đăng thì không dùng lại; video đó nhận khung giờ
   mới. Giờ sửa tay đã qua cũng được xếp lại.
+- **Khung giờ mỗi ngày** (từ 0.6.14, 10/12/2026): trong **Nguồn video & lịch** có nhóm nút
+  chọn **Theo danh_sach.json** (mặc định, giữ `khung_gio` cũ) hoặc **2 / 3 / 5 / 7 khung**,
+  chia đều từ 7h sáng tới 20h tối: 2 → 7h, 20h; 3 → 7h, 13h30, 20h; 5 → 7h, 10h15, 13h30,
+  16h45, 20h; 7 → 7h, 9h10, 11h20, 13h30, 15h40, 17h50, 20h. Chọn xong là xếp lại ngay mọi
+  video chưa đăng (không đụng dòng đã đăng / lên lịch và giờ sửa tay); lựa chọn được lưu
+  cùng cài đặt quét. Dòng trạng thái lịch ghi "(N khung chọn trên bảng)".
 - Khi JSON đổi hoặc bạn sửa giờ của một dòng, các lịch tự sinh tiếp theo được
   tính lại. Dòng đã đăng/đã xử lý/đang chờ kiểm tra giữ nguyên lịch.
 - Tránh lịch trùng, bỏ giờ quá gần hiện tại (dưới 20 phút), chỉ xếp trong 30 ngày

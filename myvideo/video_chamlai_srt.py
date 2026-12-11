@@ -277,17 +277,26 @@ def slow_video(src, dst, speed=0.7, tu=None, dai=None, tat_dau=0.0):
     tu/dai (giây, theo video GỐC) → chỉ render KHÚC đó (chia đoạn video dài):
     -ss/-t đặt TRƯỚC -i, có encode lại nên cắt chính xác tới khung hình, mốc
     giờ đầu ra bắt đầu từ 0 — đúng khớp SRT của đoạn (đã trừ mốc đầu đoạn).
-    tat_dau (giây, theo video GỐC) → 🔇 tắt tiếng gốc quãng đầu (xem loc_tat_dau)."""
+    tat_dau (giây, theo video GỐC) → 🔇 tắt tiếng gốc quãng đầu (xem loc_tat_dau).
+    tu có mà dai=None → ✂ BỎ quãng đầu video gốc, render từ `tu` tới hết (--cat-dau,
+    11/12/2026): tiếng gốc còn phải tắt cũng chỉ tính từ mốc đó (tat_dau − tu)."""
     if not FFMPEG_PATH:
         print("❌ Không tìm thấy ffmpeg trong PATH.")
         return None
-    khuc = f" khúc {tu / 60:.1f}→{(tu + dai) / 60:.1f} phút gốc" if tu is not None else ""
+    if tu is not None and dai is not None:
+        khuc = f" khúc {tu / 60:.1f}→{(tu + dai) / 60:.1f} phút gốc"
+    elif tu is not None:
+        khuc = f", ✂ bỏ {tu:g} giây đầu video gốc"
+    else:
+        khuc = ""
     loc = loc_tat_dau(tat_dau, tu)
     if loc:
         con = float(tat_dau) - float(tu or 0)
         khuc += ", 🔇 tắt tiếng gốc " + (f"{con / 60:g} phút" if con >= 60 else f"{con:g} giây") + " đầu"
     print(f"🎬 Đang render video chậm {speed:g}x{khuc} (dài ~{1/speed:.2f} lần)...")
-    cat = ["-ss", f"{tu:.3f}", "-t", f"{dai:.3f}"] if tu is not None else []
+    cat = ["-ss", f"{tu:.3f}"] if tu is not None else []
+    if tu is not None and dai is not None:
+        cat += ["-t", f"{dai:.3f}"]
     # 04/12/2026: ghi ra file tạm "~<tên>" rồi mới đổi tên — ⏹ Dừng hàng đợi / tắt máy
     # giữa lúc render từng để lại <đoạn>.mp4 cụt (không moov atom), lần sau thấy
     # "đã có" nên bỏ qua, tới lúc nối mới lỗi "Impossible to open".
@@ -384,21 +393,38 @@ def ghi_doan(doan_tg, subs, base, tag, out_dir, speed, media, lang):
     return [d["ten"] for d in so]
 
 
-def render_doan(media, doan_tg, ten_doan_ds, out_dir, speed, out_video, tat_dau=0.0):
-    """Render video chậm TỪNG ĐOẠN từ đúng khúc của video gốc (đoạn đã có thì
-    bỏ qua — chạy lại là tiếp), rồi nối -c copy thành video chậm cả bài (cho
-    thumbnail / trang vùng sub; các bước ②③④ dùng video từng đoạn)."""
+def video_dung_duoc(path, dai_mong=None, lech=1.0):
+    """Video chậm đã có sẵn còn dùng được không: ffprobe đọc được (không cụt) và — nếu biết
+    thời lượng mong đợi — dài đúng bấy nhiêu (±lech giây). Lệch là do lần trước render với
+    quãng ✂ bỏ đầu khác (hoặc chưa bỏ) → SRT mới và video cũ lệch nhau, phải render lại."""
+    if not os.path.isfile(path):
+        return False
+    t = doan.thoi_luong(path)
+    if t <= 0:
+        print(f"⚠️ {os.path.basename(path)} có sẵn nhưng HỎNG (ffprobe không đọc được — lần trước "
+              "bị dừng giữa lúc render?) → render lại.")
+        return False
+    if dai_mong and abs(t - dai_mong) > lech:
+        print(f"⚠️ {os.path.basename(path)} có sẵn nhưng dài {t:.1f} s, bản mới phải {dai_mong:.1f} s "
+              "(đổi quãng ✂ bỏ đầu / tốc độ?) → render lại cho khớp SRT.")
+        return False
+    return True
+
+
+def render_doan(media, doan_tg, ten_doan_ds, out_dir, speed, out_video, tat_dau=0.0, cat_dau=0.0):
+    """Render video chậm TỪNG ĐOẠN từ đúng khúc của video gốc (đoạn đã có và dài đúng
+    thì bỏ qua — chạy lại là tiếp), rồi nối -c copy thành video chậm cả bài (cho
+    thumbnail / trang vùng sub; các bước ②③④ dùng video từng đoạn).
+    cat_dau (giây GỐC): mốc đoạn tính trên video đã chậm ĐÃ BỎ quãng đầu → giây gốc
+    của khúc = tu·speed + cat_dau."""
     parts = []
     for (tu, den), ten in zip(doan_tg, ten_doan_ds):
         dst = os.path.join(out_dir, ten + ".mp4")
         parts.append(dst)
-        if os.path.isfile(dst):
-            if doan.thoi_luong(dst) > 0:
-                print(f"♻ Đã có {ten}.mp4 — bỏ qua render.")
-                continue
-            print(f"⚠️ {ten}.mp4 có sẵn nhưng HỎNG (ffprobe không đọc được — lần trước bị dừng "
-                  "giữa lúc render?) → render lại đoạn này.")
-        if not slow_video(media, dst, speed=speed, tu=tu * speed, dai=(den - tu) * speed,
+        if video_dung_duoc(dst, den - tu):
+            print(f"♻ Đã có {ten}.mp4 — bỏ qua render.")
+            continue
+        if not slow_video(media, dst, speed=speed, tu=tu * speed + cat_dau, dai=(den - tu) * speed,
                           tat_dau=tat_dau):
             return False
     if os.path.isfile(out_video) and doan.thoi_luong(out_video) > 0:
@@ -1281,6 +1307,23 @@ def pad_ends(subs, pad=0.2):
     return subs
 
 
+def cat_dau_subs(subs, cat_dau, speed=1.0):
+    """✂ --cat-dau (11/12/2026, user): nhận diện TRỌN bài rồi mới BỎ `cat_dau` giây đầu
+    video gốc trước khi render video nền — SRT (mốc theo video ĐÃ CHẬM) phải dời lên
+    cat_dau/speed giây. Câu nằm quá nửa trong quãng bị bỏ thì bỏ luôn (lời mở đầu /
+    nhạc hiệu); câu vắt qua mốc (quá nửa còn lại) giữ, đầu câu kéo về 0.
+    Trả (subs_mới, số câu đã bỏ); cat_dau ≤ 0 → nguyên si."""
+    moc = float(cat_dau or 0) / float(speed or 1.0)
+    if moc <= 0:
+        return subs, 0
+    ra = []
+    for s, e, text in subs:
+        if (s + e) / 2 < moc:
+            continue
+        ra.append([max(0.0, s - moc), max(0.05, e - moc), text])
+    return ra, len(subs) - len(ra)
+
+
 def _fmt_srt_time(t):
     ms = int(round(max(t, 0) * 1000))
     h, ms = divmod(ms, 3600000)
@@ -1344,6 +1387,11 @@ def main():
                              "làm SAU nhận diện (SRT vẫn đủ câu) và TRƯỚC khi giảm tốc độ, nên "
                              "180 = 3 phút phim gốc. 0 = giữ nguyên tiếng (mặc định). Video chậm "
                              "đã có sẵn thì không render lại — xoá file .mp4 đó nếu muốn áp.")
+    parser.add_argument("--cat-dau", type=float, default=0.0,
+                        help="✂ BỎ N giây đầu video gốc (11/12/2026): nhận diện vẫn trọn bài, rồi "
+                             "SRT dời lên và video chậm render từ giây N của bản gốc — nhạc hiệu / "
+                             "lời mở đầu không vào video nền. Câu nằm quá nửa trong quãng bỏ thì "
+                             "bỏ. Video chậm có sẵn mà lệch thời lượng thì tự render lại. 0 = không bỏ.")
     parser.add_argument("--out-dir", default=os.path.join(SCRIPT_DIR, "output"),
                         help="Thư mục lưu kết quả (mặc định myvideo/output).")
     parser.add_argument("--ten", default="",
@@ -1417,6 +1465,16 @@ def main():
         subs = build_subs(words, max_chars=max_chars, hard_max=hard_max,
                           min_chars=min_chars, lang=args.lang)
         subs = pad_ends(subs, pad=args.pad)
+        # ✂ --cat-dau: bỏ quãng đầu SAU khi nhận diện (words.json vẫn giữ mốc trọn bài —
+        # đổi số giây là chỉ dựng lại SRT + render, không nhận diện lại).
+        cat_dau = max(0.0, args.cat_dau or 0.0)
+        if cat_dau > 0:
+            subs, bo = cat_dau_subs(subs, cat_dau, args.speed)
+            print(f"✂ Bỏ {cat_dau:g} giây đầu video gốc (= {cat_dau / args.speed:.1f} s ở bản chậm): "
+                  f"bỏ {bo} câu nằm trong quãng đó, còn {len(subs)} câu, mốc giờ đã dời lên.")
+            if not subs:
+                print("❌ Bỏ quãng đầu xong không còn câu nào — giảm số giây ✂ bỏ đầu.")
+                sys.exit(1)
         write_srt(subs, out_srt)
         n_chars = sum(_nchars(s[2], args.lang) for s in subs)
         print(f"📊 {len(subs)} câu, trung bình "
@@ -1429,7 +1487,7 @@ def main():
         doan_tg, ten_doan_ds = [], []
         so_doan = doan.so_path(os.path.join(args.out_dir, f"{base}{tag}"))
         if args.chia_doan > 0:
-            tong = ((get_audio_duration(args.media) or 0) / args.speed) or subs[-1][1]
+            tong = (max(0.0, (get_audio_duration(args.media) or 0) - cat_dau) / args.speed) or subs[-1][1]
             phut_max = args.chia_doan_max or (args.chia_doan + 5)
             doan_tg = chia_doan(subs, tong, args.chia_doan, phut_max, lang=args.lang)
             if len(doan_tg) >= 2:
@@ -1483,15 +1541,20 @@ def main():
         # --redo-asr) không phải ngồi render lại từng đó phút cho một file y hệt.
         if not args.no_video and doan_tg:
             if not render_doan(args.media, doan_tg, ten_doan_ds, args.out_dir,
-                               args.speed, out_video, tat_dau=args.tat_dau):
+                               args.speed, out_video, tat_dau=args.tat_dau, cat_dau=cat_dau):
                 sys.exit(1)
         elif not args.no_video:
-            if os.path.isfile(out_video) and doan.thoi_luong(out_video) > 0:
+            # Thời lượng mong đợi của bản chậm (đã bỏ quãng đầu): video cũ lệch → render lại
+            # (video_dung_duoc), khỏi để SRT đã dời lệch với hình cũ.
+            dai_goc = get_audio_duration(args.media) or 0
+            dai_mong = (dai_goc - cat_dau) / args.speed if dai_goc else None
+            if video_dung_duoc(out_video, dai_mong):
                 print(f"♻ Đã có {os.path.basename(out_video)} — bỏ qua render "
                       "(xoá file đó nếu muốn dựng lại"
                       + (", kể cả khi vừa bật 🔇 tắt tiếng gốc quãng đầu" if args.tat_dau > 0 else "")
                       + ").")
-            elif not slow_video(args.media, out_video, speed=args.speed, tat_dau=args.tat_dau):
+            elif not slow_video(args.media, out_video, speed=args.speed, tat_dau=args.tat_dau,
+                                tu=cat_dau if cat_dau > 0 else None):
                 sys.exit(1)
     finally:
         if os.path.exists(temp_wav):

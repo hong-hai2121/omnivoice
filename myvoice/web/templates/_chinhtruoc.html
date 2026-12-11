@@ -80,6 +80,23 @@
       </div>
 
       <div class="ct-o">
+        {# ✂ Bỏ N giây đầu video nguồn (11/12/2026 — user: "cắt số giây đầu video trước khi làm video nền,
+           cùng cấp với tắt âm thanh video gốc; đoạn đầu vẫn cần nhận diện giọng nói trước khi cắt; mặc
+           định 5s"). Nhận diện/dịch chạy trước trên trọn video; lúc dựng video nền build_video mới
+           bỏ quãng đầu (ffmpeg -ss) rồi tắt tiếng gốc, kéo khớp giọng đọc. #}
+        <div class="ct-nhan"><b>✂ Bỏ giây đầu video gốc (trước khi làm video nền)</b><span id="ctCatSo"></span></div>
+        <div class="actions" style="margin-top:6px; gap:6px; align-items:center; flex-wrap:wrap">
+          <input type="number" id="ctCat" min="0" max="600" step="0.5" value="{{ '%g' % (hl.cat_dau if hl.cat_dau is defined else 5) }}" style="width:84px"
+                 title="Số giây ĐẦU của video gốc bị bỏ khi dựng video nền (nhạc hiệu / lời mở đầu). 0 = không bỏ."> giây
+          <button type="button" class="ghost small" id="ctCatXem" title="Tua video xem trước tới đúng mốc này — hình từ đây trở đi mới vào video nền">⏩ Xem từ mốc cắt</button>
+          <button type="button" class="ghost small" id="ctCatLay" title="Lấy chỗ đang xem trên video làm số giây bỏ (làm tròn 0,5 s)">📍 Lấy mốc đang xem</button>
+        </div>
+        <p class="hint">Cùng cấp với <b>tắt tiếng gốc</b>: nhận diện giọng nói vẫn nghe <b>trọn</b> video (chạy trước), chỉ lúc dựng
+           video nền mới bỏ N giây đầu rồi tắt tiếng, kéo khớp giọng đọc. Lặp lại (video ngắn hơn giọng) cũng bắt đầu từ mốc này.
+           Đang lấy theo <b>{{ hl.tu.cat_dau if hl.tu.cat_dau is defined else 'chung' }}</b>. 📌 Mặc định đã lưu: <b>{{ ('%g' % md.cat_dau ~ ' giây') if 'cat_dau' in md else 'chưa có (mặc định 5 giây)' }}</b>.</p>
+      </div>
+
+      <div class="ct-o">
         {# 🏷 Hình dán che logo/chữ — cùng bộ mẫu myvideo (hinhdan_thietke.py), in tên kênh của mình. #}
         <div class="ct-nhan"><b>🏷 Hình dán che logo (LIVE · ĐĂNG KÝ)</b><span id="ctHdSo"></span></div>
         <div class="ct-hd-mau" id="ctHdMau">
@@ -172,7 +189,13 @@
   };
   $("ctZoomK").addEventListener("input", veZoom);
   $("ctLat").addEventListener("change", veLat);
-  veZoom(); veLat();
+  // ✂ Bỏ giây đầu: số hợp lệ 0…600; ⏩ tua video tới mốc; 📍 lấy mốc đang xem.
+  const catSo = () => { const v = parseFloat(String($("ctCat").value).replace(",", ".")); return isNaN(v) ? 0 : Math.max(0, Math.min(600, v)); };
+  const veCat = () => { const v = catSo(); $("ctCatSo").textContent = v > 0 ? `bỏ ${v}s đầu` : "không bỏ"; };
+  $("ctCat").addEventListener("input", veCat);
+  $("ctCatXem").addEventListener("click", () => { try { video.currentTime = catSo(); } catch (_) {} veGio(); });
+  $("ctCatLay").addEventListener("click", () => { $("ctCat").value = Math.round((video.currentTime || 0) * 2) / 2; veCat(); });
+  veZoom(); veLat(); veCat();
 
   // ── 🏷 Hình dán: hd = {mau, x, y, w} px video gốc (null = không dán) ───────
   let hd = {{ hd | tojson if hd else 'null' }};
@@ -273,11 +296,13 @@
   const lamMoiBang = () => { if (window.htmx && document.getElementById("recogtable")) htmx.trigger("#recogtable", "refresh"); };
   const moTa = (g, dau) => dau + " phóng " + (g.zoom || "(chung)") + "%"
       + (g.lat ? " · lật ngang" : " · không lật")
+      + ("cat_dau" in g ? (g.cat_dau > 0 ? ` · ✂ bỏ ${g.cat_dau}s đầu` : " · không bỏ giây đầu") : "")
       + (g.hinhdan && g.hinhdan.mau ? ` · hình dán ${g.hinhdan.mau.replace(".png", "")}` : " · không hình dán");
   const goiDi = async (url, them, nut) => {
     const fd = new FormData();
     fd.append("zoom", $("ctZoomK").value);
     fd.append("lat", $("ctLat").checked ? "1" : "0");
+    fd.append("cat_dau", String(catSo()));
     fd.append("hd_mau", hd ? hd.mau : "khong");
     fd.append("hd_x", hd ? hd.x : 0);
     fd.append("hd_y", hd ? hd.y : 0);

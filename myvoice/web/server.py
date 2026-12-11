@@ -1193,9 +1193,10 @@ def chinhtruoc_nguon(ep: str = ""):
 @app.post("/chinhtruoc/luu")
 def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form(""),
                    hd_mau: str = Form(""), hd_x: str = Form("0"), hd_y: str = Form("0"),
-                   hd_w: str = Form("0"), bat_tu_nguon: str = Form("")):
-    """💾 Lưu cho tập này: phóng %, lật (1/0), hình dán (hd_mau = tên PNG; "khong" = không dán
-    riêng tập này). bat_tu_nguon = "1" → bật luôn ô 🎞 chung (không bật thì chỉnh trước vô dụng)."""
+                   hd_w: str = Form("0"), bat_tu_nguon: str = Form(""), cat_dau: str = Form("")):
+    """💾 Lưu cho tập này: phóng %, lật (1/0), ✂ cat_dau (giây bỏ đầu video nguồn, rỗng = không
+    ghi), hình dán (hd_mau = tên PNG; "khong" = không dán riêng tập này). bat_tu_nguon = "1" →
+    bật luôn ô 🎞 chung (không bật thì chỉnh trước vô dụng)."""
     ep = vct.chuan_ep(ep)
     if not ep:
         return JSONResponse({"error": "số tập không hợp lệ"}, status_code=400)
@@ -1204,7 +1205,8 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
     if hd and not vct.hinhdan_path(hd_mau):
         return JSONResponse({"error": f"không thấy mẫu hình dán {hd_mau}"}, status_code=400)
     r = vct.luu(ep, zoom=zoom or None, lat=(lat == "1") if lat in ("0", "1") else None,
-                hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), src=p.name if p else "")
+                hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), src=p.name if p else "",
+                cat_dau=cat_dau or None)
     da_bat = False
     if bat_tu_nguon == "1" and not core.load_options().get("ngang_tu_nguon"):
         core.save_options({"ngang_tu_nguon": True})
@@ -1213,6 +1215,7 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
     hd_r = vct.doc_hinhdan(r.get("hinhdan"))
     log(f"🎛 Tập {ep}: lưu chỉnh trước riêng — phóng {r.get('zoom', '(chung)')}%"
         + (", ↔ lật" if r.get("lat") else ", không lật" if "lat" in r else "")
+        + (f", ✂ bỏ {r['cat_dau']:g}s đầu" if r.get("cat_dau") else ", không bỏ giây đầu" if "cat_dau" in r else "")
         + (f", hình dán {hd_r['mau']} tại ({hd_r['x']}, {hd_r['y']}) rộng {hd_r['w']}px" if hd_r
            else ", không dán" if isinstance(r.get("hinhdan"), dict) else "")
         + " — áp vào lượt dựng video ngang kế tiếp của tập (🎞 phải bật).")
@@ -1223,7 +1226,8 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
 @app.post("/chinhtruoc/macdinh")
 def chinhtruoc_macdinh(zoom: str = Form(""), lat: str = Form(""), hd_mau: str = Form(""),
                        hd_x: str = Form("0"), hd_y: str = Form("0"), hd_w: str = Form("0"),
-                       kw: str = Form("0"), kh: str = Form("0"), bat_tu_nguon: str = Form("")):
+                       kw: str = Form("0"), kh: str = Form("0"), bat_tu_nguon: str = Form(""),
+                       cat_dau: str = Form("")):
     """📌 Lưu cài đặt đang hiện làm MẶC ĐỊNH cho mọi tập chưa có bản riêng (09/12/2026, user:
     "lưu cài đặt hiện tại, video sau mở lên là áp dụng, có chỉnh gì chỉnh sau rồi lưu riêng").
     kw×kh = cỡ video đang mở → hình dán dời theo tỷ lệ sang video cỡ khác."""
@@ -1235,7 +1239,8 @@ def chinhtruoc_macdinh(zoom: str = Form(""), lat: str = Form(""), hd_mau: str = 
     except ValueError:
         kich_thuoc = None
     md = vct.luu_mac_dinh(zoom=zoom or None, lat=(lat == "1") if lat in ("0", "1") else None,
-                          hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), kich_thuoc=kich_thuoc)
+                          hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), kich_thuoc=kich_thuoc,
+                          cat_dau=cat_dau or None)
     da_bat = False
     if bat_tu_nguon == "1" and not core.load_options().get("ngang_tu_nguon"):
         core.save_options({"ngang_tu_nguon": True})
@@ -1244,6 +1249,7 @@ def chinhtruoc_macdinh(zoom: str = Form(""), lat: str = Form(""), hd_mau: str = 
     hd_r = vct.doc_hinhdan(md.get("hinhdan"))
     log(f"📌 Chỉnh trước MẶC ĐỊNH cho mọi tập chưa chỉnh riêng: phóng {md.get('zoom', '(chung)')}%"
         + (", ↔ lật" if md.get("lat") else ", không lật" if "lat" in md else "")
+        + (f", ✂ bỏ {md['cat_dau']:g}s đầu" if md.get("cat_dau") else ", không bỏ giây đầu" if "cat_dau" in md else "")
         + (f", hình dán {hd_r['mau']} tại ({hd_r['x']}, {hd_r['y']}) rộng {hd_r['w']}px" if hd_r
            else ", không dán" if isinstance(md.get("hinhdan"), dict) else "") + ".")
     return JSONResponse({"ok": True, "mac_dinh": md, "da_bat_tu_nguon": da_bat})

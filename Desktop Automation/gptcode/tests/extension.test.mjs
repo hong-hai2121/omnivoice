@@ -236,6 +236,34 @@ test("dashboard restores JSON and fills following dates, then reflows after a ma
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 3);
   assert.equal(await times.nth(1).inputValue(), nextDay + "T20:00");
 });
+test("the slot-count radios spread auto-scheduled videos over 07:00-20:00, keep manual times and persist", async () => {
+  await dashboard.evaluate(() => chrome.storage.local.clear());
+  scannedRows = [124, 125, 126, 127].map(n => ({ video: `D:\\episodes\\A${n}\\[Full] video.mp4`, hashtag: `#MimiAudioSo${n}`, tieu_de: `Video ${n}` }));
+  scannedSchedule = { khung_gio: "08:00, 20:00", muc: [{ ...scannedRows[0], gio_dang: date + "T20:00" }] };
+  await dashboard.reload();
+  await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 4);
+  const times = dashboard.locator('#rows input[type="datetime-local"]');
+  const expected = new Date(date + "T08:00"); expected.setDate(expected.getDate() + 1);
+  const nextDay = `${expected.getFullYear()}-${String(expected.getMonth() + 1).padStart(2, "0")}-${String(expected.getDate()).padStart(2, "0")}`;
+  assert.equal(await dashboard.locator('input[name="slot-count"]:checked').inputValue(), "json");
+  // A manual time later than the JSON anchor becomes the anchor; the generated slots follow it.
+  await times.nth(3).fill(date + "T21:00");
+  await times.nth(3).dispatchEvent("change");
+  await dashboard.locator('input[name="slot-count"][value="5"]').check();
+  assert.equal(await times.nth(1).inputValue(), nextDay + "T07:00");
+  assert.equal(await times.nth(2).inputValue(), nextDay + "T10:15");
+  assert.equal(await times.nth(3).inputValue(), date + "T21:00", "a manual time is kept");
+  assert.match(await dashboard.locator("#schedule-status").innerText(), /07:00, 10:15, 13:30, 16:45, 20:00 \(5 khung chọn trên bảng\)/);
+  await dashboard.waitForFunction(() => chrome.storage.local.get("scanSettings").then(saved => saved.scanSettings?.slots === "5"));
+  await dashboard.reload();
+  await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 4);
+  assert.equal(await dashboard.locator('input[name="slot-count"]:checked').inputValue(), "5");
+  assert.equal(await times.nth(2).inputValue(), nextDay + "T10:15");
+  await dashboard.locator('input[name="slot-count"][value="json"]').check();
+  assert.equal(await times.nth(1).inputValue(), nextDay + "T08:00");
+  await dashboard.setViewportSize({ width: 1440, height: 960 });
+  await dashboard.screenshot({ path: path.join(root, "test-results", "slot-count.png") });
+});
 test("JSON status, bulk and individual variants, filtering and select-all work in the dashboard", async () => {
   await dashboard.evaluate(() => chrome.storage.local.clear());
   scannedRows = [124, 125].map(n => ({ video: `D:\\episodes\\A${n}\\[Full] video.mp4`, tieu_de: `Video ${n}`,

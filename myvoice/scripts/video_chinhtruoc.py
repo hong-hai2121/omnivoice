@@ -5,7 +5,7 @@ User: "sau khi tải (⏬) có thể ấn xem trước mỗi video và chèn ico
 các icon giống bên myvideo; và có thể chỉnh phóng to và lật".
 
 Bản ghi theo SỐ TẬP ở myvoice/chinh_truoc.json:
-    {"95": {"zoom": 120, "lat": true,
+    {"95": {"zoom": 120, "lat": true, "cat_dau": 5,
             "hinhdan": {"mau": "live_ngang.png", "x": 1400, "y": 40, "w": 480} | {"tat": true},
             "src": "BV1xxx.mp4", "updated": "2026-12-08 10:00"}}
 Khoá "_mac_dinh" (09/12/2026, nút 📌 ở khung) = cài đặt MẶC ĐỊNH user đã bấm lưu: tập nào
@@ -41,6 +41,13 @@ MYVIDEO_DIR = ROOT / "myvideo"
 TEN_MAC_DINH = "Mimi Audio"
 MAC_DINH = "_mac_dinh"       # khoá cài đặt mặc định trong chinh_truoc.json (không phải số tập)
 ZOOM_MIN, ZOOM_MAX = 100, 200
+# ✂ Bỏ N giây ĐẦU video nguồn trước khi làm video nền (11/12/2026 — user: "cắt số giây đầu video
+# trước khi làm video nền, cùng cấp với tắt âm thanh video gốc; đoạn đầu vẫn cần nhận diện giọng
+# nói trước khi cắt; mặc định 5s, có thể thay đổi sau"). Nhận diện/dịch nghe trọn video (chạy
+# trước), chỉ video_khung.build_video(source_cat_dau) bỏ quãng đầu lúc dựng (ffmpeg -ss trước -i,
+# -stream_loop lặp lại cũng từ mốc đó). Thứ tự áp như zoom/lật: riêng tập > 📌 mặc định > CAT_DAU_MAC_DINH.
+CAT_DAU_MAC_DINH = 5.0
+CAT_DAU_MAX = 600.0
 _KHOA = threading.Lock()
 
 
@@ -72,6 +79,17 @@ def doc_zoom(v, mac_dinh=None):
     except (TypeError, ValueError):
         return mac_dinh
     return max(ZOOM_MIN, min(ZOOM_MAX, z))
+
+
+def doc_cat_dau(v, mac_dinh=None):
+    """✂ số giây bỏ đầu hợp lệ (0…CAT_DAU_MAX, cho lẻ "2,5") hoặc mac_dinh (rỗng / rác / None)."""
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return mac_dinh
+    try:
+        g = float(str(v).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return mac_dinh
+    return round(max(0.0, min(CAT_DAU_MAX, g)), 3)
 
 
 def doc_hinhdan(d) -> dict | None:
@@ -108,15 +126,20 @@ def doc_mac_dinh() -> dict:
     return dict(v) if isinstance(v, dict) else {}
 
 
-def luu_mac_dinh(zoom=None, lat=None, hinhdan=None, hinhdan_tat: bool = False, kich_thuoc=None) -> dict:
+def luu_mac_dinh(zoom=None, lat=None, hinhdan=None, hinhdan_tat: bool = False, kich_thuoc=None,
+                 cat_dau=None) -> dict:
     """📌 Lưu cài đặt ĐANG HIỆN làm MẶC ĐỊNH cho mọi tập chưa có bản riêng. kich_thuoc=(w, h)
-    của video đang mở → ghi kèm hình dán (kw, kh) để video cỡ khác dời theo tỷ lệ."""
+    của video đang mở → ghi kèm hình dán (kw, kh) để video cỡ khác dời theo tỷ lệ.
+    cat_dau = ✂ giây bỏ đầu (None/rỗng = không ghi → theo CAT_DAU_MAC_DINH)."""
     moi: dict = {}
     z = doc_zoom(zoom)
     if z is not None:
         moi["zoom"] = z
     if lat is not None:
         moi["lat"] = bool(lat)
+    c = doc_cat_dau(cat_dau)
+    if c is not None:
+        moi["cat_dau"] = c
     hd = doc_hinhdan(hinhdan)
     if hd:
         try:
@@ -155,19 +178,26 @@ def hinhdan_theo_co(hd_raw, w=None, h=None) -> dict | None:
 
 def hieu_luc(ep, zoom_chung, lat_chung, kich_thuoc=None) -> dict:
     """Cài đặt SẼ ÁP cho tập `ep`: riêng tập > 📌 mặc định > ô chung.
-    → {"zoom": %, "lat": bool, "hinhdan": dict|None, "tu": {khoá: "riêng"|"mặc định"|"chung"}}."""
+    → {"zoom": %, "lat": bool, "cat_dau": giây, "hinhdan": dict|None,
+       "tu": {khoá: "riêng"|"mặc định"|"chung"}}. ✂ cat_dau không có ô chung: "chung" = CAT_DAU_MAC_DINH."""
     r, md = doc(ep), doc_mac_dinh()
     w, h = (kich_thuoc or (None, None))[:2]
     out: dict = {}
     tu: dict = {}
-    for k, chung in (("zoom", doc_zoom(zoom_chung, 100)), ("lat", bool(lat_chung))):
+    for k, chung in (("zoom", doc_zoom(zoom_chung, 100)), ("lat", bool(lat_chung)),
+                     ("cat_dau", CAT_DAU_MAC_DINH)):
         if k in r:
             val, tu[k] = r[k], "riêng"
         elif k in md:
             val, tu[k] = md[k], "mặc định"
         else:
             val, tu[k] = chung, "chung"
-        out[k] = doc_zoom(val, 100) if k == "zoom" else bool(val)
+        if k == "zoom":
+            out[k] = doc_zoom(val, 100)
+        elif k == "cat_dau":
+            out[k] = doc_cat_dau(val, CAT_DAU_MAC_DINH)
+        else:
+            out[k] = bool(val)
     if isinstance(r.get("hinhdan"), dict):
         out["hinhdan"], tu["hinhdan"] = doc_hinhdan(r["hinhdan"]), "riêng"
     elif isinstance(md.get("hinhdan"), dict):
@@ -178,9 +208,11 @@ def hieu_luc(ep, zoom_chung, lat_chung, kich_thuoc=None) -> dict:
     return out
 
 
-def luu(ep, zoom=None, lat=None, hinhdan=None, hinhdan_tat: bool = False, src: str = "") -> dict:
+def luu(ep, zoom=None, lat=None, hinhdan=None, hinhdan_tat: bool = False, src: str = "",
+        cat_dau=None) -> dict:
     """Ghi bản ghi riêng của tập. zoom None = theo chung; lat None = theo chung; hinhdan dict
     hợp lệ = dán; không hợp lệ + hinhdan_tat = "không dán" (dấu riêng); còn lại = bỏ khoá.
+    cat_dau = ✂ giây bỏ đầu riêng tập (None/rỗng = không ghi).
     Trả bản ghi đã ghi ({} = đã xoá vì không còn gì riêng)."""
     k = chuan_ep(ep)
     if not k:
@@ -191,6 +223,9 @@ def luu(ep, zoom=None, lat=None, hinhdan=None, hinhdan_tat: bool = False, src: s
         moi["zoom"] = z
     if lat is not None:
         moi["lat"] = bool(lat)
+    c = doc_cat_dau(cat_dau)
+    if c is not None:
+        moi["cat_dau"] = c
     hd = doc_hinhdan(hinhdan)
     if hd:
         moi["hinhdan"] = hd
@@ -269,6 +304,28 @@ def ap_dung_cho_tap(folder, zoom_chung, lat_chung, log=None, video=None):
         except Exception:                         # noqa: BLE001 — không đo được thì giữ toạ độ
             kich_thuoc = None
     return ap_dung(ep, zoom_chung, lat_chung, log=log, kich_thuoc=kich_thuoc)
+
+
+def cat_dau_hieu_luc(ep) -> float:
+    """✂ Số giây bỏ đầu video nguồn SẼ dùng khi dựng tập `ep`: riêng > 📌 mặc định > CAT_DAU_MAC_DINH."""
+    return float(hieu_luc(ep, 100, False)["cat_dau"])
+
+
+def cat_dau_cho_tap(folder, log=None) -> float:
+    """Như cat_dau_hieu_luc nhưng nhận THƯ MỤC TẬP (…/G95 - tên); không ra số tập → mặc định.
+    Có log → ghi một dòng cho biết lấy theo đâu (khi > 0)."""
+    try:
+        import amain_taogiong_gui as gui          # cùng scripts/
+        ep = gui.episode_of(Path(folder).name)
+    except Exception:
+        ep = None
+    if not ep:
+        return CAT_DAU_MAC_DINH
+    hl = hieu_luc(ep, 100, False)
+    g = float(hl["cat_dau"])
+    if log and g > 0:
+        log(f"✂ Tập {chuan_ep(ep)}: bỏ {g:g} giây đầu video nguồn trước khi làm video nền ({hl['tu']['cat_dau']}).")
+    return g
 
 
 # ── Bộ mẫu hình dán (dùng chung bộ vẽ của myvideo) ───────────────────────────

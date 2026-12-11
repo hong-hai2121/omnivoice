@@ -95,6 +95,41 @@ def khung_gio_text(khung) -> list[str]:
 def upload_slots() -> list[tuple[int, int]]:
     """Khung giờ đăng đang cài (đọc dang_tudong.json mỗi lần — web vừa lưu là có hiệu lực)."""
     return parse_khung_gio(load_settings().get("khung_gio"))
+
+
+# ⏰ Bộ khung giờ chia đều 7h–20h (10/12/2026, user): chọn "2 / 3 / 5 / 7 khung" trên GUI amain
+# (và extension TikTok) thay vì gõ từng giờ. 2 → 07:00, 20:00; 3 → 07:00, 13:30, 20:00;
+# 5 → cách 3h15; 7 → cách 2h10. Chọn là ghi thẳng khung_gio vào dang_tudong.json nên ô ⏰
+# trên web, đường API lẫn đường trình duyệt đều thấy cùng một bộ giờ.
+KHUNG_GIO_BO = (2, 3, 5, 7)
+KHUNG_GIO_TU, KHUNG_GIO_DEN = 7 * 60, 20 * 60
+
+
+def khung_gio_chia_deu(so_khung, tu: int = KHUNG_GIO_TU, den: int = KHUNG_GIO_DEN) -> list[str]:
+    """N khung chia đều từ `tu` tới `den` (phút trong ngày), làm tròn 5 phút → ["07:00", …].
+    Số khung không thuộc KHUNG_GIO_BO → []."""
+    try:
+        n = int(so_khung)
+    except (TypeError, ValueError):
+        return []
+    if n not in KHUNG_GIO_BO:
+        return []
+    buoc = (den - tu) / (n - 1)
+    out = []
+    for i in range(n):
+        phut = int(round((tu + i * buoc) / 5.0)) * 5
+        out.append(f"{phut // 60:02d}:{phut % 60:02d}")
+    return out
+
+
+def khung_gio_bo_hien_tai(khung=None) -> int | None:
+    """Bộ khung (2/3/5/7) mà khung_gio đang cài trùng khớp, hoặc None nếu là giờ gõ tay.
+    Không truyền → đọc dang_tudong.json."""
+    hien = khung_gio_text(load_settings().get("khung_gio") if khung is None else khung)
+    for n in KHUNG_GIO_BO:
+        if khung_gio_chia_deu(n) == hien:
+            return n
+    return None
 PRIVACY_LABELS = {
     "schedule": "Hẹn giờ (riêng tư tới giờ rồi tự công khai)",
     "public": "Công khai ngay",

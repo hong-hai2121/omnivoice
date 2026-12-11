@@ -20,6 +20,19 @@ export function episodeNumber(row) {
   return match ? Number(match[1]) : null;
 }
 
+// Slots per day the panel offers (10/12/2026): N times spread evenly from 07:00 to 20:00, so 2 → 07:00, 20:00;
+// 3 → 07:00, 13:30, 20:00; 5 → every 3 h 15; 7 → every 2 h 10. Chosen on the panel instead of editing JSON.
+export const SLOT_COUNTS = [2, 3, 5, 7];
+export function slotsForCount(count, from = 7 * 60, to = 20 * 60) {
+  count = Number(count);
+  if (!SLOT_COUNTS.includes(count)) return "";
+  const step = (to - from) / (count - 1);
+  return Array.from({ length: count }, (_, index) => {
+    const minutes = Math.round((from + index * step) / 5) * 5;
+    return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+  }).join(", ");
+}
+
 function slotsFrom(value) {
   const slots = new Set();
   for (const token of String(value || "").split(/[,;\s]+/).filter(Boolean)) {
@@ -36,10 +49,11 @@ function slotsFrom(value) {
    number, so a remade old episode (113) also lands in the future. Videos that are ready go
    first, scripts still waiting for their video after them. `posted` holds dated TikTok
    posts as { gio_dang, tieu_de }, including posts whose folder is already gone. */
-export function syncSchedule(rows, source, now = new Date(), posted = []) {
-  const result = { restored: 0, assigned: 0, changed: 0, anchor: "", anchorFrom: "", slots: "", notes: [] };
+export function syncSchedule(rows, source, now = new Date(), posted = [], slotsOverride = "") {
+  const result = { restored: 0, assigned: 0, changed: 0, anchor: "", anchorFrom: "", slots: "", slotsFrom: slotsOverride ? "panel" : "json", notes: [] };
   if (!Array.isArray(source?.muc) && !posted.length) return result;
-  source = { khung_gio: source?.khung_gio || "", muc: Array.isArray(source?.muc) ? source.muc : [] };
+  // `slotsOverride` ("07:00, 13:30, 20:00") is the panel's choice of daily slots and wins over the JSON's khung_gio.
+  source = { khung_gio: slotsOverride || source?.khung_gio || "", muc: Array.isArray(source?.muc) ? source.muc : [] };
   const before = JSON.stringify(rows);
   const earliest = +now + 20 * 60_000;
   const stale = value => !parseDate(value) || +parseDate(value) < earliest;

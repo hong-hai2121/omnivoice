@@ -482,6 +482,19 @@ def tat_dau_giay(s: dict) -> float:
     return round(max(0.0, phut) * 60, 3)
 
 
+def cat_dau_giay(s: dict) -> float:
+    """✂ Ô "bỏ N giây đầu video gốc" (khối ①, 11/12/2026, cùng cấp với 🔇) → số GIÂY theo video
+    gốc gửi cho video_chamlai_srt.py --cat-dau; ô tắt / số hỏng / 0 → 0 (không gửi cờ).
+    Rác → 5 (mặc định user chốt); kẹp 0…600."""
+    if not s.get("cat_dau"):
+        return 0.0
+    try:
+        giay = float(str(s.get("cat_dau_giay") or "5").replace(",", "."))
+    except ValueError:
+        giay = 5.0
+    return round(min(600.0, max(0.0, giay)), 3)
+
+
 def toc_ghep(s: dict) -> str:
     """⏩ Tăng tốc TỪNG ĐOẠN đã dựng ④ xong trước khi ghép (06/12/2026, user: đoạn làm chậm 0,8,
     dịch + gắn sub xong thì tăng 1,15 rồi mới ghép thành bản chính; ô chỉnh ở ✂ Video dài).
@@ -549,6 +562,13 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
             if giay and (not doan_k or doan_k[0] == 1):
                 argv += ["--tat-dau", f"{giay:g}"]
                 label += f" · 🔇 tắt tiếng gốc {giay / 60:g}' đầu"
+            # ✂ 11/12/2026 (user): BỎ N giây đầu video gốc trước khi làm video nền — cũng sau
+            # nhận diện (Whisper nghe trọn, SRT dời lên), cùng cấp với 🔇; mặc định 5 s.
+            # Lối cắt gốc trước: chỉ đoạn 1 có quãng đầu phim. Bản thử 3' đi qua ① nên cũng bị bỏ.
+            giay_cat = cat_dau_giay(s)
+            if giay_cat and (not doan_k or doan_k[0] == 1):
+                argv += ["--cat-dau", f"{giay_cat:g}"]
+                label += f" · ✂ bỏ {giay_cat:g}s đầu"
         elif k == "dich":
             argv = [_python(), "-u", str(BASE_DIR / "dich_srt.py"), f"{B}.srt",
                     "--batch-chars", str(s.get("batchchars", "1200"))]

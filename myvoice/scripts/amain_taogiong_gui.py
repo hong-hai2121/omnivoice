@@ -3004,6 +3004,7 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                 # đọc; không ghép clip videongang/. Không thấy video → ghép clip như cũ.
                 ngang_src_video = None
                 ngang_hinhdan = None
+                ngang_cat_dau = 0.0
                 if ngang_tu_nguon:
                     ngang_src_video, ly_do = _video_nguon_cho_ngang(
                         ngang_source_video, output_path.parent)
@@ -3016,10 +3017,14 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                             ngang_nguon_zoom, ngang_nguon_lat, ngang_hinhdan = vct.ap_dung_cho_tap(
                                 output_path.parent, ngang_nguon_zoom, ngang_nguon_lat, log=logging.info,
                                 video=ngang_src_video)
+                            # ✂ 11/12/2026: bỏ N giây đầu video nguồn trước khi làm video nền (mặc
+                            # định 5 s, riêng tập / 📌 mặc định ở khung 🎛) — cùng cấp với tắt tiếng gốc.
+                            ngang_cat_dau = vct.cat_dau_cho_tap(output_path.parent, log=logging.info)
                         except Exception as e:
                             logging.warning(f"⚠️ Không đọc được chỉnh trước riêng tập: {e}")
                         logging.info(f"🎞 Video ngang dùng VIDEO NGUỒN đã tải: {ngang_src_video.name} "
-                                     f"(tắt tiếng gốc, phóng to {int(ngang_nguon_zoom or 100)}%"
+                                     f"(tắt tiếng gốc" + (f", ✂ bỏ {ngang_cat_dau:g}s đầu" if ngang_cat_dau else "")
+                                     + f", phóng to {int(ngang_nguon_zoom or 100)}%"
                                      + (", ↔ lật ngang" if ngang_nguon_lat else "")
                                      + (f", 🏷 hình dán {ngang_hinhdan[0].name}" if ngang_hinhdan else "") + ").")
                     else:
@@ -3055,7 +3060,8 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                         source_flip=bool(ngang_nguon_lat),
                                         che_chu=bool(che_chu_trung),
                                         source_sticker=ngang_hinhdan,
-                                        intro=intro_path)
+                                        intro=intro_path,
+                                        source_cat_dau=ngang_cat_dau)
                 progress_var.set(100)
                 ngang_video_path = video_out
                 status_var.set(f"Xong! Video → {video_out}")
@@ -6887,9 +6893,22 @@ class App(tk.Tk):
         self.var_upload = tk.BooleanVar(value=self._pipe_settings.get("upload", False))
         ttk.Checkbutton(s3, text="⬆  Đăng YouTube sau khi dựng xong video",
                         variable=self.var_upload).grid(row=7, column=0, sticky="w", pady=(6, 0))
-        ttk.Label(s3, text=f"(tự hẹn giờ vào khung {upload_slots_text()} còn trống — "
-                           f"mỗi ngày {len(upload_slots_text().split(' & '))} tập; đổi giờ ở ô ⏰ trên web)",
-                  style="Hint.TLabel").grid(row=8, column=0, sticky="w", pady=(2, 0))
+        self.lbl_upload_slots = ttk.Label(s3, text=self._upload_slots_hint(), style="Hint.TLabel")
+        self.lbl_upload_slots.grid(row=8, column=0, sticky="w", pady=(2, 0))
+        # ⏰ Bộ khung giờ chia đều 7h–20h (10/12/2026, user: "làm 5 lựa chọn giống extension").
+        # Chọn là ghi thẳng khung_gio vào YOUTUBE/dang_tudong.json — nguồn duy nhất — nên ô ⏰
+        # trên web, đường API và đường trình duyệt (YouTube + TikTok) cùng thấy một bộ giờ.
+        # "Tự gõ" = giữ nguyên giờ đang có trong ô ⏰ web (tự chọn khi giờ hiện tại không
+        # trùng bộ nào).
+        ttk.Label(s3, text="⏰  Khung giờ mỗi ngày (chia đều 7h sáng → 20h tối):"
+                  ).grid(row=9, column=0, sticky="w", pady=(8, 0))
+        krow = ttk.Frame(s3)
+        krow.grid(row=10, column=0, sticky="w", pady=(2, 0))
+        self.var_khung_bo = tk.StringVar(value=self._khung_bo_hien_tai())
+        for val, text in (("tu", "Tự gõ ở ô ⏰ web"), ("2", "2 khung"), ("3", "3 khung"),
+                          ("5", "5 khung"), ("7", "7 khung")):
+            ttk.Radiobutton(krow, text=text, value=val, variable=self.var_khung_bo,
+                            command=self._chon_khung_bo).pack(side="left", padx=(0, 10))
 
         # TẮT MÁY / CHO MÁY NGỦ khi chạy xong — để chạy batch qua đêm. Một lần duy
         # nhất: xong là tự bỏ tick, khỏi lỡ tắt/ngủ ở lần chạy sau. Biến dùng chung
@@ -7149,6 +7168,52 @@ class App(tk.Tk):
         # thúc → chỗ duy nhất cần móc lệnh hẹn tắt máy.
         if not busy:
             self._maybe_schedule_shutdown()
+
+    # ── ⏰ Khung giờ đăng mỗi ngày ────────────────────────────────────────────
+    @staticmethod
+    def _upload_slots_hint() -> str:
+        txt = upload_slots_text()
+        return (f"(tự hẹn giờ vào khung {txt} còn trống — mỗi ngày {len(txt.split(' & '))} tập; "
+                f"đổi ở ô ⏰ trên web hoặc chọn bộ bên dưới)")
+
+    @staticmethod
+    def _khung_bo_hien_tai() -> str:
+        """Bộ khung (2/3/5/7) đang cài trong dang_tudong.json, hoặc "tu" nếu là giờ gõ tay."""
+        try:
+            _ensure_youtube_path()
+            import dang_tap_youtube as up
+            n = up.khung_gio_bo_hien_tai()
+            return str(n) if n else "tu"
+        except Exception:
+            return "tu"
+
+    def _chon_khung_bo(self):
+        """Ô chọn bộ khung giờ: ghi khung_gio chia đều 7h–20h vào dang_tudong.json rồi cập nhật
+        chữ gợi ý + nút ⑥. "Tự gõ" không đổi gì (giữ giờ đang có ở ô ⏰ web)."""
+        val = self.var_khung_bo.get()
+        if val != "tu":
+            try:
+                _ensure_youtube_path()
+                import dang_tap_youtube as up
+                khung = up.khung_gio_chia_deu(val)
+                if not khung:
+                    raise ValueError(f"bộ {val} không hợp lệ")
+                up.save_settings({"khung_gio": khung})
+                logging.info(f"⏰ Khung giờ đăng mỗi ngày: {len(khung)} khung — {' & '.join(khung)} "
+                             "(đã ghi YOUTUBE/dang_tudong.json; web, YouTube và TikTok dùng chung).")
+            except Exception as e:
+                logging.warning(f"Không lưu được khung giờ đăng: {e}")
+                self.var_khung_bo.set(self._khung_bo_hien_tai())
+        self._refresh_upload_slots_text()
+
+    def _refresh_upload_slots_text(self):
+        txt = upload_slots_text()
+        lbl = getattr(self, "lbl_upload_slots", None)
+        if lbl is not None and lbl.winfo_exists():
+            lbl.config(text=self._upload_slots_hint())
+        btn = getattr(self, "recog_upload_btn", None)
+        if btn is not None and btn.winfo_exists():
+            btn.config(text=f"⬆  ⑥  Đăng YouTube (hẹn {txt})")
 
     def _save_pipe_settings(self):
         """Lưu cài đặt quy trình hiện tại (auto + model/tốc độ) cho lần sau."""
