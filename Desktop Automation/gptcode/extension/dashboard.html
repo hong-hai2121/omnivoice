@@ -46,16 +46,17 @@
         <label class="check"><input id="auto-scan" type="checkbox" checked>Tự cập nhật</label>
         <button id="scan" title="Chỉ quét thư mục, không mở TikTok"><i data-lucide="folder-search"></i>Quét thư mục</button>
       </div>
-      <fieldset id="slot-count" class="slot-count" title="Số lần đăng mỗi ngày; giờ chia đều từ 7h sáng tới 20h tối. Chỉ xếp lại video chưa đăng và chưa sửa giờ tay.">
-        <legend>Khung giờ mỗi ngày (chia đều 7h–20h)</legend>
-        <label class="check"><input type="radio" name="slot-count" value="json" checked>Theo danh_sach.json</label>
-        <label class="check"><input type="radio" name="slot-count" value="2">2 khung · 7h, 20h</label>
-        <label class="check"><input type="radio" name="slot-count" value="3">3 khung · 7h, 13h30, 20h</label>
-        <label class="check"><input type="radio" name="slot-count" value="5">5 khung · 7h, 10h15, 13h30, 16h45, 20h</label>
-        <label class="check"><input type="radio" name="slot-count" value="7">7 khung · 7h, 9h10, 11h20, 13h30, 15h40, 17h50, 20h</label>
-      </fieldset>
-      <div class="sync-status"><p id="scan-status" role="status"></p><p id="schedule-status" role="status"></p></div>
+      <div class="sync-status"><p id="scan-status" role="status"></p></div>
       </details>
+      <fieldset id="slot-count" class="slot-count" title="Số lần đăng mỗi ngày; giờ chia đều từ 8h sáng tới 22h tối. Ngày nào còn trống khung thì xếp bù trước rồi mới sang ngày sau. Chỉ xếp lại video chưa đăng và chưa sửa giờ tay.">
+        <legend>Khung giờ mỗi ngày (chia đều 8h–22h, xếp bù chỗ trống trước)</legend>
+        <label class="check"><input type="radio" name="slot-count" value="json" checked>Theo danh_sach.json</label>
+        <label class="check"><input type="radio" name="slot-count" value="2">2 khung · 8h, 22h</label>
+        <label class="check"><input type="radio" name="slot-count" value="3">3 khung · 8h, 15h, 22h</label>
+        <label class="check"><input type="radio" name="slot-count" value="5">5 khung · 8h, 11h30, 15h, 18h30, 22h</label>
+        <label class="check"><input type="radio" name="slot-count" value="7">7 khung · 8h, 10h20, 12h40, 15h, 17h20, 19h40, 22h</label>
+        <p id="schedule-status" role="status"></p>
+      </fieldset>
       <div class="list-toolbar">
         <label class="search"><i data-lucide="search"></i><input id="search" type="search" placeholder="Tìm tập, tiêu đề, tên file..." aria-label="Tìm video"></label>
         <select id="status-filter" aria-label="Lọc trạng thái"><option value="all">Tất cả trạng thái</option><option value="waiting">Chờ</option><option value="novideo">Chưa có video</option><option value="scheduled">Có lịch</option><option value="running">Đang xử lý</option><option value="review">Cần kiểm tra</option><option value="error">Lỗi</option><option value="done">Đã xử lý</option></select>

@@ -27,7 +27,7 @@ let checkedIds = [];
 let scanBusy = false, variantBusy = false, initialized = false, ignoredFolders = [];
 let scheduleSource = null, tiktokList = null;
 // Full by default (10/12/2026: a Full file over an hour is skipped, no swap to the half video).
-// `slots`: "json" keeps khung_gio from danh_sach.json; "2" | "3" | "5" | "7" spreads that many daily slots over 07:00–20:00.
+// `slots`: "json" keeps khung_gio from danh_sach.json; "2" | "3" | "5" | "7" spreads that many daily slots over 08:00–22:00.
 let scanSettings = { auto: true, kind: "dai", hashtags: "#truyenaudio #truyenfull #audio #fyp", kindByUser: false, slots: "json" };
 const slotRadio = () => document.querySelector('input[name="slot-count"]:checked')?.value || "json";
 const showSlotRadio = () => { for (const input of document.querySelectorAll('input[name="slot-count"]')) input.checked = input.value === String(scanSettings.slots || "json"); };
@@ -74,6 +74,7 @@ function setBusy(value) {
   for (const id of ["prepare", "fill"]) { $(id).disabled = !!reason; $(id).title = reason; }
   $("action-state").classList.toggle("blocked", !!reason);
   $("fill").disabled ||= checkedIds.length !== 1;
+  if (!reason && checkedIds.length !== 1) $("fill").title = `Điền tiếp chỉ làm một video (đang tích ${checkedIds.length} dòng): bỏ tích còn một dòng, hoặc dùng Nạp & điền với Bấm Đăng / Lên lịch để chạy hàng đợi.`;
   $("check-posts").disabled = locked || !checkedIds.length;
   const tooLong = checked.filter(row => videoDuration(row) > TIKTOK_MAX_SECONDS).length;
   const skipped = checked.length - runnable.length - tooLong;
@@ -181,13 +182,29 @@ function render() {
   $("select-all").indeterminate = !$("select-all").checked && visible.some(row => checkedIds.includes(row.id));
   icons(); setBusy(busy);
 }
+const STUDIO_PATH = /\/(tiktokstudio\/(upload|content)|creator-center\/upload)\/?$/;
+// TikTok tabs that are open but not on the upload / content page: named in the error so the user knows where to go.
+let otherTikTokTabs = [];
 async function refreshTabs() {
   const previous = $("tab").value;
-  const tabs = (await chrome.tabs.query({})).filter(tab => isTikTok(tab.url) && /\/(tiktokstudio\/(upload|content)|creator-center\/upload)\/?$/.test(new URL(tab.url).pathname));
+  const tiktok = (await chrome.tabs.query({})).filter(tab => isTikTok(tab.url));
+  const tabs = tiktok.filter(tab => STUDIO_PATH.test(new URL(tab.url).pathname));
+  otherTikTokTabs = tiktok.filter(tab => !tabs.includes(tab));
   $("tab").replaceChildren();
   for (const tab of tabs) $("tab").add(new Option(`${tab.title} (#${tab.id})`, tab.id));
   if (tabs.some(tab => String(tab.id) === previous)) $("tab").value = previous;
-  $("connection-status").textContent = tabs.length ? tabs.length + " tab Studio" : "Chưa có tab Studio";
+  $("connection-status").textContent = tabs.length ? tabs.length + " tab Studio" : otherTikTokTabs.length ? "Tab TikTok chưa ở trang Tải lên / Nội dung" : "Chưa có tab Studio";
+  return tabs;
+}
+// Opening or navigating a TikTok tab after the panel is up must fill the box without pressing refresh.
+let tabRefreshTimer = 0;
+function scheduleTabRefresh() { clearTimeout(tabRefreshTimer); tabRefreshTimer = setTimeout(() => refreshTabs().catch(() => {}), 300); }
+chrome.tabs.onUpdated.addListener((id, info) => { if (info.url || info.status === "complete" || info.title) scheduleTabRefresh(); });
+chrome.tabs.onRemoved.addListener(scheduleTabRefresh);
+function noStudioTabMessage(type) {
+  const where = type === "checkPosts" ? "trang Nội dung (tiktok.com/tiktokstudio/content)" : "trang Tải lên hoặc Nội dung của TikTok Studio";
+  const open = otherTikTokTabs.length ? `Có ${otherTikTokTabs.length} tab TikTok nhưng đang ở trang khác (${otherTikTokTabs.map(tab => new URL(tab.url).pathname).join(", ")}). ` : "";
+  return `Chưa thấy ${where} trong profile này. ${open}Bấm «Mở Studio» ở đầu bảng (hoặc chuyển tab TikTok sang trang đó) rồi chạy lại.`;
 }
 function progress(value, restored = false) {
   if (!value) return;
@@ -205,7 +222,9 @@ function progress(value, restored = false) {
 }
 async function execute(type) {
   if (busy || variantBusy) return;
-  if (!$("tab").value) throw new Error("Mở tab TikTok Studio trong profile này.");
+  // The box may be stale (tab opened after the panel): look again before refusing.
+  if (!$("tab").value) await refreshTabs();
+  if (!$("tab").value) throw new Error(noStudioTabMessage(type));
   if (!["inspect", "checkPosts"].includes(type) && checkedIds.length !== 1 && !(type === "prepare" && $("publish").checked && checkedIds.length)) throw new Error("Chạy nhiều video cần bật Bấm Đăng / Lên lịch.");
   const row = rows.find(item => item.id === checkedIds[0]);
   if (type !== "inspect" && !row) throw new Error("Chọn một video.");
@@ -266,10 +285,10 @@ async function execute(type) {
 }
 function updateSchedule() {
   const result = syncSchedule(rows, scheduleSource, new Date(), postAnchors(tiktokList), slotsForCount(scanSettings.slots));
-  $("schedule-status").textContent = result.anchor
-    ? `Mốc cuối: ${result.anchor.replace("T", " ")} · Khung giờ: ${result.slots}${result.slotsFrom === "panel" ? ` (${scanSettings.slots} khung chọn trên bảng)` : ""} · Mốc lấy từ ${result.anchorFrom === "tiktok" ? "lịch trên TikTok" : "danh_sach.json"}`
+  $("schedule-status").textContent = result.slots
+    ? `Khung giờ: ${result.slots}${result.slotsFrom === "panel" ? ` (${scanSettings.slots} khung chọn trên bảng)` : ""} · xếp bù chỗ trống từ hôm nay${result.anchor ? ` · Mốc cuối: ${result.anchor.replace("T", " ")} (${result.anchorFrom === "tiktok" ? "lịch trên TikTok" : "danh_sach.json"})` : ""}`
     : (result.notes[0] || "Chưa đọc lịch từ danh_sach.json.");
-  if (result.anchor && result.notes.length) $("schedule-status").textContent += " · " + result.notes.join("; ");
+  if (result.slots && result.notes.length) $("schedule-status").textContent += " · " + result.notes.join("; ");
   return result;
 }
 // Chrome starts chay_quet.py itself once cai_bo_quet.bat registered it; no window to keep open.
@@ -310,7 +329,8 @@ async function fetchScan(kind) {
 }
 async function readTikTokPosts() {
   const windowId = (await chrome.windows.getCurrent().catch(() => null))?.id;
-  const targets = rows.map(row => ({ title: row.tieu_de, episode: episodeNumber(row) })).filter(item => item.title.trim());
+  // `date`: the planned time tells the reader how far down TikTok's date-sorted list the post can be.
+  const targets = rows.map(row => ({ title: row.tieu_de, episode: episodeNumber(row), date: row.gio_dang || "" })).filter(item => item.title.trim());
   const response = await chrome.runtime.sendMessage({ type: "readPosts", windowId, targets });
   if (!response?.ok) throw new Error(response?.error || "Mất kết nối extension.");
   return response.list;

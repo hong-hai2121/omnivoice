@@ -17,6 +17,11 @@ ffmpeg, tự thử lại khi rớt mạng — toàn việc app đã làm tốt, 
   Video không có đúng mức đó thì lấy mức gần nhất KHÔNG VƯỢT yêu cầu (chon_muc).
 - App chưa mở thì tự mở (pythonw trong .venv của app) rồi đợi MCP lên.
 - File --out đã có thì bỏ qua, coi như xong — chạy lại vô hại.
+- --toi-da-phut N (11/12/2026, user yêu cầu: "video nào 2h không chạy, bỏ qua"): app báo
+  thời lượng ngay lúc phân tích link (episodes[].duration, giây) → video dài hơn N phút thì
+  KHÔNG tải, thoát mã 4; hàng đợi myvoice coi là "bỏ qua tập này", sang tập sau. Tập 241
+  (BV1Znnr6aEJa) dài 4 giờ, 3 GB, 4673 câu — tải và nhận diện xong rồi mới thấy. 0 = không
+  giới hạn (mặc định — myvideo gọi không kèm cờ này thì y như cũ).
 - Đợt tải xong, hàng đợi myvoice gọi `--dong-app` (08/11/2026, user yêu cầu): đóng app
   NẾU chính script này đã mở nó (dấu PID ở %TEMP%\\omnivoice_bili23_tu_mo.json); app
   người dùng mở sẵn từ trước, hay PID đã thành tiến trình khác, thì để nguyên.
@@ -75,7 +80,8 @@ class ThatBai(Exception):
     """Lỗi có lời giải thích sẵn cho người dùng — in ra rồi exit theo LOẠI lỗi (09/12/2026):
     "link" (video đã xoá/sai mã/chỉ hội viên → mã 2: đổi link), "app" (app Bili23 không
     chạy / token / MCP tắt → mã 3: sửa app rồi chạy lại, link vẫn tốt), "khac" (tải dở,
-    hết giờ… → mã 1). Trước đây mọi lỗi đều mã 1 nên hàng đợi myvoice gọi lỗi token là
+    hết giờ… → mã 1), "dai" (video dài hơn --toi-da-phut → mã 4: KHÔNG lỗi, chủ ý bỏ qua tập
+    này, 11/12/2026). Trước đây mọi lỗi đều mã 1 nên hàng đợi myvoice gọi lỗi token là
     "link đã xoá" và bỏ luôn việc của tập."""
 
     def __init__(self, msg: str, loai: str = "khac"):
@@ -83,7 +89,7 @@ class ThatBai(Exception):
         self.loai = loai if loai in MA_THOAT else "khac"
 
 
-MA_THOAT = {"khac": 1, "link": 2, "app": 3}
+MA_THOAT = {"khac": 1, "link": 2, "app": 3, "dai": 4}
 DPAPI_PREFIX = "dpapi:v1:"
 # Entropy của Bili23 (src/util/common/secret/dpapi.py) — bản app từ 12/2026 mã hoá mcp_token
 # bằng DPAPI của Windows; không có đúng chuỗi này thì CryptUnprotectData không mở được.
@@ -376,6 +382,29 @@ def chon_tap(kq: dict) -> tuple[str, str]:
                   "Bilibili rồi copy link có ?p=…).", loai="link")
 
 
+def thoi_luong_giay(kq: dict, ep_id: str) -> float:
+    """Thời lượng (giây) của tập `ep_id` theo kết quả parse_url — app không báo thì 0."""
+    for e in kq.get("episodes") or []:
+        if e.get("episode_id") == ep_id:
+            try:
+                return max(0.0, float(e.get("duration") or 0))
+            except (TypeError, ValueError):
+                return 0.0
+    return 0.0
+
+
+def kiem_thoi_luong(kq: dict, ep_id: str, toi_da_phut: float) -> float:
+    """Video dài hơn `toi_da_phut` phút → ThatBai loại "dai" (mã 4) TRƯỚC khi tải; trả về
+    thời lượng (giây) để in. toi_da_phut ≤ 0 = không giới hạn. App không báo thời lượng
+    thì không chặn ở đây — runner myvoice còn đo lại file bằng ffprobe sau khi tải."""
+    giay = thoi_luong_giay(kq, ep_id)
+    if toi_da_phut > 0 and giay > toi_da_phut * 60:
+        raise ThatBai(f"Video dài {giay / 60:.0f} phút, quá giới hạn {toi_da_phut:g} phút "
+                      "— KHÔNG tải, bỏ qua tập này (đổi giới hạn ở ô “Bỏ qua video dài hơn” "
+                      "nếu vẫn muốn làm).", loai="dai")
+    return giay
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Tải video Bilibili qua app Bili23 Downloader (MCP).")
     ap.add_argument("url", nargs="?", help="Link bilibili.com / b23.tv (hoặc mã BV/av trần)")
@@ -392,6 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--chat-luong", default="auto",
                     help="Mức video: auto (mặc định = cao nhất tải được), 1080P, 720P, "
                          "480P, 360P… — chỉ cần tiếng thì 360P là đủ")
+    ap.add_argument("--toi-da-phut", type=float, default=0,
+                    help="Video dài hơn bấy nhiêu phút thì KHÔNG tải, thoát mã 4 (bỏ qua tập). "
+                         "0 = không giới hạn (mặc định)")
     args = ap.parse_args(argv)
     if args.dong_app:
         print(dong_app_neu_tu_mo(), flush=True)
@@ -428,6 +460,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"🎬 {tieu_de or '(không rõ tiêu đề)'}"
           + (f"\n🏷 Chất lượng video đang có: {', '.join(map(str, chat_luong))}"
              if chat_luong else ""), flush=True)
+    # Chặn video quá dài NGAY ĐÂY — trước khi tốn hàng GB tải về (mã 4, không phải lỗi).
+    giay = kiem_thoi_luong(kq, ep_id, args.toi_da_phut)
+    if giay:
+        print(f"⏱ Thời lượng: {giay / 60:.0f} phút"
+              + (f" (giới hạn {args.toi_da_phut:g} phút)" if args.toi_da_phut > 0 else ""),
+              flush=True)
     if args.chi_phan_tich:
         print(json.dumps(kq, ensure_ascii=False, indent=2))
         return 0
@@ -501,6 +539,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except ThatBai as e:
         print(f"❌ {e}", flush=True)
-        sys.exit(MA_THOAT[e.loai])        # 2 = tại link · 3 = tại app Bili23 · 1 = khác
+        sys.exit(MA_THOAT[e.loai])        # 2 = tại link · 3 = tại app Bili23 · 4 = quá dài · 1 = khác
     except KeyboardInterrupt:
         sys.exit(130)

@@ -15,7 +15,13 @@ let scannedRows = [];
 let scannedSchedule = null;
 let scannedInventory = {};
 const tomorrow = new Date(Date.now() + 86400_000);
-const date = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+const dayOf = value => `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+const today = dayOf(new Date()), date = dayOf(tomorrow);
+// Schedules fill free slots from "now": pin the dashboard clock to noon today so the expected slots do not depend on the test's start time.
+const pinNoon = async () => {
+  const time = new Date(today + "T12:00");
+  try { await dashboard.clock.install({ time }); } catch { await dashboard.clock.setSystemTime(time); }
+};
 const fixture = `<!doctype html><html><body>
   <input type="file" accept="video/mp4">
   <div contenteditable="true" role="textbox" aria-label="Description" style="width:500px;height:90px;border:1px solid"></div>
@@ -215,52 +221,51 @@ test("dashboard auto-scans on open and refreshes periodically without duplicates
   await dashboard.clock.fastForward(30_000);
   assert.equal(await dashboard.locator("#rows tr").count(), 3);
 });
-test("dashboard restores JSON and fills following dates, then reflows after a manual change", async () => {
+test("dashboard restores JSON and fills the free slots from now, then reflows after a manual change", async () => {
   await dashboard.evaluate(() => chrome.storage.local.clear());
+  await pinNoon();
   scannedRows = [124, 125, 126].map(n => ({ video: `D:\\episodes\\A${n}\\[Full] video.mp4`, hashtag: `#MimiAudioSo${n}`, tieu_de: `Video ${n}` }));
   scannedSchedule = { khung_gio: "08:00, 20:00", muc: [{ ...scannedRows[0], gio_dang: date + "T20:00" }] };
   await dashboard.reload();
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 3);
   const times = dashboard.locator('#rows input[type="datetime-local"]');
   assert.equal(await times.nth(0).inputValue(), date + "T20:00");
-  const expected = new Date(date + "T08:00"); expected.setDate(expected.getDate() + 1);
-  const nextDay = `${expected.getFullYear()}-${String(expected.getMonth() + 1).padStart(2, "0")}-${String(expected.getDate()).padStart(2, "0")}`;
-  assert.equal(await times.nth(1).inputValue(), nextDay + "T08:00");
-  assert.equal(await times.nth(2).inputValue(), nextDay + "T20:00");
+  const nextDay = dayOf(new Date(+tomorrow + 86400_000));
+  // Tonight and tomorrow morning are free before the JSON anchor (tomorrow 20:00) and are used first.
+  assert.equal(await times.nth(1).inputValue(), today + "T20:00");
+  assert.equal(await times.nth(2).inputValue(), date + "T08:00");
   await times.nth(1).fill(nextDay + "T20:00");
   await times.nth(1).dispatchEvent("change");
-  const later = new Date(expected); later.setDate(later.getDate() + 1);
-  const laterDay = `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, "0")}-${String(later.getDate()).padStart(2, "0")}`;
-  assert.equal(await times.nth(2).inputValue(), laterDay + "T08:00");
+  assert.equal(await times.nth(2).inputValue(), today + "T20:00", "the freed slot is taken by the next video");
   await dashboard.reload();
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 3);
   assert.equal(await times.nth(1).inputValue(), nextDay + "T20:00");
 });
-test("the slot-count radios spread auto-scheduled videos over 07:00-20:00, keep manual times and persist", async () => {
+test("the slot-count radios spread auto-scheduled videos over 08:00-22:00, fill gaps first, keep manual times and persist", async () => {
   await dashboard.evaluate(() => chrome.storage.local.clear());
+  await pinNoon();
   scannedRows = [124, 125, 126, 127].map(n => ({ video: `D:\\episodes\\A${n}\\[Full] video.mp4`, hashtag: `#MimiAudioSo${n}`, tieu_de: `Video ${n}` }));
   scannedSchedule = { khung_gio: "08:00, 20:00", muc: [{ ...scannedRows[0], gio_dang: date + "T20:00" }] };
   await dashboard.reload();
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 4);
   const times = dashboard.locator('#rows input[type="datetime-local"]');
-  const expected = new Date(date + "T08:00"); expected.setDate(expected.getDate() + 1);
-  const nextDay = `${expected.getFullYear()}-${String(expected.getMonth() + 1).padStart(2, "0")}-${String(expected.getDate()).padStart(2, "0")}`;
   assert.equal(await dashboard.locator('input[name="slot-count"]:checked').inputValue(), "json");
-  // A manual time later than the JSON anchor becomes the anchor; the generated slots follow it.
+  assert.equal(await times.nth(1).inputValue(), today + "T20:00");
   await times.nth(3).fill(date + "T21:00");
   await times.nth(3).dispatchEvent("change");
   await dashboard.locator('input[name="slot-count"][value="5"]').check();
-  assert.equal(await times.nth(1).inputValue(), nextDay + "T07:00");
-  assert.equal(await times.nth(2).inputValue(), nextDay + "T10:15");
+  // From noon today the free 5-slot times are 15:00 and 18:30 today; they come before any later day.
+  assert.equal(await times.nth(1).inputValue(), today + "T15:00");
+  assert.equal(await times.nth(2).inputValue(), today + "T18:30");
   assert.equal(await times.nth(3).inputValue(), date + "T21:00", "a manual time is kept");
-  assert.match(await dashboard.locator("#schedule-status").innerText(), /07:00, 10:15, 13:30, 16:45, 20:00 \(5 khung chọn trên bảng\)/);
+  assert.match(await dashboard.locator("#schedule-status").innerText(), /08:00, 11:30, 15:00, 18:30, 22:00 \(5 khung chọn trên bảng\)/);
   await dashboard.waitForFunction(() => chrome.storage.local.get("scanSettings").then(saved => saved.scanSettings?.slots === "5"));
   await dashboard.reload();
   await dashboard.waitForFunction(() => document.querySelectorAll("#rows tr").length === 4);
   assert.equal(await dashboard.locator('input[name="slot-count"]:checked').inputValue(), "5");
-  assert.equal(await times.nth(2).inputValue(), nextDay + "T10:15");
+  assert.equal(await times.nth(2).inputValue(), today + "T18:30");
   await dashboard.locator('input[name="slot-count"][value="json"]').check();
-  assert.equal(await times.nth(1).inputValue(), nextDay + "T08:00");
+  assert.equal(await times.nth(1).inputValue(), today + "T20:00");
   await dashboard.setViewportSize({ width: 1440, height: 960 });
   await dashboard.screenshot({ path: path.join(root, "test-results", "slot-count.png") });
 });
@@ -360,4 +365,23 @@ test("a successful scan removes deleted folders and persists the remaining selec
   await dashboard.locator('#scan').click();
   await dashboard.waitForFunction(() => !document.querySelector('#scan').disabled);
   assert.equal(await dashboard.locator('#rows tr').count(), 1);
+});
+
+test("the Studio tab box follows tabs opened or moved after the panel, and the error names the missing page", async () => {
+  // A content tab opened later shows up without pressing refresh.
+  const content = await context.newPage(); await content.goto("https://www.tiktok.com/tiktokstudio/content");
+  await dashboard.waitForFunction(() => document.querySelectorAll("#tab option").length === 2);
+  await content.close();
+  await dashboard.waitForFunction(() => document.querySelectorAll("#tab option").length === 1);
+  // The only Studio tab moved to another TikTok page: the box empties and the button says where to go.
+  await tab.goto("https://www.tiktok.com/tiktokstudio/analytics");
+  await dashboard.waitForFunction(() => document.querySelectorAll("#tab option").length === 0);
+  assert.match(await dashboard.locator("#connection-status").innerText(), /chưa ở trang Tải lên/);
+  await dashboard.locator("#inspect").click();
+  const error = await dashboard.locator("#operation-error").innerText();
+  assert.match(error, /Chưa thấy trang Tải lên hoặc Nội dung/);
+  assert.match(error, /\/tiktokstudio\/analytics/);
+  assert.match(error, /Mở Studio/);
+  await tab.goto("https://www.tiktok.com/tiktokstudio/upload");
+  await dashboard.waitForFunction(() => document.querySelectorAll("#tab option").length === 1 && document.querySelector("#tab").value !== "");
 });

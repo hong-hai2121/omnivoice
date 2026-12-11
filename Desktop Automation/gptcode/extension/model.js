@@ -3,7 +3,7 @@
 // Service Worker ScriptCache until the extension is reloaded, while the panel page and the manifest
 // version are read fresh from disk: on 10/12/2026 the panel showed v0.6.12 while the worker still ran
 // the 24/10 19:19 build. The panel compares its BUILD with the worker's and warns when they differ.
-export const BUILD = '2026-12-10 22:00';
+export const BUILD = '2026-12-11 22:05';
 export const TIKTOK_UPLOAD_URL = 'https://www.tiktok.com/tiktokstudio/upload?from=creator_center&tab=video';
 export const TIKTOK_CONTENT_URL = 'https://www.tiktok.com/tiktokstudio/content';
 export const NO_VIDEO = "chưa có video";

@@ -40,6 +40,33 @@ function contentPage(posts, delay = 0, layout = 'hooked') {
   };
   return `<html><head><meta charset="utf-8"></head><body><script>setTimeout(()=>(${render.toString()})(${JSON.stringify(posts)}, ${JSON.stringify(layout)}), ${delay});</script></body></html>`;
 }
+/* Virtualized like TikTok's real table: a 300 px scroller shows three rows; only rows near the viewport exist. */
+function virtualContentPage(posts) {
+  return `<html><head><meta charset="utf-8"></head><body style="margin:0"><button id="unrelated">Đăng</button>
+  <div id="scroller" style="height:300px;overflow:auto"><div data-tt="components_PostTable_Container" style="position:relative"></div></div>
+  <script>
+    window.contentClicks = 0; document.querySelector('#unrelated').onclick = () => window.contentClicks++;
+    const posts = ${JSON.stringify(posts)};
+    const table = document.querySelector('[data-tt="components_PostTable_Container"]'), scroller = document.getElementById('scroller');
+    function draw() {
+      table.style.height = posts.length * 100 + 'px'; table.replaceChildren();
+      posts.forEach((post, index) => {
+        if (index * 100 < scroller.scrollTop - 100 || index * 100 > scroller.scrollTop + 300) return;
+        const row = document.createElement('div'); row.dataset.tt = 'components_PostTable_Absolute';
+        row.style.cssText = 'position:absolute;left:0;right:0;height:90px;top:' + index * 100 + 'px';
+        row.innerHTML = '<div data-tt="components_PostInfoCell_Container"><a data-tt="components_PostInfoCell_a"></a></div><span data-tt="components_PublishStageLabel_TUXText"></span>';
+        row.querySelector('a').href = post.url; row.querySelector('a').textContent = post.caption;
+        const label = row.querySelector('span'); label.textContent = post.stage;
+        for (const name of post.icons) { const icon = document.createElement('span'); icon.dataset.icon = name; label.prepend(icon); }
+        table.append(row);
+      });
+    }
+    scroller.addEventListener('scroll', draw); setTimeout(draw, 400);
+  </script></body></html>`;
+}
+// Seven later-scheduled posts above the one looked for, as after a schedule that filled an earlier free slot.
+const fillers = () => Array.from({ length: 7 }, (_, index) => ({ ...sample, id: String(900 + index), url: `/@hh129124/video/${900 + index}`,
+  caption: title123.replace('123', String(300 + index)) + ' #fyp' }));
 const upload = `<input type="file" accept="video/mp4"><div contenteditable="true" role="textbox" aria-label="Description" style="width:300px;height:80px"></div>
   <label><input type="checkbox" checked id="schedule">Schedule</label><input type="date" aria-label="Date"><input type="time" aria-label="Time">
   <div class="info-progress success" style="height:4px;width:100%"></div><button id="publish">Schedule</button>
@@ -211,15 +238,26 @@ test('SPA redirect confirms a published video, keeping its full title evidence',
   const receipt = await dashboard.evaluate(async () => Object.values((await chrome.storage.local.get('submissions')).submissions)[0]);
   assert.equal(receipt.state, 'success'); assert.equal(receipt.postEvidence.kind, 'published');
 });
-test('unmatched content remains uncertain and stop cancels verification without another click', async () => {
+test('a title not found after reading the whole content list still counts as posted, without evidence or another click', async () => {
   contentBody = contentPage([{ ...sample, caption: title123, stage: displayedDate }]);
+  const result = await message(job()); assert.equal(result.ok, true, result.error);
+  const saved = await dashboard.evaluate(async () => chrome.storage.local.get(['submissions', 'rowResults', 'progress']));
+  const receipt = saved.submissions[episodeKey(video)];
+  assert.equal(receipt.state, 'success'); assert.equal(receipt.postEvidence, undefined);
+  assert.match(receipt.redirected.note, /Chưa đối chiếu được tiêu đề trong 1 bài đã đọc/);
+  assert.equal(saved.rowResults['124'].trang_thai, 'done');
+  assert.match(saved.progress.log.at(-1), /TikTok đã chuyển sang Nội dung: tính là xong/);
+  assert.equal(await tab.evaluate(() => window.contentClicks), 0);
+});
+test('a content list that never renders keeps the receipt uncertain until stop cancels without another click', async () => {
+  contentBody = contentPage([{ ...sample, caption: title123, stage: displayedDate }], 120_000);
   const running = message(job());
   try {
     await expect.poll(() => dashboard.evaluate(async () => (await chrome.storage.local.get('progress')).progress?.log.at(-1)?.includes('Đã chuyển sang Nội dung'))).toBe(true);
     const receipt = await dashboard.evaluate(async () => Object.values((await chrome.storage.local.get('submissions')).submissions)[0]);
     assert.equal(receipt.state, 'uncertain'); assert.equal(receipt.postEvidence, undefined);
     await message({ type: 'stop' }); const result = await running; assert.equal(result.ok, false);
-    assert.equal(await tab.evaluate(() => window.contentClicks), 0);
+    assert.equal(await tab.evaluate(() => window.contentClicks ?? 0), 0); // the list (and its counter) never rendered
   } finally { await message({ type: 'stop' }); await running; }
 });
 test('upload iframe navigation can destroy the old editor context before content verification', async () => {
@@ -317,4 +355,24 @@ test('manual content check updates only selected matches and never clicks or req
     await mkdir(path.join(root, 'test-results'), { recursive: true });
     await dashboard.screenshot({ path: path.join(root, 'test-results', name + '.png'), fullPage: true });
   }
+});
+test('a scheduled post listed below the first screen is found by scrolling the content table', async () => {
+  contentBody = virtualContentPage([...fillers(), { ...sample, stage: displayedDate }]);
+  const result = await message(job()); assert.equal(result.ok, true, result.error);
+  const saved = await dashboard.evaluate(async () => chrome.storage.local.get(['submissions', 'rowResults']));
+  const receipt = saved.submissions[episodeKey(video)];
+  assert.equal(receipt.state, 'success'); assert.equal(receipt.postEvidence.id, sample.id); assert.equal(receipt.postEvidence.kind, 'scheduled');
+  assert.equal(saved.rowResults['124'].trang_thai, 'done');
+  assert.equal(await tab.evaluate(() => window.contentClicks), 0);
+});
+test('Kiểm tra bài đăng scrolls the content table for titles below the first screen', async () => {
+  contentBody = virtualContentPage([...fillers(), sample]);
+  await tab.goto('https://www.tiktok.com/tiktokstudio/content');
+  const checked = await message({ type: 'checkPosts', tabId, rows: [{ ...job().row, trang_thai: 'error' }, { ...job().row, id: 'none', tieu_de: 'Không có bài này', video: 'D:\\none\\x.mp4' }] });
+  assert.equal(checked.ok, true, checked.error);
+  assert.equal(checked.results[0].state, 'matched'); assert.equal(checked.results[1].state, 'missing');
+  const saved = await dashboard.evaluate(async () => chrome.storage.local.get(['rowResults', 'progress']));
+  assert.equal(saved.rowResults['124'].trang_thai, 'done'); assert.equal(saved.rowResults.none.trang_thai, 'review');
+  assert.match(saved.progress.log[0], /8 bài đã đọc \(cuộn hết danh sách\)/);
+  assert.equal(await tab.evaluate(() => window.contentClicks), 0);
 });

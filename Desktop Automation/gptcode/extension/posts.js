@@ -40,6 +40,9 @@ export function applyPostList(rows, list, now = new Date()) {
   });
   const numbers = posts.map(post => post.episode).filter(value => value !== null);
   const oldest = numbers.length ? Math.min(...numbers) : null;
+  // The list is sorted by date, newest first: a planned time at or below the oldest one read was never reached.
+  const dates = posts.map(post => post.date).filter(Boolean);
+  const oldestDate = dates.length ? dates.reduce((a, b) => a < b ? a : b) : '';
   const checkedAt = list.readAt || new Date(now).toISOString();
   for (const row of rows) {
     if (statusGroup(row) === 'running') continue;
@@ -69,7 +72,7 @@ export function applyPostList(rows, list, now = new Date()) {
       row.statusOrigin = 'tiktok';
       result.review++;
       result.verdicts[row.id] = 'review';
-    } else if (!list.complete && episode !== null && oldest !== null && episode < oldest) {
+    } else if (!list.complete && (row.gio_dang && oldestDate ? row.gio_dang <= oldestDate : episode !== null && oldest !== null && episode < oldest)) {
       result.unknown++;
       result.verdicts[row.id] = 'unknown';
       continue;

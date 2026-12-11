@@ -30,8 +30,9 @@ svg { width: 17px; height: 17px; flex-shrink: 0; }
 .scan-tools label:not(.check) { display: grid; gap: 6px; }
 .scan-tools .hashtags { flex: 1 1 260px; }
 .scan-tools .check { min-height: 36px; margin: 0; }
-.slot-count { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 8px 12px 10px; border: 1px solid #d7dee2; border-radius: 8px; }
-.slot-count legend { padding: 0 4px; font-size: 12px; color: #59676d; }
+.slot-count { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 14px; padding: 8px 12px 10px; border: 1px solid #99c9c3; border-radius: 8px; background: #f3faf9; }
+.slot-count legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: #0f766e; }
+.slot-count #schedule-status { width: 100%; font-size: 11px !important; line-height: 1.6; margin: 2px 0 0 !important; color: #59676d; }
 .slot-count .check { margin: 0; min-height: 0; font-size: 13px; }
 .slot-count input { accent-color: #0f766e; }
 #update-status { font-size: 12px; color: #087465; overflow-wrap: anywhere; margin: -8px 0 12px; }
@@ -117,6 +118,7 @@ td textarea + input { margin-top: 6px; font-size: 12px !important; color: #65787
   #update-status { order: -3; margin-top: 0; }
   .run-controls { order: -2; }
   #scan-source { order: -1; }
+  #slot-count { order: -1; }
   .run-controls .actions { gap: 8px; padding-bottom: 10px; }
   .run-controls .actions button { flex-basis: 140px; font-size: 13px; white-space: nowrap; }
   header { padding: 16px; }

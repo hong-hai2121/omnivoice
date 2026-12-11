@@ -12,6 +12,11 @@ import { isolatedExtension } from './helpers.mjs';
 
 const pad = value => String(value).padStart(2, '0');
 const day = offset => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+// Schedules fill free slots from "now": pin the browser clock to noon today so the expected slots do not depend on the test's start time.
+const pinNoon = async () => {
+  const time = new Date(day(0) + 'T12:00');
+  try { await context.clock.install({ time }); } catch { await context.clock.setSystemTime(time); }
+};
 const shown = (iso, hour) => `${Number(iso.slice(8, 10))} tháng ${Number(iso.slice(5, 7))}, ${hour}`;
 const title = n => `Full ở Mimi audio Số ${n} | Tiêu đề tập ${n}`;
 const post = (n, extra = {}) => ({ id: String(7000 + n), url: `https://www.tiktok.com/@mimi/video/${7000 + n}`,
@@ -73,11 +78,12 @@ test('dates without a year resolve to the nearest year and feed the schedule', (
   const result = syncSchedule(rows, null, new Date('2026-10-01T09:00'), [...anchors, ...anchors]);
   assert.equal(result.anchor, '2026-10-02T20:00');
   assert.equal(result.anchorFrom, 'tiktok');
-  assert.deepEqual(rows.map(item => item.gio_dang), ['2026-10-04T20:00', '2026-10-05T20:00', '2026-10-03T20:00']);
+  // Tonight's 20:00 is still free and goes to the ready video first; 02/10 20:00 is TikTok's.
+  assert.deepEqual(rows.map(item => item.gio_dang), ['2026-10-03T20:00', '2026-10-04T20:00', '2026-10-01T20:00']);
   assert.ok(!result.notes.some(note => note.includes('trùng')));
   const withSlots = [row(125), row(126)];
   syncSchedule(withSlots, { khung_gio: '08:00, 20:00', muc: [] }, new Date('2026-10-01T09:00'), anchors);
-  assert.deepEqual(withSlots.map(item => item.gio_dang), ['2026-10-03T08:00', '2026-10-03T20:00']);
+  assert.deepEqual(withSlots.map(item => item.gio_dang), ['2026-10-01T20:00', '2026-10-03T08:00']);
 });
 
 test('script folders without video merge by folder and pick up the video once rendered', () => {
@@ -156,6 +162,7 @@ test('Cập nhật kịch bản restores deleted rows, lists new scripts and jud
   const tomorrow = day(1);
   contentHtml = contentPage([post(124, { stage: shown(tomorrow, '8:00 CH'), icons: ['Alarm'] }), post(123, { stage: shown(day(0), '8:00 SA') })]);
   await dashboard.evaluate(() => chrome.storage.local.clear());
+  await pinNoon();
   await dashboard.reload();
   await dashboard.waitForFunction(() => document.querySelectorAll('#rows tr').length === 3 && !document.querySelector('#update').disabled);
   assert.match(await dashboard.locator('#rows tr').nth(2).locator('.status').innerText(), /Chưa có video/);
@@ -177,8 +184,8 @@ test('Cập nhật kịch bản restores deleted rows, lists new scripts and jud
   assert.equal(byEpisode[124].gio_dang, tomorrow + 'T20:00');
   assert.equal(byEpisode[125].trang_thai, 'cho');
   assert.equal(byEpisode[126].trang_thai, NO_VIDEO);
-  assert.equal(byEpisode[125].gio_dang, day(2) + 'T08:00', 'next slot continues after the latest TikTok schedule');
-  assert.equal(byEpisode[126].gio_dang, day(2) + 'T20:00');
+  assert.equal(byEpisode[125].gio_dang, day(0) + 'T20:00', 'tonight is still free before the TikTok schedule of tomorrow 20:00');
+  assert.equal(byEpisode[126].gio_dang, day(1) + 'T08:00');
   assert.equal(saved.tiktokPosts.posts.length, 2);
   assert.match(await dashboard.locator('#schedule-status').innerText(), /lịch trên TikTok/);
   assert.match(await dashboard.locator('#rows tr').first().locator('.status-source').innerText(), /TikTok/);
@@ -207,6 +214,17 @@ test('reading the post list scrolls a virtualized table only as far as the oldes
   assert.equal(all.list.total, 15);
   assert.equal(all.list.complete, true);
   assert.deepEqual(all.list.posts.map(item => item.id).sort(), posts.map(item => item.id).sort());
+  // A newer episode scheduled into an earlier free slot sits below lower numbers: its planned date, not its
+  // number, decides how far to scroll. Since 11/12/2026 (user) the read covers the scheduled part only: a row
+  // whose planned time already passed stops at the first post from before today and stays unread (not "missing").
+  contentHtml = contentPage([...posts, post(116, { stage: shown(day(-20), '8:00 CH') })], { initial: 5 });
+  const deep = await read([{ title: title(116), date: day(-20) + 'T20:00' }]);
+  assert.equal(deep.ok, true, deep.error);
+  assert.ok(deep.list.posts.length <= 6 && !deep.list.complete, 'published posts are not scrolled through for a row whose time passed');
+  const judged = applyPostList([{ id: 'r116', tieu_de: title(116), video: 'D:\\x\\116.mp4', gio_dang: day(-20) + 'T20:00', trang_thai: 'cho', ghi_chu: '' }], deep.list);
+  assert.equal(judged.verdicts.r116, 'unknown');
+  const ahead = await read([{ title: title(120), date: day(5) + 'T08:00' }]);
+  assert.ok(ahead.list.posts.length < 16, 'a planned date later than the first screen needs no scrolling');
   const missing = await read([{ title: 'Full ở Mimi audio Số 200 | Chưa đăng', episode: 200 }]);
   assert.ok(missing.list.posts.length <= 6, 'a newer unposted episode needs no scrolling');
   assert.equal(await dashboard.evaluate(() => chrome.runtime.sendMessage({ type: 'status' }).then(value => value.running)), false);
@@ -220,6 +238,7 @@ test('the side panel and a separate window stay in sync, and a newly opened wind
     ghi_chu: [], schedule: { khung_gio: '08:00, 20:00', muc: [] } };
   contentHtml = contentPage([post(124, { stage: shown(day(1), '8:00 CH'), icons: ['Alarm'] })]);
   await dashboard.evaluate(() => chrome.storage.local.clear());
+  await pinNoon();
   await dashboard.evaluate(() => chrome.storage.local.set({ scanSettings: { auto: false } }));
   await dashboard.reload();
   const url = dashboard.url();
@@ -235,12 +254,12 @@ test('the side panel and a separate window stay in sync, and a newly opened wind
   const second = await context.newPage(); await second.goto(url);
   await dashboard.locator('#update').click(); await updated();
   assert.doesNotMatch(await dashboard.locator('#update-status').innerText(), /bỏ \d+ tập đã đăng/);
-  assert.equal(await date(dashboard, 125), day(2) + 'T08:00');
+  assert.equal(await date(dashboard, 125), day(0) + 'T20:00');
   // The already open window takes the new list without a reload.
   await second.waitForFunction(() => document.querySelectorAll('#rows tr').length === 2);
   await second.waitForFunction(() => [...document.querySelectorAll('#rows input[type="datetime-local"]')].some(el => el.value));
   assert.equal(await date(second, 124), day(1) + 'T20:00');
-  assert.equal(await date(second, 125), day(2) + 'T08:00');
+  assert.equal(await date(second, 125), day(0) + 'T20:00');
   assert.match(await second.locator('#rows tr').filter({ hasText: 'TẬP 124' }).locator('.status').innerText(), /Đã lên lịch/);
   // Typing in one window reaches the other, and a save there does not wipe it.
   const titleBox = second.locator('#rows tr').filter({ hasText: 'TẬP 125' }).locator('textarea[aria-label="Tiêu đề"]');
@@ -258,7 +277,7 @@ test('the side panel and a separate window stay in sync, and a newly opened wind
   });
   const third = await context.newPage(); await third.goto(url);
   await third.waitForFunction(() => document.querySelectorAll('#rows tr').length === 2);
-  assert.equal(await date(third, 125), day(2) + 'T08:00');
+  assert.equal(await date(third, 125), day(0) + 'T20:00');
   assert.match(await third.locator('#schedule-status').innerText(), /lịch trên TikTok/);
   await second.close(); await third.close();
 });

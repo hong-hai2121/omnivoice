@@ -20,10 +20,11 @@ export function episodeNumber(row) {
   return match ? Number(match[1]) : null;
 }
 
-// Slots per day the panel offers (10/12/2026): N times spread evenly from 07:00 to 20:00, so 2 → 07:00, 20:00;
-// 3 → 07:00, 13:30, 20:00; 5 → every 3 h 15; 7 → every 2 h 10. Chosen on the panel instead of editing JSON.
+// Slots per day the panel offers (11/12/2026, user: 8h sáng tới 10h tối): N times spread evenly from 08:00 to
+// 22:00, so 2 → 08:00, 22:00; 3 → 08:00, 15:00, 22:00; 5 → every 3 h 30; 7 → every 2 h 20. Chosen on the panel
+// instead of editing JSON.
 export const SLOT_COUNTS = [2, 3, 5, 7];
-export function slotsForCount(count, from = 7 * 60, to = 20 * 60) {
+export function slotsForCount(count, from = 8 * 60, to = 22 * 60) {
   count = Number(count);
   if (!SLOT_COUNTS.includes(count)) return "";
   const step = (to - from) / (count - 1);
@@ -44,15 +45,18 @@ function slotsFrom(value) {
   return [...slots].sort((a, b) => a - b);
 }
 
-/* The latest time already planned (TikTok posts, posted rows, JSON, manual edits) is the
-   anchor; every video not posted yet gets the following free slots, whatever its episode
-   number, so a remade old episode (113) also lands in the future. Videos that are ready go
-   first, scripts still waiting for their video after them. `posted` holds dated TikTok
-   posts as { gio_dang, tieu_de }, including posts whose folder is already gone. */
+/* Every video not posted yet takes the free daily slots from now on, in order: a day that
+   already has posts but still has empty slots is filled up before the next day is used
+   (11/12/2026, user: "bù đầy trước mới qua ngày tiếp theo"), whatever the episode number,
+   so a remade old episode (113) also lands in the future. Videos that are ready go first,
+   scripts still waiting for their video after them. Times already planned (TikTok posts,
+   posted rows, JSON, manual edits) stay and are skipped; the latest of them is reported as
+   the anchor and, without khung_gio, lends its time of day as the only slot. `posted` holds
+   dated TikTok posts as { gio_dang, tieu_de }, including posts whose folder is already gone. */
 export function syncSchedule(rows, source, now = new Date(), posted = [], slotsOverride = "") {
   const result = { restored: 0, assigned: 0, changed: 0, anchor: "", anchorFrom: "", slots: "", slotsFrom: slotsOverride ? "panel" : "json", notes: [] };
   if (!Array.isArray(source?.muc) && !posted.length) return result;
-  // `slotsOverride` ("07:00, 13:30, 20:00") is the panel's choice of daily slots and wins over the JSON's khung_gio.
+  // `slotsOverride` ("08:00, 15:00, 22:00") is the panel's choice of daily slots and wins over the JSON's khung_gio.
   source = { khung_gio: slotsOverride || source?.khung_gio || "", muc: Array.isArray(source?.muc) ? source.muc : [] };
   const before = JSON.stringify(rows);
   const earliest = +now + 20 * 60_000;
@@ -92,27 +96,27 @@ export function syncSchedule(rows, source, now = new Date(), posted = [], slotsO
   try {
     slots = slotsFrom(source.khung_gio || anchor?.gio_dang.slice(11) || "");
   } catch (error) { result.notes.push(error.message); }
-  if (!anchor || !slots?.length) {
-    result.notes.push(!anchor ? "Chưa có giờ đăng làm mốc trong JSON, TikTok hoặc danh sách." : "Chưa có khung giờ hợp lệ.");
+  if (!slots?.length) {
+    result.notes.push(anchor ? "Chưa có khung giờ hợp lệ." : "Chưa có khung giờ: chọn số khung trên bảng, hoặc ghi khung_gio / giờ đăng vào danh_sach.json.");
     result.changed = Number(JSON.stringify(rows) !== before);
     return result;
   }
-  result.anchor = anchor.gio_dang;
-  result.anchorFrom = anchor.fromTikTok || anchor.scheduleKind === "tiktok" ? "tiktok" : "json";
+  result.anchor = anchor?.gio_dang || "";
+  result.anchorFrom = !anchor ? "" : anchor.fromTikTok || anchor.scheduleKind === "tiktok" ? "tiktok" : "json";
   result.slots = slots.map(value => `${pad(Math.floor(value / 60))}:${pad(value % 60)}`).join(", ");
   const used = new Set(anchors.map(row => row.gio_dang));
   if (used.size !== anchors.length) result.notes.push("Các lịch cố định đang có giờ trùng nhau; cần kiểm tra lại.");
   const order = row => [row.video ? 0 : 1, episodeNumber(row) ?? Infinity];
   candidates.sort((a, b) => { const [x, y] = [order(a), order(b)]; return x[0] - y[0] || x[1] - y[1]; });
   const limit = new Date(now); limit.setDate(limit.getDate() + 30);
-  const start = new Date(Math.max(+now, +parseDate(anchor.gio_dang)));
-  start.setHours(0, 0, 0, 0);
+  // Start today, not at the anchor: free slots before the latest planned time are used first.
+  const start = new Date(now); start.setHours(0, 0, 0, 0);
   const available = [];
   for (let day = new Date(start); day <= limit; day.setDate(day.getDate() + 1)) {
     for (const minutes of slots) {
       const date = new Date(day); date.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
       const value = iso(date);
-      if (+date >= earliest && date <= limit && value > anchor.gio_dang && !used.has(value)) available.push(value);
+      if (+date >= earliest && date <= limit && !used.has(value)) available.push(value);
     }
   }
   for (const row of candidates) {

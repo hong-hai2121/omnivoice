@@ -9,16 +9,18 @@ const row = (number, time = "") => ({
 });
 const source = () => ({ khung_gio: "08:00, 20:00", muc: [row(118, "2026-09-30T08:00"), row(124, "2026-10-02T20:00")] });
 
-test("restore JSON dates by folder and give every unposted episode, even an older number, the next slots", () => {
+test("restore JSON dates by folder and give every unposted episode, even an older number, the free slots from now", () => {
   const rows = [row(105), row(118), row(124), row(126), row(125)];
   rows[2].video = "D:/episodes/A124/short.mp4";
   const result = syncSchedule(rows, source(), now);
   assert.equal(result.restored, 2);
+  assert.equal(result.anchor, "2026-10-02T20:00");
   assert.equal(rows[1].gio_dang, "2026-09-30T08:00");
   assert.equal(rows[2].gio_dang, "2026-10-02T20:00");
-  assert.equal(rows[0].gio_dang, "2026-10-03T08:00");
-  assert.equal(rows[4].gio_dang, "2026-10-03T20:00");
-  assert.equal(rows[3].gio_dang, "2026-10-04T08:00");
+  // Gaps before the anchor are filled first: tonight, then the free slots of the next days.
+  assert.equal(rows[0].gio_dang, "2026-09-29T20:00");
+  assert.equal(rows[4].gio_dang, "2026-09-30T20:00");
+  assert.equal(rows[3].gio_dang, "2026-10-01T08:00");
   assert.equal(syncSchedule(rows, source(), now).changed, 0);
 });
 test("a remade old episode and stale past plans move after the latest schedule; ready videos go first", () => {
@@ -37,26 +39,37 @@ test("a remade old episode and stale past plans move after the latest schedule; 
   rows[1].trang_thai = "đã lên lịch";
   syncSchedule(rows, data, later);
   assert.equal(rows[1].gio_dang, "2026-10-03T20:00", "a posted row keeps its time and becomes the anchor");
-  assert.deepEqual([rows[0], rows[3], rows[2]].map(item => item.gio_dang), ["2026-10-04T08:00", "2026-10-04T20:00", "2026-10-05T08:00"]);
+  // The morning slot of the anchor's day is still free and is filled before later days.
+  assert.deepEqual([rows[0], rows[3], rows[2]].map(item => item.gio_dang), ["2026-10-03T08:00", "2026-10-04T08:00", "2026-10-04T20:00"]);
 });
-test("use JSON anchors even when the previous video is absent", () => {
+test("use JSON slots even when the previous video is absent, starting with tonight's free slot", () => {
   const rows = [row(125)];
   syncSchedule(rows, source(), now);
-  assert.equal(rows[0].gio_dang, "2026-10-03T08:00");
+  assert.equal(rows[0].gio_dang, "2026-09-29T20:00");
+});
+test("without any planned time the chosen slots start from now", () => {
+  const rows = [row(125), row(126)];
+  const result = syncSchedule(rows, { khung_gio: "08:00, 20:00", muc: [] }, now);
+  assert.equal(result.anchor, "");
+  assert.deepEqual(rows.map(item => item.gio_dang), ["2026-09-29T20:00", "2026-09-30T08:00"]);
+  const none = syncSchedule([row(127)], { muc: [] }, now);
+  assert.match(none.notes[0], /Chưa có khung giờ/);
 });
 test("JSON changes reflow generated schedules without overwriting manual times", () => {
   const rows = [row(124), row(125), row(126)];
   const data = source();
   syncSchedule(rows, data, now);
+  assert.deepEqual(rows.map(item => item.gio_dang), ["2026-10-02T20:00", "2026-09-29T20:00", "2026-09-30T20:00"]);
   data.muc[1].gio_dang = "2026-10-04T20:00";
   syncSchedule(rows, data, now);
   assert.equal(rows[0].gio_dang, "2026-10-04T20:00");
-  assert.equal(rows[1].gio_dang, "2026-10-05T08:00");
-  rows[1].gio_dang = "2026-10-06T20:00";
-  rows[1].scheduleKind = "manual";
+  assert.equal(rows[1].gio_dang, "2026-09-29T20:00");
+  rows[1].gio_dang = "2026-09-29T20:00"; rows[1].scheduleKind = "manual";
+  rows[2].gio_dang = "2026-10-06T20:00"; rows[2].scheduleKind = "manual";
+  rows.push(row(127));
   syncSchedule(rows, data, now);
-  assert.equal(rows[1].gio_dang, "2026-10-06T20:00");
-  assert.equal(rows[2].gio_dang, "2026-10-07T08:00");
+  assert.equal(rows[2].gio_dang, "2026-10-06T20:00");
+  assert.equal(rows[3].gio_dang, "2026-09-30T20:00", "the next free slot after the manual times is used");
 });
 test("preserve existing manual and reviewed dates", () => {
   const rows = [row(124, "2026-10-05T20:00"), row(125, "2026-10-06T08:00"), row(126)];
@@ -65,7 +78,7 @@ test("preserve existing manual and reviewed dates", () => {
   syncSchedule(rows, source(), now);
   assert.equal(rows[0].gio_dang, "2026-10-05T20:00");
   assert.equal(rows[1].gio_dang, "2026-10-06T08:00");
-  assert.equal(rows[2].gio_dang, "2026-10-06T20:00");
+  assert.equal(rows[2].gio_dang, "2026-09-29T20:00", "the free slot tonight is used before the planned days");
 });
 test("roll over year and skip times too near the present", () => {
   const rows = [row(125), row(126)];
@@ -73,36 +86,39 @@ test("roll over year and skip times too near the present", () => {
   assert.equal(rows[0].gio_dang, "2027-01-01T20:00");
   assert.equal(rows[1].gio_dang, "2027-01-02T08:00");
 });
-test("do not invent a baseline or schedule outside the planning horizon", () => {
+test("do not invent slots, and videos beyond the 30-day horizon get no time", () => {
   const rows = [row(125)];
-  assert.match(syncSchedule(rows, { khung_gio: "08:00", muc: [] }, now).notes[0], /Chưa có giờ đăng/);
+  assert.match(syncSchedule(rows, { muc: [] }, now).notes[0], /Chưa có khung giờ/);
   assert.equal(rows[0].gio_dang, "");
-  const result = syncSchedule(rows, { khung_gio: "08:00", muc: [row(124, "2026-10-29T20:00")] }, now);
-  assert.equal(rows[0].gio_dang, "");
-  assert.match(result.notes[0], /30 ngày/);
+  const many = Array.from({ length: 32 }, (_, index) => row(125 + index));
+  const result = syncSchedule(many, { khung_gio: "08:00", muc: [] }, now);
+  assert.equal(many[0].gio_dang, "2026-09-30T08:00");
+  assert.equal(many[29].gio_dang, "2026-10-29T08:00");
+  assert.equal(many[30].gio_dang, "");
+  assert.match(result.notes[0], /2 video chưa có chỗ trong 30 ngày/);
 });
 test("missing slots inherit anchor time and invalid dates are ignored", () => {
   const rows = [row(125)];
   syncSchedule(rows, { muc: [row(123, "2026-02-30T20:00"), row(124, "2026-10-02T08:00")] }, now);
-  assert.equal(rows[0].gio_dang, "2026-10-03T08:00");
+  assert.equal(rows[0].gio_dang, "2026-09-30T08:00");
 });
-test("the panel's slot count spreads 2, 3, 5 or 7 daily times evenly over 07:00-20:00 and overrides the JSON slots", () => {
-  assert.equal(slotsForCount(2), "07:00, 20:00");
-  assert.equal(slotsForCount("3"), "07:00, 13:30, 20:00");
-  assert.equal(slotsForCount(5), "07:00, 10:15, 13:30, 16:45, 20:00");
-  assert.equal(slotsForCount(7), "07:00, 09:10, 11:20, 13:30, 15:40, 17:50, 20:00");
+test("the panel's slot count spreads 2, 3, 5 or 7 daily times evenly over 08:00-22:00 and overrides the JSON slots", () => {
+  assert.equal(slotsForCount(2), "08:00, 22:00");
+  assert.equal(slotsForCount("3"), "08:00, 15:00, 22:00");
+  assert.equal(slotsForCount(5), "08:00, 11:30, 15:00, 18:30, 22:00");
+  assert.equal(slotsForCount(7), "08:00, 10:20, 12:40, 15:00, 17:20, 19:40, 22:00");
   assert.equal(slotsForCount("json"), "");
   assert.equal(slotsForCount(4), "");
   const rows = [row(125), row(126), row(127), row(128), row(129), row(130)];
   const result = syncSchedule(rows, source(), now, [], slotsForCount(5));
-  assert.equal(result.slots, "07:00, 10:15, 13:30, 16:45, 20:00");
+  assert.equal(result.slots, "08:00, 11:30, 15:00, 18:30, 22:00");
   assert.equal(result.slotsFrom, "panel");
-  // The anchor 124 is at 2026-10-02T20:00, so the first free slot is the next morning.
-  assert.deepEqual(rows.map(item => item.gio_dang), ["2026-10-03T07:00", "2026-10-03T10:15", "2026-10-03T13:30", "2026-10-03T16:45", "2026-10-03T20:00", "2026-10-04T07:00"]);
+  // Free slots from now (16:00) fill up today and tomorrow first; 118's 08:00 slot on 30/09 is taken.
+  assert.deepEqual(rows.map(item => item.gio_dang), ["2026-09-29T18:30", "2026-09-29T22:00", "2026-09-30T11:30", "2026-09-30T15:00", "2026-09-30T18:30", "2026-09-30T22:00"]);
   // Going back to the JSON slots reflows the same rows onto 08:00 / 20:00.
   const back = syncSchedule(rows, source(), now);
   assert.equal(back.slotsFrom, "json");
-  assert.deepEqual(rows.slice(0, 2).map(item => item.gio_dang), ["2026-10-03T08:00", "2026-10-03T20:00"]);
+  assert.deepEqual(rows.slice(0, 2).map(item => item.gio_dang), ["2026-09-29T20:00", "2026-09-30T20:00"]);
 });
 test("a manual time moves the generated slots after it without a duplicate", () => {
   const rows = [row(125), row(126)];
@@ -110,7 +126,7 @@ test("a manual time moves the generated slots after it without a duplicate", () 
   rows[1].gio_dang = rows[0].gio_dang;
   rows[1].scheduleKind = "manual";
   const result = syncSchedule(rows, source(), now);
-  assert.equal(rows[1].gio_dang, "2026-10-03T08:00");
-  assert.equal(rows[0].gio_dang, "2026-10-03T20:00");
+  assert.equal(rows[1].gio_dang, "2026-09-29T20:00");
+  assert.equal(rows[0].gio_dang, "2026-09-30T20:00");
   assert.equal(result.notes.length, 0);
 });

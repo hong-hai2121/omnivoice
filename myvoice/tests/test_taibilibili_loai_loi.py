@@ -46,7 +46,7 @@ class TokenDpapiTests(unittest.TestCase):
 
 class LoaiLoiTests(unittest.TestCase):
     def test_ma_thoat(self):
-        self.assertEqual(tb.MA_THOAT, {"khac": 1, "link": 2, "app": 3})
+        self.assertEqual(tb.MA_THOAT, {"khac": 1, "link": 2, "app": 3, "dai": 4})
         self.assertEqual(tb.ThatBai("x").loai, "khac")
         self.assertEqual(tb.ThatBai("x", loai="app").loai, "app")
         self.assertEqual(tb.ThatBai("x", loai="lạ").loai, "khac")

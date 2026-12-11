@@ -1,7 +1,7 @@
 import { TabDriver } from "./driver.js";
 import { observeUpload } from "./upload.js";
 import { auditCaption, captionText } from "./caption.js";
-import { matchContentPost, postTitle, postEpisode } from './posts.js';
+import { matchContentPost, postTitle, postEpisode, postInfo } from './posts.js';
 import { pageTask } from "./dom.js";
 import { isTikTok, validateJob, episodeKey, statusGroup, TIKTOK_UPLOAD_URL, TIKTOK_CONTENT_URL, BUILD } from "./model.js";
 
@@ -139,8 +139,15 @@ async function run(request, token) {
   };
   const finishSubmission = async (key, receipt, resume = false) => {
     if (resume && (await dom('publishOutcome')).state !== 'confirmation') throw new Error('Lan bam truoc chua ro ket qua va khong con dung hop thoai cho xac nhan. Kiem tra TikTok; khong bam lai nut dang.');
-    let contentSince = 0, contentMessage = '';
+    let contentSince = 0, contentMessage = '', unmatched = '';
+    // Rows read so far on Nội dung. Since 11/12/2026 a schedule fills earlier free slots, so the new post
+    // can sit below the first screen of the list (sorted by date, newest first): scroll until it shows.
+    const seen = new Map();
+    let scroll = { atEnd: false, rounds: 0 };
     const deadline = { at: Date.now() + 45_000 };
+    // 11/12/2026 (user): landing on Nội dung after the click is the receipt. The title match only adds
+    // evidence; a title not found after the whole list was read (or after the minute) no longer ends in doubt.
+    const settle = () => { unmatched = `Chưa đối chiếu được tiêu đề trong ${seen.size} bài đã đọc${scroll.atEnd ? ' (đã cuộn hết danh sách)' : ''}.`; return true; };
     await waitFor(async () => {
       let outcome;
       try { outcome = await driver.publicationState(); }
@@ -159,10 +166,18 @@ async function run(request, token) {
           await report('running', 'Đã chuyển sang Nội dung. Đang đối chiếu tiêu đề và trạng thái bài trên TikTok...');
         }
         if (!outcome.content.ready) { contentMessage = 'Chưa đọc được danh sách bài trên trang Nội dung.'; return false; }
+        for (const post of outcome.content.posts) seen.set(post.id, post);
         const previous = receipt.previousAttempts || [];
-        const matched = matchContentPost(outcome.content.posts, { title: receipt.caption || receipt.title || request.row.tieu_de,
+        const matched = matchContentPost([...seen.values()], { title: receipt.caption || receipt.title || request.row.tieu_de,
           schedule: request.schedule, date: request.row.gio_dang, excludeIds: previous.map(attempt => attempt.postEvidence?.id).filter(Boolean) });
         contentMessage = matched.message || '';
+        if (matched.state === 'missing') {
+          scroll = await scrollContentList(driver, scroll, true);
+          // The whole list was read once (rows present, a moment after the redirect) without the title: done anyway.
+          if (scroll.atEnd && seen.size && Date.now() - contentSince >= 3000) return settle();
+          contentMessage = `Chưa thấy tiêu đề khớp trong ${seen.size} bài đã đọc; đang cuộn tiếp.`;
+          return false;
+        }
         if (matched.state !== 'matched') return false;
         if (previous.some(attempt => !attempt.postEvidence?.id && (!request.schedule || attempt.date === receipt.date))) {
           contentMessage = 'Tiêu đề khớp nhưng lần đăng lại chưa phân biệt được với bài cũ. Kiểm tra danh sách trên TikTok.';
@@ -184,13 +199,21 @@ async function run(request, token) {
       }
       return outcome.state === 'success';
     }, deadline, 'Da bam nut nhung chua xac nhan thanh cong. Kiem tra TikTok; khong chay lai de tranh trung video.')
-      .catch(error => { if (contentMessage) error.message += ' ' + contentMessage; throw error; });
+      .catch(error => {
+        // Already on Nội dung when the minute ran out: the click took effect, only the evidence is missing.
+        if (contentSince && !token.cancelled) return settle();
+        if (contentMessage) error.message += ' ' + contentMessage;
+        throw error;
+      });
     receipt.state = 'success';
+    if (unmatched) receipt.redirected = { to: 'content', at: new Date().toISOString(), note: unmatched };
     await saveSubmission(key, receipt);
     const confirmation = receipt.postEvidence
       ? `Đã thấy đúng tiêu đề trong Nội dung: ${postKindLabel(receipt.postEvidence.kind)} · ${receipt.postEvidence.stage || 'chưa có nhãn ngày'} · ${receipt.postEvidence.url}`
         + (receipt.postEvidence.note ? ' · ' + receipt.postEvidence.note : '')
-      : (request.schedule ? 'TikTok da xac nhan len lich thanh cong.' : 'TikTok da xac nhan dang thanh cong.');
+      : unmatched
+        ? `Đã bấm ${request.schedule ? 'Lên lịch' : 'Đăng'} và TikTok đã chuyển sang Nội dung: tính là xong. ${unmatched} Không đăng lại; xem trên TikTok nếu cần.`
+        : (request.schedule ? 'TikTok da xac nhan len lich thanh cong.' : 'TikTok da xac nhan dang thanh cong.');
     await report('done', confirmation);
   };
   try {
@@ -575,6 +598,17 @@ async function run(request, token) {
   }
 }
 
+/* One scroll step through the Nội dung table via the debugger. After the end of the list it jumps back
+   to the top, where a post that has just left processing appears, and starts over. */
+async function scrollContentList(driver, state, wrap = false) {
+  const rounds = state.rounds + 1;
+  if (state.atEnd && !wrap) return { ...state, rounds, moved: false };
+  try {
+    const step = await driver.evaluate(null, 'contentScroll', state.atEnd ? { top: true } : {});
+    return { atEnd: !!step?.atEnd && !state.atEnd, rounds, moved: !!step?.moved };
+  } catch { return { ...state, rounds, moved: false }; }
+}
+
 async function checkContentList(request, token) {
   const rows = request.rows || [request.row];
   if (!rows.length || rows.some(row => !row?.id || typeof row.tieu_de !== 'string' || !row.tieu_de.trim())) throw new Error('Chọn video có tiêu đề để kiểm tra.');
@@ -588,14 +622,33 @@ async function checkContentList(request, token) {
     await check(); await driver.attach();
     await chrome.storage.local.set({ progress: { status: 'running', version: chrome.runtime.getManifest().version,
       log: ['Đang đọc danh sách bài trên trang Nội dung TikTok...'], updatedAt: new Date().toISOString() } });
-    let content;
+    let content, readySince = 0;
     for (let attempt = 0; attempt < 30; attempt++) {
       await check();
       try { content = await driver.evaluate(null, 'contentPosts'); } catch { content = null; }
-      if (content?.ready) break;
+      // An empty table is "ready" while its rows are still rendering: give the first rows a few seconds.
+      if (content?.ready && (content.posts.length || (readySince && Date.now() - readySince > 4000))) break;
+      if (content?.ready) readySince ||= Date.now();
       await sleep(500);
     }
     if (!content?.ready) throw new Error('Chưa đọc được bảng Nội dung TikTok. Giữ trang mở rồi kiểm tra lại.');
+    // The virtualized list shows one screen; scroll until every title is seen or the list ends (≤ 30 s).
+    const seen = new Map(content.posts.map(post => [post.id, post]));
+    const wanted = rows.map(row => postTitle(row.tieu_de));
+    let scroll = { atEnd: false, rounds: 0, moved: true }, idle = 0;
+    const until = Date.now() + 30_000;
+    while (Date.now() < until && scroll.rounds < 60) {
+      await check();
+      const titles = new Set([...seen.values()].map(post => postTitle(post.caption)));
+      if (wanted.every(title => titles.has(title))) break;
+      scroll = await scrollContentList(driver, scroll);
+      await sleep(600);
+      const before = seen.size;
+      try { for (const post of (await driver.evaluate(null, 'contentPosts')).posts || []) seen.set(post.id, post); } catch { /* document replaced */ }
+      idle = seen.size > before ? 0 : idle + 1;
+      if ((scroll.atEnd && idle >= 2) || (!scroll.moved && idle >= 3)) break;
+    }
+    content = { ...content, posts: [...seen.values()] };
     await check();
     const { rowResults = {}, submissions = {} } = await chrome.storage.local.get(['rowResults', 'submissions']);
     const results = [], checkedAt = new Date().toISOString();
@@ -620,7 +673,7 @@ async function checkContentList(request, token) {
     }
     await check();
     await chrome.storage.local.set({ rowResults, submissions, progress: { status: 'done', version: chrome.runtime.getManifest().version, updatedAt: checkedAt,
-      log: [`Đối chiếu ${rows.length} video với ${content.posts.length} bài đang hiển thị: ${results.filter(result => result.state === 'matched').length} khớp.`,
+      log: [`Đối chiếu ${rows.length} video với ${content.posts.length} bài đã đọc${scroll.atEnd ? ' (cuộn hết danh sách)' : ''}: ${results.filter(result => result.state === 'matched').length} khớp.`,
         ...results.map((result, index) => `${rows[index].tieu_de}: ${result.message}`)] } });
     return { results };
   } catch (error) {
@@ -659,16 +712,20 @@ async function readPostList(request) {
         return frame?.result ?? null;
       } catch { return null; } // The SPA can replace the document between polls.
     };
-    const targets = (request.targets || []).map(item => ({ title: postTitle(item.title), episode: item.episode ?? postEpisode(item.title) }));
+    const targets = (request.targets || []).map(item => ({ title: postTitle(item.title), episode: item.episode ?? postEpisode(item.title),
+      date: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(item.date || '') ? item.date : '' }));
     const found = new Map();
     let total = null, complete = false, first = 0, idle = 0;
+    const trace = [];
+    const todayKey = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
     const end = Date.now() + 30_000;
     try {
       // Wait for the first rows; an account without posts shows an empty table for a while.
       while (Date.now() < end) {
         const content = await read("postList");
         if (content?.ready) {
-          total = content.total ?? total;
+          // "Bài đăng 0" next to a filled table is a stale badge, not the count: 0 never counts as known.
+          total = content.total || total;
           for (const post of content.posts) found.set(post.id, post);
           if (found.size || (first && Date.now() - first > 4000)) break;
           first ||= Date.now();
@@ -679,34 +736,48 @@ async function readPostList(request) {
         const page = (await chrome.tabs.get(tabId).catch(() => null))?.url || "";
         throw new Error(`Không đọc được danh sách Bài đăng trên TikTok Studio sau 30 giây (trang đang mở: ${page.split("?")[0] || "không rõ"}).`);
       }
-      // Scroll only as far as needed: stop once every target is found or the list is older than it.
-      for (let round = 0; round < 40 && !complete; round++) {
+      // Scroll only as far as needed: stop once every target is found or the list is older than it. The list
+      // is sorted by date, so a target with a planned time is settled once a post from an earlier day was read;
+      // since 11/12/2026 schedules fill earlier free slots, so a higher episode can sit below lower ones and
+      // the episode-number shortcut only applies to rows without a planned time.
+      for (let round = 0; round < 60 && !complete; round++) {
         const numbers = [...found.values()].map(post => postEpisode(post.caption)).filter(value => value !== null);
         const oldest = numbers.length ? Math.min(...numbers) : null;
+        const dates = [...found.values()].map(post => postInfo(post).date).filter(Boolean);
+        const oldestDay = dates.length ? dates.reduce((a, b) => a < b ? a : b).slice(0, 10) : '';
         const titles = new Set([...found.values()].map(post => postTitle(post.caption)));
-        if (targets.every(item => titles.has(item.title) || (item.episode !== null && oldest !== null && oldest < item.episode))) break;
+        // 11/12/2026 (user): Cập nhật only needs the scheduled part of the list. Posts are newest first, so a
+        // planned row is settled once a post from an earlier day, or from before today, was read; a row whose
+        // time already passed is left to its receipt instead of scrolling through the published posts.
+        const settled = item => titles.has(item.title) || (item.date
+          ? oldestDay !== '' && (oldestDay < item.date.slice(0, 10) || oldestDay < todayKey)
+          : item.episode !== null && oldest !== null && oldest < item.episode);
+        if (targets.every(settled)) break;
         if (total !== null && found.size >= total) { complete = true; break; }
         const step = await read("contentScroll");
-        await sleep(900);
+        // TikTok fetches the next rows from its API after the scroll; give it time before calling the end.
+        await sleep(1300);
         const before = found.size;
         for (const post of (await read("postList"))?.posts || []) found.set(post.id, post);
         idle = found.size > before ? 0 : idle + 1;
-        // The end of the scroll proves completeness only when the heading's total is unknown.
-        if (step?.atEnd && idle >= 2) { if (total === null) complete = true; break; }
+        trace.push({ round, moved: !!step?.moved, atEnd: !!step?.atEnd, rows: step?.rows ?? null, boxes: step?.boxes ?? null, found: found.size });
+        // The end of the scroll with three quiet rounds is the whole list, whatever the heading's badge says.
+        if (step?.atEnd && idle >= 3) { complete = true; break; }
         else if (!step?.moved && idle >= 3) break;
       }
     } catch (error) {
       // Keep what the page looked like so a changed TikTok layout can be diagnosed later.
       await chrome.storage.local.set({ lastPostRead: { at: new Date().toISOString(), version: chrome.runtime.getManifest().version,
-        ok: false, error: error.message, found: found.size, tabUrl: (await chrome.tabs.get(tabId).catch(() => null))?.url,
+        ok: false, error: error.message, found: found.size, trace: trace.slice(-12), tabUrl: (await chrome.tabs.get(tabId).catch(() => null))?.url,
         probe: await read("postProbe").catch(() => null) } });
       throw error;
     }
     // "Bài đăng 141" with 7 rows read means the table never loaded the rest: older episodes stay unjudged.
-    if (total !== null) complete = found.size >= total;
+    if (total && found.size >= total) complete = true;
     const posts = [...found.values()];
     await chrome.storage.local.set({ lastPostRead: { at: new Date().toISOString(), version: chrome.runtime.getManifest().version,
-      ok: true, found: posts.length, total, complete, sample: posts.slice(0, 3), probe: posts.length ? null : await read("postProbe") } });
+      ok: true, found: posts.length, total, complete, trace: trace.slice(-12), sample: posts.slice(0, 3),
+      probe: posts.length && complete ? null : await read("postProbe") } });
     return { list: { posts, total, complete, readAt: new Date().toISOString() } };
   } finally {
     if (tabId !== undefined) {

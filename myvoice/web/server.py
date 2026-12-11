@@ -504,10 +504,13 @@ def _save_model_speed(form) -> dict:
 
 
 def _nho_bili_quality(pipe: dict, form) -> None:
-    """Ô "Tải Bilibili" (mức video khi tải link Bilibili qua Bili23). Form không có ô
-    này (bản cũ còn mở, nút gửi thiếu ô) thì GIỮ giá trị đang lưu."""
+    """Ô "Tải Bilibili" (mức video khi tải link Bilibili qua Bili23) + ô "Bỏ qua video dài
+    hơn" (phút, 11/12/2026). Form không có ô (bản cũ còn mở, nút gửi thiếu ô) thì GIỮ giá
+    trị đang lưu."""
     if form.get("bili_quality"):
         pipe["bili_quality"] = core.gui.chuan_bili_quality(form["bili_quality"])
+    if form.get("toi_da_phut") is not None and str(form.get("toi_da_phut")).strip() != "":
+        pipe["toi_da_phut"] = core.gui.chuan_toi_da_phut(form["toi_da_phut"])
 
 
 def _upload_ready() -> bool:
@@ -1526,7 +1529,8 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
                 step, err = steps_mod.resume_step(
                     ["tai"], r["source"], r["episode"],
                     label=f"Tập {r['episode']} — Tải video/audio",
-                    on_fail_codes=(steps_mod.LINK_HONG_CODE,))
+                    # Link hỏng (76) hay video quá dài (74): bỏ luôn việc còn lại của tập.
+                    on_fail_codes=(steps_mod.LINK_HONG_CODE, steps_mod.QUA_DAI_CODE))
                 if err:
                     log(f"⛔ {err}")
                     blocked += 1

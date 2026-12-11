@@ -446,18 +446,31 @@ export function pageTask(action, data = {}) {
       text: (document.body?.innerText || '').slice(0, 400) };
   }
   if (action === 'contentScroll') {
-    // Virtualized rows: move one screen at a time so no row is skipped.
-    const table = all('[data-tt="components_PostTable_Container"]').find(visible) ||
-      all('a[href*="/video/"]').find(link => visible(link) && link.textContent.trim())?.parentElement;
-    if (!table) return { ok: false, atEnd: true };
+    // Virtualized rows: bring the lowest rendered row to the top of the view, whichever ancestor TikTok
+    // scrolls this month (11/12/2026: a read stopped at 7 rows), so the table renders the rows after it.
+    const rows = all('[data-tt="components_PostTable_Absolute"]').filter(visible);
+    const items = rows.length ? rows : all('a[href*="/video/"]').filter(link => visible(link) && link.textContent.trim());
+    const table = all('[data-tt="components_PostTable_Container"]').find(visible) || items[0]?.parentElement;
+    if (!table) return { ok: false, atEnd: true, moved: false, rows: 0 };
     const scrollable = el => /(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 4;
-    let box = table;
-    while (box && box !== document.body && !scrollable(box)) box = box.parentElement;
-    const target = box && box !== document.body ? box : document.scrollingElement;
-    const view = target === document.scrollingElement ? innerHeight : target.clientHeight;
-    const before = target.scrollTop;
-    target.scrollTop = before + Math.max(200, view * 0.8);
-    return { ok: true, moved: target.scrollTop > before, atEnd: target.scrollTop + view >= target.scrollHeight - 4 };
+    const boxes = [];
+    for (let box = table; box && box !== document.body; box = box.parentElement) if (scrollable(box)) boxes.push(box);
+    boxes.push(document.scrollingElement);
+    const viewOf = box => box === document.scrollingElement ? innerHeight : box.clientHeight;
+    const position = () => boxes.map(box => box.scrollTop);
+    const before = position();
+    if (data.top) {
+      // Back to the first rows, where a post TikTok has just finished processing appears.
+      for (const box of boxes) box.scrollTop = 0;
+    } else {
+      const last = items.reduce((best, el) => !best || el.getBoundingClientRect().top > best.getBoundingClientRect().top ? el : best, null);
+      if (last) last.scrollIntoView({ block: 'start', behavior: 'instant' });
+      // Nothing scrolled (the last row is already at the top): push every scrolling ancestor one screen.
+      if (position().every((value, index) => value === before[index])) for (const box of boxes) box.scrollTop += Math.max(200, viewOf(box) * 0.8);
+    }
+    const after = position();
+    return { ok: true, moved: after.some((value, index) => value !== before[index]), rows: items.length, boxes: boxes.length,
+      atEnd: boxes.every(box => box.scrollTop + viewOf(box) >= box.scrollHeight - 4) };
   }
   if (action === "probe") return { fileCount: fileInputs().length, caption: !!caption(), uploadTrigger: !!uploadTrigger() };
   if (action === "openUpload") {

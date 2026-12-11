@@ -12,7 +12,8 @@ Cách gọi (jobs.py lo phần này):
 
 Mã thoát: 0 = xong · 77 = dừng có chủ ý (bước chặn, vd dịch chưa đủ) · 2 = lỗi ·
 78 = SEO hỏng nhưng không có bước dựng video trong lần gọi này (chuỗi còn bước dựng
-video phía sau thì hàng đợi đi tiếp). SEO hỏng mà lần gọi CÓ dựng video → chạy hết,
+video phía sau thì hàng đợi đi tiếp) · 74 = video nguồn dài quá giới hạn (--toi-da-phut)
+→ bỏ qua tập này, hàng đợi sang tập sau. SEO hỏng mà lần gọi CÓ dựng video → chạy hết,
 trả 77 để hàng đợi KHÔNG nối việc đăng YouTube / lên lịch Facebook.
 """
 
@@ -22,6 +23,7 @@ import argparse
 import json
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import traceback
@@ -63,6 +65,12 @@ LINK_HONG = 76
 # được, MCP tắt…) — link vẫn tốt. Hàng đợi cũng tạm dừng (tập nào cũng tải hỏng y vậy) nhưng
 # lời báo khác và KHÔNG bỏ việc còn lại của tập (steps.APP_LOI_CODE). Script tải thoát mã 3.
 APP_LOI = 75
+# VIDEO QUÁ DÀI (11/12/2026, user: "video nào 2h không chạy, bỏ qua"): tập 241 (BV1Znnr6aEJa)
+# dài 4 giờ, 3 GB, ra 4673 câu — tải + nhận diện + dịch xong rồi mới thấy. Bước tai/recognize
+# đo thời lượng (app Bili23 báo trước khi tải; file có sẵn/local thì ffprobe) → dài hơn
+# --toi-da-phut thì trả mã này: KHÔNG phải lỗi, KHÔNG tạm dừng hàng đợi — chỉ bỏ qua tập này
+# (steps.py xếp vào soft_fail_codes, server bỏ việc còn lại của tập). Khớp QUA_DAI_CODE.
+QUA_DAI = 74
 
 # "tai" (17/10/2026): CHỈ tải video/audio của nguồn về máy — ⏩ xếp đợt tải cho mọi
 # tập trước, rồi mới nhận diện hàng loạt; "recognize" chạy sau thấy file có sẵn thì
@@ -152,8 +160,37 @@ def _muc_tai_bilibili(chat_luong: str) -> str:
     return muc
 
 
-def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str, int]:
-    """Link bilibili → (đường dẫn video đã tải, "", 0), lỗi thì ("", lý do, LINK_HONG|APP_LOI).
+def _thoi_luong_phut(media: str) -> float:
+    """Thời lượng file media (phút) bằng ffprobe — không đo được thì 0 (không chặn)."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not media or not os.path.isfile(media):
+        return 0.0
+    try:
+        r = subprocess.run([ffprobe, "-v", "error", "-show_entries", "format=duration",
+                            "-of", "default=noprint_wrappers=1:nokey=1", media],
+                           capture_output=True, text=True, timeout=120)
+        return max(0.0, float(r.stdout.strip() or 0)) / 60
+    except Exception as e:
+        logging.warning(f"⚠️ Không đo được thời lượng {Path(media).name}: {e}")
+        return 0.0
+
+
+def _qua_dai(media: str, toi_da_phut: float) -> str:
+    """Lý do bỏ qua nếu file media dài hơn `toi_da_phut` phút (≤ 0 = không giới hạn), "" nếu ổn."""
+    if toi_da_phut <= 0:
+        return ""
+    phut = _thoi_luong_phut(media)
+    if phut > toi_da_phut:
+        return (f"Video dài {phut:.0f} phút, quá giới hạn {toi_da_phut:g} phút → BỎ QUA tập này "
+                f"(không nhận diện/dịch/tạo giọng). Muốn làm thì nâng ô “Bỏ qua video dài hơn” "
+                f"rồi ⏩ chạy lại. File: {media}")
+    return ""
+
+
+def _tai_video_bilibili(src: str, chat_luong: str = "auto",
+                        toi_da_phut: float = 0) -> tuple[str, str, int]:
+    """Link bilibili → (đường dẫn video đã tải, "", 0), lỗi thì ("", lý do, LINK_HONG|APP_LOI),
+    video dài hơn toi_da_phut (> 0) thì ("", lý do, QUA_DAI) — script không tải (mã 4).
 
     Chạy video_taibilibili.py làm tiến trình con, in của nó đổ thẳng ra stdout
     cho web thấy tiến độ; dòng ❌ cuối cùng chính là lý do lỗi để note sổ.
@@ -169,6 +206,8 @@ def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str, i
     day_du = gui.TAI_VE_DIR / f"{ten}.mp4"
     out = gui.TAI_VE_DIR / f"{gui.ten_file_bilibili(src, muc)}.mp4"
     lenh = [sys.executable, "-u", str(TAIBILI_SCRIPT), src, "--out", str(out)]
+    if toi_da_phut > 0:
+        lenh += ["--toi-da-phut", f"{toi_da_phut:g}"]
     if muc != "auto":
         if day_du.is_file() and day_du.stat().st_size > 1_000_000:
             logging.info(f"♻ Đã có bản đầy đủ {day_du.name} — dùng luôn, khỏi tải bản {muc}.")
@@ -194,6 +233,9 @@ def _tai_video_bilibili(src: str, chat_luong: str = "auto") -> tuple[str, str, i
         return str(out), "", 0
     # Mã thoát của video_taibilibili.py (09/12/2026): 3 = tại app Bili23 (token/MCP/không mở
     # được) → APP_LOI; 2 = tại link; 1 = tải dở/hết giờ → coi như nguồn hỏng để hàng đợi dừng.
+    # 4 (11/12/2026) = video dài quá --toi-da-phut, script không tải → QUA_DAI (bỏ qua tập).
+    if rc == 4:
+        return "", ly_do or f"video dài quá giới hạn {toi_da_phut:g} phút", QUA_DAI
     return "", ly_do or f"script tải thoát mã {rc}", (APP_LOI if rc == 3 else LINK_HONG)
 
 
@@ -256,9 +298,11 @@ def _resolve_folder(app: HeadlessApp, source: str, episode: str | None):
 
 
 # ── Từng bước ───────────────────────────────────────────────────────────────
-def _fetch_media(source: str, episode: str, bili_quality: str = "auto") -> tuple[str, str, int]:
+def _fetch_media(source: str, episode: str, bili_quality: str = "auto",
+                 toi_da_phut: float = 0) -> tuple[str, str, int]:
     """Nguồn → (đường dẫn file media, "", 0), lỗi → ("", lý do, mã): LINK_HONG (nguồn hỏng)
-    hay APP_LOI (tại app Bili23 — link vẫn tốt).
+    hay APP_LOI (tại app Bili23 — link vẫn tốt); QUA_DAI khi media dài hơn toi_da_phut
+    phút (> 0) — Bilibili thì app báo thời lượng trước khi tải, còn lại đo file bằng ffprobe.
 
     File local dùng thẳng; link thì tải về (Bilibili: NGUYÊN VIDEO qua app Bili23, mức
     theo ô "Tải Bilibili" — mặc định bản cao nhất, file dùng được cho cả myvideo; link
@@ -270,32 +314,38 @@ def _fetch_media(source: str, episode: str, bili_quality: str = "auto") -> tuple
         return "", "Không có nguồn (link/file) để nhận diện.", LINK_HONG
     if os.path.isfile(src):
         logging.info(f"📁 File local: {src}")
-        return src, "", 0
-    if _BILI_LINK_RE.match(src):
+        media = src
+    elif _BILI_LINK_RE.match(src):
         muc = _muc_tai_bilibili(bili_quality)
         logging.info("⬇ Link Bilibili → tải video "
                      + ("bản cao nhất" if muc == "auto" else f"mức {muc} (chỉ cần tiếng)")
                      + f" qua app Bili23: {src}")
-        media, ly_do, ma = _tai_video_bilibili(src, muc)
+        media, ly_do, ma = _tai_video_bilibili(src, muc, toi_da_phut)
         if not media:
+            if ma == QUA_DAI:           # chủ ý bỏ qua, không phải link hỏng → không note sổ
+                return "", f"{ly_do} ({src})", QUA_DAI
             note_link_loi(src, ly_do, episode)
             if ma == APP_LOI:
                 return "", f"App Bili23 lỗi (link KHÔNG hỏng): {ly_do}", APP_LOI
             return "", f"Không tải được video Bilibili: {giai_thich_loi_bili(ly_do)}", LINK_HONG
         logging.info(f"✅ Video đã về: {media}")
-        return media, "", 0
-    if src.lower().startswith(("http://", "https://")):
+    elif src.lower().startswith(("http://", "https://")):
         logging.info(f"🌐 Tải audio từ link: {src}")
         media = gui.download_audio_mp3(src, gui.DOWNLOAD_DIR)
         if not media:
             note_link_loi(src, "yt-dlp không tải được audio (xem log)", episode)
             return "", "Không tải được audio từ link.", LINK_HONG
-        return media, "", 0
-    return "", f"Nguồn không hợp lệ (không phải file cũng không phải link): {src}", LINK_HONG
+    else:
+        return "", f"Nguồn không hợp lệ (không phải file cũng không phải link): {src}", LINK_HONG
+    # File đã có trên máy (tải từ trước / local / yt-dlp): app chưa đo → đo lại bằng ffprobe.
+    ly_do = _qua_dai(media, toi_da_phut)
+    if ly_do:
+        return "", ly_do, QUA_DAI
+    return media, "", 0
 
 
 def step_tai(folder: Path, episode: str, source: str, force: bool,
-             bili_quality: str = "auto") -> int:
+             bili_quality: str = "auto", toi_da_phut: float = 0) -> int:
     """Bước TẢI (17/10/2026): chỉ đem video/audio của nguồn về máy, KHÔNG nhận diện.
     ⏩ xếp đợt tải cho MỌI tập trước, xong hết mới tới đợt nhận diện. Đã có bản
     nhận diện thì khỏi tải (trừ khi --force)."""
@@ -303,8 +353,11 @@ def step_tai(folder: Path, episode: str, source: str, force: bool,
     if existing and gui.read_zh_docx_chunks(existing) and not force:
         logging.info(f"♻ Bỏ qua tải (đã có {existing.name}).")
         return 0
-    media, ly_do, ma = _fetch_media(source, episode, bili_quality)
+    media, ly_do, ma = _fetch_media(source, episode, bili_quality, toi_da_phut)
     if not media:
+        if ma == QUA_DAI:
+            logging.warning(f"⏭ Tập {episode}: {ly_do}")
+            return QUA_DAI        # bỏ qua tập này, hàng đợi sang tập sau (không tạm dừng)
         logging.error(f"❌ {ly_do}")
         return ma                 # LINK_HONG / APP_LOI → hàng đợi web tạm dừng tại tập này
     logging.info(f"✅ Sẵn sàng cho đợt nhận diện: {media}")
@@ -313,15 +366,18 @@ def step_tai(folder: Path, episode: str, source: str, force: bool,
 
 def step_recognize(app, folder: Path, episode: str, source: str,
                    model: str, speed: float, force: bool,
-                   bili_quality: str = "auto") -> int:
+                   bili_quality: str = "auto", toi_da_phut: float = 0) -> int:
     import nhandien_giongnoi as recog
 
     existing = gui.find_zh_docx(folder)
     if existing and gui.read_zh_docx_chunks(existing) and not force:
         logging.info(f"♻ Bỏ qua nhận diện (đã có {existing.name}).")
         return 0
-    media, ly_do, ma = _fetch_media(source, episode, bili_quality)
+    media, ly_do, ma = _fetch_media(source, episode, bili_quality, toi_da_phut)
     if not media:
+        if ma == QUA_DAI:
+            logging.warning(f"⏭ Tập {episode}: {ly_do}")
+            return QUA_DAI        # bỏ qua tập này, hàng đợi sang tập sau (không tạm dừng)
         logging.error(f"❌ {ly_do}")
         return ma                 # LINK_HONG / APP_LOI → hàng đợi web tạm dừng tại tập này
 
@@ -547,6 +603,10 @@ def main(argv=None) -> int:
     parser.add_argument("--bili-quality", default="auto",
                         help="Mức video khi tải link Bilibili: auto (cao nhất), 1080P, 720P, "
                              "480P, 360P — chỉ cần tiếng để nhận diện thì 360P là đủ.")
+    parser.add_argument("--toi-da-phut", type=float,
+                        default=float(gui.PIPE_DEFAULTS.get("toi_da_phut", 0) or 0),
+                        help="Video nguồn dài hơn bấy nhiêu phút thì BỎ QUA tập (mã 74), "
+                             "không tải/nhận diện. 0 = không giới hạn.")
     parser.add_argument("--tts-json", default="", help="File JSON cài đặt tạo giọng/video.")
     parser.add_argument("--force", action="store_true",
                         help="Làm lại cả khi bước đó đã có kết quả.")
@@ -616,11 +676,11 @@ def main(argv=None) -> int:
             logging.info(f"▶ Bước: {name}")
             if name == "tai":
                 code = step_tai(folder, episode, args.source.strip(), args.force,
-                                args.bili_quality)
+                                args.bili_quality, args.toi_da_phut)
             elif name == "recognize":
                 code = step_recognize(app, folder, episode, args.source.strip(),
                                       args.model, args.speed, args.force,
-                                      args.bili_quality)
+                                      args.bili_quality, args.toi_da_phut)
             elif name == "translate":
                 code = step_translate(app, folder, episode, state)
             elif name == "input":

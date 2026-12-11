@@ -105,13 +105,13 @@ class RunnerTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_default_downloads_full_file_without_quality_flag(self):
-        media, why = run_episode._tai_video_bilibili(LINK)
-        self.assertEqual((media, why), (str(self.dir / f"{BV}.mp4"), ""))
+        media, why, ma = run_episode._tai_video_bilibili(LINK)
+        self.assertEqual((media, why, ma), (str(self.dir / f"{BV}.mp4"), "", 0))
         self.assertNotIn("--chat-luong", _FakeProc.seen[0])
 
     def test_low_quality_goes_to_suffixed_file(self):
-        media, why = run_episode._tai_video_bilibili(LINK, "360P")
-        self.assertEqual((media, why), (str(self.dir / f"{BV}_360P.mp4"), ""))
+        media, why, ma = run_episode._tai_video_bilibili(LINK, "360P")
+        self.assertEqual((media, why, ma), (str(self.dir / f"{BV}_360P.mp4"), "", 0))
         argv = _FakeProc.seen[0]
         self.assertEqual(argv[argv.index("--chat-luong") + 1], "360P")
         self.assertFalse((self.dir / f"{BV}.mp4").exists())
@@ -119,8 +119,8 @@ class RunnerTests(unittest.TestCase):
     def test_existing_full_file_is_reused_instead_of_downloading_low(self):
         full = self.dir / f"{BV}.mp4"
         full.write_bytes(b"0" * 1_000_001)
-        media, why = run_episode._tai_video_bilibili(LINK, "360P")
-        self.assertEqual((media, why), (str(full), ""))
+        media, why, ma = run_episode._tai_video_bilibili(LINK, "360P")
+        self.assertEqual((media, why, ma), (str(full), "", 0))
         self.assertEqual(_FakeProc.seen, [])
 
     def test_picture_source_option_forces_highest(self):
@@ -137,20 +137,23 @@ class RunnerTests(unittest.TestCase):
     def test_fetch_media_hands_quality_to_downloader(self):
         with patch.object(core, "load_options", return_value={}), \
                 patch.object(run_episode, "_tai_video_bilibili",
-                             return_value=("x.mp4", "")) as tai:
-            media, why = run_episode._fetch_media(LINK, "07", "360P")
-        self.assertEqual(media, "x.mp4")
-        tai.assert_called_once_with(LINK, "360P")
+                             return_value=("x.mp4", "", 0)) as tai, \
+                patch.object(run_episode, "_thoi_luong_phut", return_value=0.0):
+            media, why, ma = run_episode._fetch_media(LINK, "07", "360P")
+        self.assertEqual((media, ma), ("x.mp4", 0))
+        # tham số cuối = giới hạn phút (ô "Bỏ qua video dài hơn"; 0 = không giới hạn)
+        tai.assert_called_once_with(LINK, "360P", 0)
 
     def test_video_nguon_bi_an_noi_ro_bang_tieng_viet(self):
         """Bilibili báo "稿件不可见" (tập 185, 20/11/2026): lý do phải nói rõ là VIDEO NGUỒN bị
         ẩn, chạy lại vô ích, app không hỏng — và sổ link lỗi vẫn giữ nguyên văn Bilibili."""
         goc = "[parse_url] Parsing failed: 稿件不可见"
         with patch.object(core, "load_options", return_value={}), \
-                patch.object(run_episode, "_tai_video_bilibili", return_value=("", goc)), \
+                patch.object(run_episode, "_tai_video_bilibili",
+                             return_value=("", goc, run_episode.LINK_HONG)), \
                 patch.object(run_episode, "note_link_loi") as note:
-            media, why = run_episode._fetch_media(LINK, "185")
-        self.assertEqual(media, "")
+            media, why, ma = run_episode._fetch_media(LINK, "185")
+        self.assertEqual((media, ma), ("", run_episode.LINK_HONG))
         for cum in ("VIDEO NGUỒN", "ẩn", "chạy lại cũng vậy", "app không hỏng", "Đổi link", goc):
             self.assertIn(cum, why)
         note.assert_called_once_with(LINK, goc, "185")
@@ -173,8 +176,10 @@ class WebFlowTests(unittest.TestCase):
                 patch.object(run_episode, "_resolve_folder",
                              return_value=(Path(tempfile.gettempdir()), "07")), \
                 patch.object(run_episode, "step_tai", return_value=0) as tai:
-            run_episode.main(["--steps", "tai", "--source", LINK, "--bili-quality", "360P"])
-        self.assertEqual(tai.call_args.args[-1], "360P")
+            run_episode.main(["--steps", "tai", "--source", LINK, "--bili-quality", "360P",
+                              "--toi-da-phut", "90"])
+        # (folder, episode, source, force, bili_quality, toi_da_phut)
+        self.assertEqual(tai.call_args.args[-2:], ("360P", 90.0))
 
     def test_both_forms_save_quality_and_keep_it_when_field_is_absent(self):
         original = {"model": "medium", "speed": "0.7", "bili_quality": "480P"}

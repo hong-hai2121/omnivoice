@@ -61,9 +61,10 @@ class NapNguonTests(unittest.TestCase):
     def test_bo_tai_nhan_link_sach(self):
         with patch.object(core, "load_options", return_value={}), \
                 patch.object(run_episode, "_tai_video_bilibili",
-                             return_value=("x.mp4", "")) as tai:
-            media, why = run_episode._fetch_media(f"1. {LINK}", "194")
-        self.assertEqual((media, why), ("x.mp4", ""))
+                             return_value=("x.mp4", "", 0)) as tai, \
+                patch.object(run_episode, "_thoi_luong_phut", return_value=0.0):
+            media, why, ma = run_episode._fetch_media(f"1. {LINK}", "194")
+        self.assertEqual((media, why, ma), ("x.mp4", "", 0))
         self.assertEqual(tai.call_args.args[0], LINK)
 
 

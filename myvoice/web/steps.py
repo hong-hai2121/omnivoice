@@ -45,6 +45,12 @@ LINK_HONG_CODE = 76
 # cũng hỏng y vậy) nhưng lời báo bảo sửa APP, và việc còn lại của tập KHÔNG bị bỏ.
 # (APP_LOI_CODE = 75 import từ jobs.py — một nơi khai báo)
 PAUSE_CODES = (LINK_HONG_CODE, APP_LOI_CODE)
+# Mã "video nguồn quá dài" (QUA_DAI trong run_episode.py, 11/12/2026): dài hơn ô "Bỏ qua video
+# dài hơn" (phút) → runner KHÔNG tải/nhận diện, trả mã này. Là dừng CÓ CHỦ Ý như STOP_CODE
+# (soft fail: việc hiện ⛔, hàng đợi sang tập sau, KHÔNG tạm dừng, KHÔNG note sổ link lỗi).
+QUA_DAI_CODE = 74
+# Các mã "dừng có chủ ý" của run_episode.py — mọi Step gọi runner đó khai vào soft_fail_codes.
+SOFT_CODES = (STOP_CODE, QUA_DAI_CODE)
 
 # Bước hiện trên giao diện → (nhãn, danh sách bước của runner)
 STEP_CHOICES = [
@@ -86,7 +92,10 @@ def _base_argv(step_names: str, source: str, episode: str, force: bool) -> list[
             "--model", str(pipe.get("model", "medium")),
             "--speed", str(pipe.get("speed", "0.7")),
             # Mức video khi tải link Bilibili (ô "Tải Bilibili"; "auto" = cao nhất).
-            "--bili-quality", core.gui.chuan_bili_quality(pipe.get("bili_quality"))]
+            "--bili-quality", core.gui.chuan_bili_quality(pipe.get("bili_quality")),
+            # Ô "Bỏ qua video dài hơn" (phút; 0 = không giới hạn) → runner trả QUA_DAI_CODE.
+            "--toi-da-phut", str(core.gui.chuan_toi_da_phut(
+                pipe.get("toi_da_phut", core.gui.PIPE_DEFAULTS["toi_da_phut"])))]
     if source:
         argv += ["--source", source]
     if episode:
@@ -308,7 +317,7 @@ def build_steps(step_keys: list[str], source: str = "", episode: str = "",
         steps.append(Step(label=label, argv=argv, cwd=cwd, env=env,
                           # runner trả STOP_CODE khi CHỦ ĐỘNG dừng (vd dịch còn thiếu
                           # đoạn): kết quả hợp lệ của một chốt an toàn, không phải sự cố.
-                          soft_fail_codes=(STOP_CODE,) if go_on else (STOP_CODE, SEO_SOFT_CODE),
+                          soft_fail_codes=SOFT_CODES if go_on else SOFT_CODES + (SEO_SOFT_CODE,),
                           continue_codes=(SEO_SOFT_CODE,) if go_on else (),
                           pause_codes=PAUSE_CODES,
                           on_success=on_success))
@@ -352,7 +361,7 @@ def resume_step(missing: list[str], source: str, episode: str,
     # Cả chuỗi là MỘT lần gọi runner: SEO hỏng thì runner tự đi tiếp bên trong, xong
     # mới trả STOP_CODE (có dựng video) hoặc SEO_SOFT_CODE (chỉ SEO/thumbnail).
     return Step(label=label, argv=argv, cwd=str(core.SCRIPTS_DIR),
-                env=core.subprocess_env(), soft_fail_codes=(STOP_CODE, SEO_SOFT_CODE),
+                env=core.subprocess_env(), soft_fail_codes=SOFT_CODES + (SEO_SOFT_CODE,),
                 pause_codes=PAUSE_CODES,
                 continue_on_fail=continue_on_fail, on_success=on_success,
                 on_fail=on_fail, on_fail_codes=on_fail_codes), ""

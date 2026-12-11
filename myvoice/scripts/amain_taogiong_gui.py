@@ -124,7 +124,11 @@ OPTS_FILE  = BASE_DIR / "taogiong_options.json"        # cài đặt mục "Cài
 # khi bạn chủ động tick.
 PIPE_DEFAULTS = dict(auto2=True, auto3=True, auto_tts=True, seo=True, model="medium", speed="0.7",
                      shutdown=False, sleep=False, upload=False, gemini_backend="extension",
-                     bili_quality="auto")
+                     bili_quality="auto",
+                     # Ô "Bỏ qua video dài hơn" (11/12/2026, user: "video nào 2h không chạy, bỏ
+                     # qua"): video nguồn dài hơn bấy nhiêu PHÚT thì hàng đợi web không tải/
+                     # nhận diện tập đó (run_episode mã 74), sang tập sau. 0 = không giới hạn.
+                     toi_da_phut=120)
 # Số phút chờ trước khi tắt máy khi bật ô "⏻ Xong thì tắt máy" (huỷ bằng: shutdown /a).
 # NGUỒN DUY NHẤT cho cả GUI lẫn bảng web (myvoice/web/power.py đọc lại hằng này).
 # 31/10/2026: user hạ 5 → 1 phút.
@@ -554,6 +558,16 @@ def chuan_bili_quality(value) -> str:
     """Giá trị đã lưu / nhận từ form → một mức trong BILI_QUALITIES (lạ, trống → "auto")."""
     muc = str(value or "").strip().upper()
     return muc if muc in BILI_QUALITIES else "auto"
+
+
+def chuan_toi_da_phut(value) -> int:
+    """Ô "Bỏ qua video dài hơn" (phút) đã lưu / nhận từ form → số nguyên ≥ 0 (0 = không giới
+    hạn). Chữ lạ, âm, trống → mặc định PIPE_DEFAULTS["toi_da_phut"] (120)."""
+    try:
+        phut = int(float(str(value).strip().replace(",", ".")))
+    except (TypeError, ValueError):
+        return int(PIPE_DEFAULTS["toi_da_phut"])
+    return phut if phut >= 0 else int(PIPE_DEFAULTS["toi_da_phut"])
 
 
 def ten_file_bilibili(src: str, chat_luong="auto") -> str:
