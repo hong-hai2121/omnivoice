@@ -100,9 +100,8 @@ def dang_chon_mau() -> bool:
 
 # ── Bộ màu AI được chọn ────────────────────────────────────────────────────────
 _MAU_AI_DU_PHONG = {
-    "do_tuoi": ("đỏ tươi", "kịch tính, trả thù, vả mặt, phẫn nộ"),
-    "vang": ("vàng", "tiền bạc, hào môn, gia tài, giàu có"),
-    "cam": ("cam tươi", "hài hước, ấm áp, đời thường"),
+    "cam": ("cam tươi", "kịch tính, trả thù, vả mặt, phẫn nộ"),
+    "vang": ("vàng", "hào môn, giàu có, hài hước, ấm áp, đời thường"),
     "xanh_la": ("xanh lá sáng", "trùng sinh, hồi sinh, làm lại, may mắn"),
     "xanh_duong": ("xanh dương sáng", "bí ẩn, lạnh lùng, hệ thống, xuyên không"),
     "trang": ("trắng", "bi thương, cảm động, chia ly"),
@@ -119,7 +118,7 @@ def mau_ai() -> dict[str, tuple[str, str]]:
 
 
 def bang_mau_ai() -> str:
-    """Dòng liệt kê cho đề bài: 'do_tuoi = đỏ tươi (kịch tính, …); vang = vàng (…); …'."""
+    """Dòng liệt kê cho đề bài: 'cam = cam tươi (kịch tính, …); vang = vàng (…); …'."""
     return "; ".join(f"{k} = {ten} ({cx})" for k, (ten, cx) in mau_ai().items())
 
 
@@ -180,7 +179,7 @@ def ngan_sach_dong() -> dict[int, int]:
         from PIL import Image, ImageDraw
         import dien_tieu_de_thumbnail as r
         boxes = list(r.TEXT_BOXES.values()) + [r.TEXT_BOX]
-        day_the = r.badge_zones()[-1][3]
+        day_the = r.badge_zones()[-1][3] if r.HIEN_SO_TAP else 0   # không thẻ số → hộp nguyên vẹn
         w = min(b[2] - b[0] for b in boxes) - r.TEXT_PADDING
         h = min(b[3] - max(b[1], day_the) for b in boxes) - r.TEXT_PADDING
         measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))

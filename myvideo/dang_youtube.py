@@ -34,7 +34,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]              # …/OmniVoice
 VENV_PY = ROOT / "venv" / "Scripts" / "python.exe"
-OUTPUT_DIR = ROOT / "myvideo" / "output"
 SETTINGS_FILE = ROOT / "myvideo" / "web" / "web_settings.json"
 
 sys.path.insert(0, str(ROOT / "myvideo" / "YOUTUBE"))
@@ -42,6 +41,7 @@ sys.path.insert(0, str(ROOT / "myvideo"))
 import dang_video_youtube as yt  # noqa: E402
 import doan  # noqa: E402  (video_xong: thành phẩm nằm DONE/, 05/12/2026)
 import kenh_hoso  # noqa: E402
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 
 # Console Windows hay là cp1252 — ép UTF-8 trước khi in tiếng Việt/emoji.
 for _s in (sys.stdout, sys.stderr):

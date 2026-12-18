@@ -7,7 +7,6 @@ amain_taogiong_gui nên kết quả không lệch với GUI.
 
     python run_tts.py --tts-json cfg.json [--input in.txt] [--output out.wav]
                       [--from-gemini] [--reuse] [--rebuild ngang|doc|tiktok]
-                      [--episode 07]
 
 Mã thoát: 0 = xong · 77 = dừng có chủ ý · 2 = lỗi · 79 = LỖI GPU (hàng đợi tạm dừng) —
 cùng bộ mã với run_episode.py.
@@ -69,7 +68,6 @@ def main(argv=None) -> int:
                         help="Dùng lại audio/video đã có, chỉ làm phần còn thiếu.")
     parser.add_argument("--rebuild", choices=["ngang", "doc", "tiktok"], default="",
                         help="Chỉ dựng lại một loại video từ audio có sẵn.")
-    parser.add_argument("--episode", default="", help="Số tập (chữ trên video TikTok).")
     args = parser.parse_args(argv)
 
     _setup_logging()
@@ -105,11 +103,9 @@ def main(argv=None) -> int:
     pause.set()
 
     effect = _effect_path(ts)
-    ep = str(args.episode).strip()
-    # Chữ TikTok 'Mimi audio Số N' chỉ ghi khi bật ô 🔤 tiktok_caption (mặc định TẮT từ
-    # 08/09/2026: bản dọc khung đã vẽ sẵn Mimi audio, TikTok lấy hình từ đó).
-    caption = (f"Mimi audio Số {ep.zfill(2)}"
-               if ep and ts.get("tiktok_caption", False) else None)
+    # Chữ TikTok 'Mimi audio' (15/12/2026: không còn số tập) chỉ ghi khi bật ô 🔤
+    # tiktok_caption (mặc định TẮT từ 08/09/2026: bản dọc khung đã vẽ sẵn tiêu đề).
+    caption = "Mimi audio" if ts.get("tiktok_caption", False) else None
     out_dir = output.parent
     common = dict(
         effect=effect,

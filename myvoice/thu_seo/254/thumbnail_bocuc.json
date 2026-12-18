@@ -1,0 +1,18 @@
+{
+ "tieu_de": "Cô Gái Mang Thai Con Của Vua Xác Sống",
+ "markup": "{mau:cam}Cô Gái\n[Mang Thai]\nCon Của Vua\n^[Xác Sống]",
+ "phien_ban": 3,
+ "dong": [
+  "Cô Gái",
+  "Mang Thai",
+  "Con Của Vua",
+  "Xác Sống"
+ ],
+ "nhan": [
+  "Mang Thai",
+  "Xác Sống"
+ ],
+ "to": 4,
+ "mau": "cam",
+ "luc": "2026-12-16 22:02:04"
+}

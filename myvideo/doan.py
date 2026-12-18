@@ -39,6 +39,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -405,6 +406,34 @@ def ten_thu_xong(base) -> str:
     return f"{THU_XONG}{tags[-1].group(0) if tags else ''}.mp4"
 
 
+_BAN_CU_RE = re.compile(r"_v(\d+)\.mp4$", re.I)
+
+
+def giu_ban_thu_cu(dst) -> Path | None:
+    """14/12/2026 (user: "làm lại đoạn thử thì đoạn thử cũ không cần xoá đi mà đặt tên là v1 v2
+    v3… cho các bản sau"): bản thử đã dựng `dst` (BAN_THU_XONG_x0.8.mp4) sắp bị bản mới thay →
+    đổi tên nó thành BAN_THU_XONG_x0.8_v<N>.mp4, N = số lớn nhất đang có + 1 (v1 là bản cũ nhất).
+    Gọi đúng lúc bản mới vừa dựng xong — trong lúc làm lại, bản cũ vẫn xem được dưới tên cũ.
+    Không đổi được (đang mở…) thì chép sang tên vN, bản gốc để bên dưới ghi đè. None = không có bản cũ."""
+    dst = Path(dst)
+    if not dst.is_file():
+        return None
+    goc = dst.stem
+    so = [int(m.group(1)) for p in dst.parent.glob(f"{goc}_v*.mp4")
+          if (m := _BAN_CU_RE.search(p.name)) and p.name[:-len(m.group(0))] == goc]
+    cu = dst.with_name(f"{goc}_v{max(so, default=0) + 1}.mp4")
+    try:
+        os.replace(dst, cu)
+    except OSError:
+        try:
+            shutil.copy2(dst, cu)
+        except OSError as e:
+            print(f"⚠️ Không giữ được bản thử cũ {dst.name} ({e}) — bản mới sẽ ghi đè.")
+            return None
+    print(f"🗂 Bản thử cũ giữ lại: {cu.name}")
+    return cu
+
+
 def thu_xong(base) -> Path | None:
     """File bản thử đã dựng ④ của gốc thử `base`: tên mới BAN_THU_XONG_x….mp4, không có thì tên
     cũ <gốc>_sub.mp4 (bản thử dựng trước 06/12/2026); không có gì → None."""
@@ -448,6 +477,7 @@ def don_vao_done(base, hau: str = "_sub.mp4") -> Path | None:
         dst = B.parent / ten_thu_xong(B)
         if not src.is_file():
             return dst if dst.is_file() else None
+        giu_ban_thu_cu(dst)
         try:
             os.replace(src, dst)
             print(f"🧪 Bản thử đã dựng → {dst.name}")

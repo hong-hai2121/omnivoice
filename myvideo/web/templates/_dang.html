@@ -22,7 +22,7 @@
     <button type="button" class="ghost danger"
             hx-post="/xoa-het" hx-target="#queue" hx-swap="innerHTML"
             hx-disabled-elt="this"
-            hx-confirm="Đưa TOÀN BỘ thư mục output vào Thùng rác? Mọi video đã dựng (cả SEO, thumbnail…) sẽ rời khỏi máy — khôi phục được từ Thùng rác Windows."
+            hx-confirm="Đưa TOÀN BỘ {{ output_dir or 'thư mục output' }} vào Thùng rác? Mọi video đã dựng (cả SEO, thumbnail…) sẽ rời khỏi máy — khôi phục được từ Thùng rác Windows."
             title="Xoá sạch output (mọi video trong bảng dưới) — chỉ đưa vào Thùng rác Windows, khôi phục được">🗑 Xoá cả output</button>
   </div>
 

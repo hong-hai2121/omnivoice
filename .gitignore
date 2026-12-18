@@ -41,11 +41,15 @@ examples/exp*
 /myvoice/videongang/
 # 🎬 Intro kênh (09/12/2026): file nhỏ (~3 MB), là tài sản dự án → theo git dù *.mp4 bị bỏ
 !/myvoice/intro/*.mp4
+# 🎬 Outro kênh (12/12/2026): như intro, ghép cuối video ngang — theo git
+!/myvoice/outro/*.mp4
 /myvoice/Anh/
 
 # Toàn bộ thư mục kịch_bản sinh tự động (input.txt, docx dịch/SEO, youtube_seo.txt,
 # audio/video, thumbnail, các thư mục tập 01, 02, 17, 18...) — KHÔNG đưa gì lên git.
 /myvoice/kịch_bản/
+# Từ 16/12/2026 chỗ này là liên kết sang E:\Myvoice\kịch_bản — git coi liên kết là file, mẫu có "/" cuối không khớp.
+/myvoice/kịch_bản
 # Mẫu 🎧 nghe thử cài đặt giọng (~30 s giọng gốc của một tập + các bản đã áp cài đặt) —
 # scripts/taogiong_nghethu.py tự lấy lại từ kịch_bản/.
 /myvoice/voice/nghe_thu/
@@ -90,6 +94,11 @@ mt_cache/
 /myvoice/YOUTUBE/kenh_video_cache.json
 # cache danh sách phát của kênh
 /myvoice/YOUTUBE/danh_sach_phat.json
+# duyệt truyện: phong cách kênh, đánh giá, lượt chấm thử
+/myvoice/duyet_truyen*.json
+# dọn video ít view: cài đặt + sổ video đã xóa
+/myvoice/YOUTUBE/video_it_view.json
+/myvoice/YOUTUBE/video_da_xoa.jsonl
 # Pixabay (ảnh mèo thumbnail, 09/12/2026): API key + sổ ảnh đã dùng + cache tìm kiếm 24 h
 /myvoice/YOUTUBE/pixabay.json
 /myvoice/YOUTUBE/pixabay_da_dung.json

@@ -26,16 +26,17 @@
  "_mac_dinh": {
   "zoom": 100,
   "lat": true,
+  "che": false,
   "cat_dau": 5.0,
   "hinhdan": {
    "mau": "tuongtac_ngang.png",
-   "x": 998,
-   "y": 35,
-   "w": 432,
+   "x": 0,
+   "y": 31,
+   "w": 443,
    "kw": 1440,
    "kh": 1080
   },
-  "updated": "2026-12-11 01:40"
+  "updated": "2026-12-16 23:51"
  },
  "227": {
   "zoom": 100,
@@ -49,5 +50,16 @@
   },
   "src": "奶奶：我做什么孽啊，四个神经病啊~.mp4",
   "updated": "2026-12-11 01:40"
+ },
+ "241": {
+  "zoom": 115,
+  "lat": true,
+  "che": false,
+  "cat_dau": 5.0,
+  "hinhdan": {
+   "tat": true
+  },
+  "src": "【已完结】脑洞 爽文，一口气看完更过瘾！.mp4",
+  "updated": "2026-12-12 13:56"
  }
 }

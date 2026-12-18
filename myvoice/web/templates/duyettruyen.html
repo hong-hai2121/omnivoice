@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{# 🚦 Duyệt truyện (16/12/2026). AI tự duyệt ở bước nhận diện (scripts/loc_the_loai.py); trang này
+   cho xem vì sao + chỉnh dần phong cách. Lõi: scripts/duyet_truyen.QuanLy; vẽ: static/duyettruyen.js. #}
+{% block title %}Duyệt truyện — myvoice{% endblock %}
+
+{% block content %}
+<div class="pagehead">
+  <h1><span class="ico">🚦</span> Duyệt truyện</h1>
+</div>
+
+<div class="bl-loi warn" id="dt-loi" role="alert" hidden></div>
+
+<div class="panel">
+  <div class="phead">
+    <h2>Phong cách kênh muốn</h2>
+    <span class="muted small" id="dt-ban"></span>
+  </div>
+  <textarea id="dt-phongcach" rows="8" maxlength="2000" aria-label="Phong cách kênh muốn"
+            title="AI đọc đoạn đầu mỗi truyện rồi chấm 0–10 theo mô tả này"></textarea>
+  <div class="dt-hang">
+    <label class="field" title="Truyện dưới điểm này bị bỏ. Truyện ngoài 4 nhóm phải từ 8 điểm. 0 = chỉ lọc theo nhóm truyện"><span>Điểm tối thiểu</span>
+      <input type="number" id="dt-diem" min="0" max="10"></label>
+    <button type="button" class="primary" id="dt-luu" title="Áp cho truyện được hỏi AI từ lúc này; kết quả cũ giữ nguyên">💾 Lưu</button>
+    <label class="field" title="Số truyện mới nhất đem chấm lại"><span>Số truyện</span>
+      <input type="number" id="dt-so" min="1" max="50" value="10"></label>
+    <button type="button" id="dt-cham" title="Chấm lại theo nội dung đang ghi ở ô trên, chưa lưu, không đổi kết quả duyệt của tập nào">🧪 Chấm thử</button>
+    <button type="button" class="ghost" id="dt-dung" hidden>⏹ Dừng</button>
+    <span class="muted small" id="dt-status" role="status"></span>
+  </div>
+  <div class="dt-hang">
+    <input type="text" id="dt-ymuon" maxlength="1000" aria-label="Điều bạn muốn chỉnh"
+           placeholder="Muốn chỉnh gì? Ví dụ: bớt truyện tận thế, ưu tiên mẹ chồng nàng dâu">
+    <button type="button" id="dt-goiy" title="AI đọc ô này và các 👍/👎 rồi viết lại phong cách">💡 AI gợi ý</button>
+  </div>
+  <div class="dt-goiy" id="dt-goiy-khung" hidden>
+    <b>💡 AI gợi ý</b> <span id="dt-goiy-vi"></span>
+    <pre id="dt-goiy-chu"></pre>
+    <button type="button" id="dt-dung-goiy" title="Chưa lưu: chấm thử xem trước rồi bấm 💾 Lưu">⬆ Đưa vào ô phong cách</button>
+  </div>
+  <details class="hintmore" id="dt-bancu" hidden><summary>🕘 Bản cũ</summary><div id="dt-bancu-ds"></div></details>
+  <details class="hintmore"><summary>📜 Nhật ký</summary>
+    <pre class="copybox" id="dt-log">Chưa chạy.</pre></details>
+</div>
+
+<div class="panel">
+  <div class="phead">
+    <h2>Truyện đã chấm</h2>
+    <span class="dt-loc" id="dt-loc" role="group" aria-label="Lọc danh sách"></span>
+  </div>
+  <p class="empty" id="dt-trong">Đang tải…</p>
+  <div id="dt-ds"></div>
+</div>
+
+<script src="/static/duyettruyen.js?v={{ asset_v() }}" defer></script>
+{% endblock %}

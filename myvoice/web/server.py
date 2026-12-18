@@ -31,7 +31,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
-                               RedirectResponse)
+                               RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -100,6 +100,7 @@ def _asset_v() -> str:
 
 
 templates.env.globals["asset_v"] = _asset_v
+templates.env.globals["viec_tap"] = lambda: runner.viec_tap()      # nhãn đang chạy / chờ ở bảng tập
 
 
 # ── Bảo vệ bằng token ───────────────────────────────────────────────────────
@@ -317,10 +318,7 @@ def _script_ctx() -> dict:
             "skip_episodes": core.load_skip_episodes(),
             "shutdown_delay": core.gui.SHUTDOWN_DELAY_MIN,
             # Link/file đã chạy lần trước — ô Nguồn hiện thành nút bấm lại.
-            "src_history": core.source_history(),
-            # Chế độ đánh số đã lưu — trang Tạo kịch bản riêng không có khối
-            # Thumbnail (nơi đặt radio) nên vẫn phải theo lựa chọn đã nhớ.
-            "epsrc": core.load_web_settings().get("epsrc", "manual")}
+            "src_history": core.source_history()}
 
 
 def _kieusubs() -> list[dict]:
@@ -388,12 +386,13 @@ def _voice_ctx() -> dict:
         "output_wav": out_wav, "has_audio": Path(out_wav).exists(),
         "nghethu": _nghethu_nhan(),       # 🎧 mẫu nghe thử đang lưu (rỗng = chưa có)
         "voice_dir": str(core.VOICE_DIR),
-        "tiktok_episode": core.thumbnail_episode() + 1,
     }
 
 
 def _recog_ctx() -> dict:
-    return {"rows": core.episode_rows(), "step_labels": core.STEP_LABELS}
+    # tu_nguon: ô tick nhanh 🎞 phía trên bảng tập (_batch_bang.html) — Home lấy từ opts.
+    return {"rows": core.episode_rows(), "step_labels": core.STEP_LABELS,
+            "tu_nguon": bool(core.load_options().get("ngang_tu_nguon"))}
 
 
 def _upload_ctx() -> dict:
@@ -432,8 +431,6 @@ def _thumb_ctx(tap: str = "") -> dict:
     web = core.load_web_settings()
     return {"rows": rows, "chosen": chosen, "suggested": title,
             "photos": core.list_photos(), "episode_number": core.thumbnail_episode(),
-            "missing": core.missing_episodes(),
-            "epsrc": web.get("epsrc", "manual"),
             "thumb_photo": web.get("thumb_photo", ""),
             "thumb_doc": bool(web.get("thumb_doc", True)),
             "pixabay": core.pixabay_cau_hinh(),   # 🌐 ảnh mèo Pixabay (09/12/2026)
@@ -447,8 +444,6 @@ def page_home(request: Request):
     # KHÔNG gọi _recog_ctx: bảng tập + khối "chạy cho những tập đã tick" (đưa lại về
     # Home 03/10/2026, ngay dưới ô Nguồn) dùng chung "rows" mà _thumb_ctx đã quét —
     # gọi thêm thì episode_rows() bị quét hai lần mỗi lần mở Home.
-    # on_home=True: ô "Số tập (chữ trên video)" hiện ở khối Thumbnail thay vì trong
-    # khối Giọng nói (xem _field_tiktok_episode.html).
     ctx = {**_script_ctx(), **_voice_ctx(), **_thumb_ctx(), **_upload_ctx(),
            "step_labels": core.STEP_LABELS}
     # Khối Đăng Facebook: danh sách tập chưa đăng Page + lịch đang chờ (đọc đĩa +
@@ -511,6 +506,9 @@ def _nho_bili_quality(pipe: dict, form) -> None:
         pipe["bili_quality"] = core.gui.chuan_bili_quality(form["bili_quality"])
     if form.get("toi_da_phut") is not None and str(form.get("toi_da_phut")).strip() != "":
         pipe["toi_da_phut"] = core.gui.chuan_toi_da_phut(form["toi_da_phut"])
+    # Ô tick không gửi gì khi bỏ tick → ô ẩn co_loc_the_loai báo form này CÓ ô đó.
+    if form.get("co_loc_the_loai"):
+        pipe["loc_the_loai"] = bool(form.get("loc_the_loai"))
 
 
 def _upload_ready() -> bool:
@@ -598,24 +596,6 @@ def _chain_from(start: str, pipe: dict) -> list[str]:
     return steps
 
 
-def _plan_source_episodes(form, lines: list[str]) -> list[str]:
-    """Dùng cùng cách cấp số cho các nút chạy từ ô Nguồn."""
-    start_ep = str(form.get("episode", "")).strip()
-    if start_ep and not start_ep.isdecimal():
-        log(f"⚠️ Số tập '{start_ep}' không phải số → bỏ qua, để tự cấp số.")
-        start_ep = ""
-    mode = "auto" if str(form.get("epsrc", "manual")) == "auto" else "manual"
-    plan = core.plan_episodes(lines, start_ep, mode=mode)
-    if mode == "auto":
-        log("🔖 Tự làm bù: lấy tập kênh còn thiếu từ số bé nhất, hết thì nối sau "
-            f"tập mới nhất kênh đã có ({core.latest_channel_episode()}).")
-    if start_ep or mode == "auto":
-        log("🔖 Cấp số tập: " + " · ".join(
-            f"link {i + 1} → " + (f"tập {ep}" if ep else "tập cũ (nguồn đã chạy)")
-            for i, ep in enumerate(plan)))
-    return plan
-
-
 @app.post("/kichban/chay")
 async def run_script(request: Request):
     form = await request.form()
@@ -641,20 +621,15 @@ async def run_script(request: Request):
     chain = _chain_from(start, pipe)
     force = bool(form.get("force"))
     upload = _auto_upload_wanted(chain)
-    # LÀM BÙ: bắt đầu từ số tập đã chọn rồi vét tiếp các số kênh còn thiếu; hết thì
-    # cấp số mới. Tính TRƯỚC cho cả mẻ để ghi ra nhật ký, khỏi phải đoán.
-    plan = _plan_source_episodes(form, lines)
-
+    # Số tập do runner cấp lúc đến lượt: nguồn cũ → tập cũ, nguồn mới → số kế tiếp.
     steps_mod.cleanup_tmp()
     queued: list[str] = []
-    for src, ep in zip(lines, plan):
-        built, err = steps_mod.build_steps(chain, source=src, episode=ep,
-                                           force=force, upload=upload)
+    for src in lines:
+        built, err = steps_mod.build_steps(chain, source=src, force=force, upload=upload)
         if err:
             log(f"⛔ {err}")
             break
-        runner.enqueue(steps_mod.title_for(src, ep, chain), built,
-                       episodes=[ep] if ep else None)
+        runner.enqueue(steps_mod.title_for(src, "", chain), built)
         queued.append(src)
     core.drop_from_src_draft(queued)      # đã xếp hàng → rời ô Nguồn, khỏi chạy trùng
     return _back(request, "/kichban")
@@ -869,8 +844,7 @@ async def run_voice(request: Request):
         output_wav=str(form.get("output_wav", "")),
         from_gemini=bool(form.get("from_gemini")) and not rebuild,
         reuse=bool(form.get("reuse")),
-        rebuild=rebuild,
-        episode=str(form.get("tiktok_episode", "")))
+        rebuild=rebuild)
     if err:
         log(f"⛔ {err}")
     else:
@@ -928,17 +902,17 @@ def kieusub_xemtruoc(kieu: str = "hopbo", font: str = "", mau: str = "",
 
 
 @app.get("/giongnoi/khungdoc-xemtruoc")
-def khungdoc_xemtruoc(mau: str = "tím", lam_moi: int = 0):
-    """Ảnh xem trước BỐ CỤC DỌC (scripts/video_doc_khung.py) theo màu logo: nền là khung
-    hình thật của tập gần nhất làm mờ + dải video giữa + logo + tiêu đề mẫu + dòng kêu
-    gọi. Dải video theo ô ✂ che_chu_trung đang lưu (852 che / 1080 không che — file cache
-    riêng). Vẽ một lần rồi cache ở static/khungdoc (vẽ lại khi code bố cục đổi); lam_moi=1 vẽ lại."""
+def khungdoc_xemtruoc(kieu: int = 1, lam_moi: int = 0):
+    """Ảnh xem trước BỐ CỤC DỌC (scripts/video_doc_khung.py) theo kiểu bìa: khung hình thật của tập gần
+    nhất + bìa + tiêu đề mẫu. Ô video theo ô ✂ che_chu_trung đang lưu (file cache riêng). Vẽ một lần rồi
+    cache ở static/khungdoc (vẽ lại khi code bố cục đổi); lam_moi=1 vẽ lại."""
     try:
+        import video_bia
         import video_doc_khung as vdk
-        if mau not in vdk.MAU:
-            mau = "tím"
+        if kieu not in video_bia.KIEU:
+            kieu = 1
         che = bool(core.load_options().get("che_chu_trung", False))
-        p = vdk.xem_truoc(mau, core.WEB_DIR / "static" / "khungdoc" / f"xt_{mau}{'_che' if che else ''}.jpg",
+        p = vdk.xem_truoc(kieu, core.WEB_DIR / "static" / "khungdoc" / f"xt_bia{kieu}{'_che' if che else ''}.jpg",
                           force=bool(lam_moi), log=log, che=che)
     except Exception as e:
         log(f"⚠️ Không vẽ được xem trước khung dọc: {e}")
@@ -954,7 +928,9 @@ def play_audio(file: str = ""):
     Chỉ mở file nằm trong myvoice/ (chặn đọc lung tung ngoài dự án)."""
     try:
         path = Path(file).resolve()
-        path.relative_to(core.BASE_DIR.resolve())
+        # kịch_bản là liên kết sang E:\Myvoice (16/12/2026) nên đường thật của nó nằm ngoài myvoice/.
+        if not any(path.is_relative_to(goc.resolve()) for goc in (core.BASE_DIR, core.SCRIPT_DIR)):
+            raise ValueError(path)
     except (ValueError, OSError):
         return JSONResponse({"error": "đường dẫn không hợp lệ"}, status_code=400)
     if not path.is_file():
@@ -1145,7 +1121,7 @@ def _ct_kich_thuoc(p: Path) -> tuple[int, int]:
     return w, h
 
 
-def _ct_muc(ep: str, zoom_chung=120, lat_chung=False) -> dict | None:
+def _ct_muc(ep: str, zoom_chung=120, lat_chung=False, che_chung=False) -> dict | None:
     """Dữ liệu khung 🎛 của tập: video nguồn + cỡ + bản ghi riêng + cài đặt HIỆU LỰC (riêng >
     📌 mặc định > chung, hình dán mặc định dời theo cỡ video); None kèm lý do qua log."""
     p, ly_do = core.nguon_video_cua_so_tap(ep)
@@ -1156,7 +1132,7 @@ def _ct_muc(ep: str, zoom_chung=120, lat_chung=False) -> dict | None:
         return {"loi": f"không đọc được kích thước video {p.name} (file hỏng / tải dở?)"}
     folder = core.episode_folder(ep)
     return {"src": str(p), "ten": p.name, "w": w, "h": h, "rieng": vct.doc(ep),
-            "hieu_luc": vct.hieu_luc(ep, zoom_chung, lat_chung, (w, h)),
+            "hieu_luc": vct.hieu_luc(ep, zoom_chung, lat_chung, (w, h), che_chung=che_chung),
             "tap_ten": folder.name if folder else "", "loi": ""}
 
 
@@ -1172,16 +1148,84 @@ def partial_chinhtruoc(request: Request, ep: str = ""):
     opts = core.load_options()
     zoom_chung = vct.doc_zoom(opts.get("ngang_nguon_zoom"), 120)
     lat_chung = bool(opts.get("ngang_nguon_lat"))
-    md = vct.doc_mac_dinh()                       # 📌 mặc định đã lưu ({} = chưa)
+    che_chung = bool(opts.get("che_chu_trung", False))      # ô ✂ chung ở khối 4 Video ngang
+    m = _ct_muc(ep, zoom_chung, lat_chung, che_chung) if ep else {"loi": "chưa chọn tập"}
+    # 📌 Ba bộ mặc định theo hình dáng video nguồn: dọc chuẩn / vuông / ngang (12/12/2026).
+    loai = vct.loai_khung((m.get("w"), m.get("h")))
+    md = vct.doc_mac_dinh(loai)                   # {} = chưa lưu
+    zoom_chung, lat_chung = vct.chung_theo_loai(loai, zoom_chung, lat_chung)
     return templates.TemplateResponse(request, "_chinhtruoc.html", {
-        "ep": ep, "m": _ct_muc(ep, zoom_chung, lat_chung) if ep else {"loi": "chưa chọn tập"},
+        "ep": ep, "m": m, "loai": loai, "ten_loai": vct.TEN_LOAI, "bo_md": vct.bo_mac_dinh(),
         "zoom_chung": zoom_chung, "lat_chung": lat_chung, "md": md,
         # Nền để so "(= mặc định)": 📌 mặc định nếu có, không thì ô chung.
         "nen_zoom": vct.doc_zoom(md.get("zoom"), zoom_chung),
         "nen_lat": bool(md["lat"]) if "lat" in md else lat_chung,
         "tu_nguon": bool(opts.get("ngang_tu_nguon")),
         "hd_mau": _hinhdan_mau_web(), "hd_ten": vct.ten_kenh(),
+        "bia": _ct_bia(ep, m.get("w"), m.get("h"), (m.get("hieu_luc") or {}).get("zoom", 100),
+                       bool((m.get("hieu_luc") or {}).get("che"))),
+        "doc_zoom": vct.DOC_ZOOM,
+        # ✂ Che chữ Trung (12/12/2026): ô chung + tỉ lệ mép bị cắt để khung mô phỏng đúng ffmpeg.
+        "che_chung": che_chung, **_ct_che_so(),
     })
+
+
+def _ct_che_so() -> dict:
+    """Tỉ lệ mép trên / dưới ô ✂ Che chữ Trung cắt bỏ (video_khung) cho khung 🎛 mô phỏng."""
+    try:
+        import video_khung as vk
+        return {"che_tren": float(vk.CAT_TREN_MIN), "che_duoi": float(vk.CAT_DUOI_MIN)}
+    except Exception:                            # noqa: BLE001 — thiếu module vẫn mở được khung
+        return {"che_tren": 0.08, "che_duoi": 0.13}
+
+
+@app.post("/chinhtruoc/tu-nguon")
+def chinhtruoc_tu_nguon(bat: str = Form("")):
+    """Ô tick nhanh 🎞 "Lấy video tải xuống làm video nguồn" phía trên bảng tập (12/12/2026 —
+    user: "copy thêm 1 nút lên trên Chọn tập trong kịch_bản/ để dễ tick"): ghi thẳng khoá
+    ngang_tu_nguon chung, cùng một cài đặt với ô ở khối 4 Video ngang."""
+    if bat not in ("0", "1"):
+        return JSONResponse({"error": "thiếu bat=0/1"}, status_code=400)
+    core.save_options({"ngang_tu_nguon": bat == "1"})
+    log("🎞 “Lấy video tải xuống làm video nguồn”: " + ("BẬT" if bat == "1" else "TẮT")
+        + " (ô tick nhanh trên bảng tập).")
+    return JSONResponse({"ok": True, "tu_nguon": bool(core.load_options().get("ngang_tu_nguon"))})
+
+
+def _ct_bia(ep, w, h, zoom=100, che=False) -> dict | None:
+    """Video nguồn hẹp hơn 16:9 → {kieu, ten, mo, o: ô video ở mức phóng đang hiện, doc, o_max, v} cho
+    khung 🎛 (ô nở theo mức phóng — khung tự đổi bìa khi kéo 🔎); None khi video kín khung. Kiểu bìa
+    theo số tập (scripts/video_bia.py) nên khung hiện đúng kiểu lúc dựng."""
+    try:
+        import video_bia
+        import video_khung as vk
+        if not vk.nguon_hep(w or 0, h or 0):
+            return None
+        kieu, doc = video_bia.kieu_cua_tap(ep), vk.nguon_doc(w, h)
+        return {"kieu": kieu, "ten": video_bia.KIEU[kieu]["ten"], "mo": video_bia.lot_video_mo(kieu),
+                "o": vk.o_bia_doc(w, h, (zoom or 100) / 100, che=che), "doc": doc,
+                "o_max": vk.BIA_DOC_O_MAX if doc else vk.CANVAS_W,
+                "v": int(Path(video_bia.__file__).stat().st_mtime)}
+    except Exception as e:                       # noqa: BLE001
+        log(f"⚠️ Không đọc được bìa hai bên: {e}")
+        return None
+
+
+@app.get("/chinhtruoc/bia")
+def chinhtruoc_bia(o: int = 0, kieu: int = 1):
+    """PNG bìa hai bên kiểu `kieu` (ô giữa rộng `o` px) — khung 🎛 đè lên video nguồn cho giống bản dựng.
+    Hai bên không còn chỗ thì trả ảnh trong suốt."""
+    import io
+
+    from PIL import Image
+
+    import video_bia
+    if kieu not in video_bia.KIEU:
+        return JSONResponse({"error": "không có kiểu bìa này"}, status_code=404)
+    bia = video_bia.ve_ngang(kieu, max(200, min(o, video_bia.W)) // 2 * 2) or Image.new("RGBA", (2, 2))
+    buf = io.BytesIO()
+    bia.save(buf, "PNG", compress_level=1)
+    return Response(buf.getvalue(), media_type="image/png")
 
 
 @app.get("/chinhtruoc/nguon")
@@ -1196,9 +1240,10 @@ def chinhtruoc_nguon(ep: str = ""):
 @app.post("/chinhtruoc/luu")
 def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form(""),
                    hd_mau: str = Form(""), hd_x: str = Form("0"), hd_y: str = Form("0"),
-                   hd_w: str = Form("0"), bat_tu_nguon: str = Form(""), cat_dau: str = Form("")):
-    """💾 Lưu cho tập này: phóng %, lật (1/0), ✂ cat_dau (giây bỏ đầu video nguồn, rỗng = không
-    ghi), hình dán (hd_mau = tên PNG; "khong" = không dán riêng tập này). bat_tu_nguon = "1" →
+                   hd_w: str = Form("0"), bat_tu_nguon: str = Form(""), cat_dau: str = Form(""),
+                   che: str = Form("")):
+    """💾 Lưu cho tập này: phóng %, lật (1/0), ✂ che chữ Trung (1/0, rỗng = không ghi), ✂ cat_dau
+    (giây bỏ đầu video nguồn, rỗng = không ghi), hình dán (hd_mau = tên PNG; "khong" = không dán riêng tập này). bat_tu_nguon = "1" →
     bật luôn ô 🎞 chung (không bật thì chỉnh trước vô dụng)."""
     ep = vct.chuan_ep(ep)
     if not ep:
@@ -1209,7 +1254,7 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
         return JSONResponse({"error": f"không thấy mẫu hình dán {hd_mau}"}, status_code=400)
     r = vct.luu(ep, zoom=zoom or None, lat=(lat == "1") if lat in ("0", "1") else None,
                 hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), src=p.name if p else "",
-                cat_dau=cat_dau or None)
+                cat_dau=cat_dau or None, che=(che == "1") if che in ("0", "1") else None)
     da_bat = False
     if bat_tu_nguon == "1" and not core.load_options().get("ngang_tu_nguon"):
         core.save_options({"ngang_tu_nguon": True})
@@ -1218,6 +1263,7 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
     hd_r = vct.doc_hinhdan(r.get("hinhdan"))
     log(f"🎛 Tập {ep}: lưu chỉnh trước riêng — phóng {r.get('zoom', '(chung)')}%"
         + (", ↔ lật" if r.get("lat") else ", không lật" if "lat" in r else "")
+        + (", ✂ che chữ Trung" if r.get("che") else ", không che chữ" if "che" in r else "")
         + (f", ✂ bỏ {r['cat_dau']:g}s đầu" if r.get("cat_dau") else ", không bỏ giây đầu" if "cat_dau" in r else "")
         + (f", hình dán {hd_r['mau']} tại ({hd_r['x']}, {hd_r['y']}) rộng {hd_r['w']}px" if hd_r
            else ", không dán" if isinstance(r.get("hinhdan"), dict) else "")
@@ -1230,7 +1276,7 @@ def chinhtruoc_luu(ep: str = Form(""), zoom: str = Form(""), lat: str = Form("")
 def chinhtruoc_macdinh(zoom: str = Form(""), lat: str = Form(""), hd_mau: str = Form(""),
                        hd_x: str = Form("0"), hd_y: str = Form("0"), hd_w: str = Form("0"),
                        kw: str = Form("0"), kh: str = Form("0"), bat_tu_nguon: str = Form(""),
-                       cat_dau: str = Form("")):
+                       cat_dau: str = Form(""), che: str = Form("")):
     """📌 Lưu cài đặt đang hiện làm MẶC ĐỊNH cho mọi tập chưa có bản riêng (09/12/2026, user:
     "lưu cài đặt hiện tại, video sau mở lên là áp dụng, có chỉnh gì chỉnh sau rồi lưu riêng").
     kw×kh = cỡ video đang mở → hình dán dời theo tỷ lệ sang video cỡ khác."""
@@ -1243,19 +1289,21 @@ def chinhtruoc_macdinh(zoom: str = Form(""), lat: str = Form(""), hd_mau: str = 
         kich_thuoc = None
     md = vct.luu_mac_dinh(zoom=zoom or None, lat=(lat == "1") if lat in ("0", "1") else None,
                           hinhdan=hd, hinhdan_tat=(hd_mau == "khong"), kich_thuoc=kich_thuoc,
-                          cat_dau=cat_dau or None)
+                          cat_dau=cat_dau or None, che=(che == "1") if che in ("0", "1") else None)
     da_bat = False
     if bat_tu_nguon == "1" and not core.load_options().get("ngang_tu_nguon"):
         core.save_options({"ngang_tu_nguon": True})
         da_bat = True
         log("🎞 Đã bật “Lấy video tải xuống làm video nguồn” (từ khung 🎛 Chỉnh trước).")
     hd_r = vct.doc_hinhdan(md.get("hinhdan"))
-    log(f"📌 Chỉnh trước MẶC ĐỊNH cho mọi tập chưa chỉnh riêng: phóng {md.get('zoom', '(chung)')}%"
+    loai = vct.loai_khung(kich_thuoc)
+    log(f"📌 Chỉnh trước MẶC ĐỊNH video {vct.TEN_LOAI[loai]} cho mọi tập chưa chỉnh riêng: phóng {md.get('zoom', '(chung)')}%"
         + (", ↔ lật" if md.get("lat") else ", không lật" if "lat" in md else "")
+        + (", ✂ che chữ Trung" if md.get("che") else ", không che chữ" if "che" in md else "")
         + (f", ✂ bỏ {md['cat_dau']:g}s đầu" if md.get("cat_dau") else ", không bỏ giây đầu" if "cat_dau" in md else "")
         + (f", hình dán {hd_r['mau']} tại ({hd_r['x']}, {hd_r['y']}) rộng {hd_r['w']}px" if hd_r
            else ", không dán" if isinstance(md.get("hinhdan"), dict) else "") + ".")
-    return JSONResponse({"ok": True, "mac_dinh": md, "da_bat_tu_nguon": da_bat})
+    return JSONResponse({"ok": True, "mac_dinh": md, "loai": loai, "da_bat_tu_nguon": da_bat})
 
 
 @app.post("/chinhtruoc/bo")
@@ -1330,6 +1378,19 @@ def delete_episode(tap: str = Form("")):
     return RedirectResponse("/nhandien", status_code=303)
 
 
+@app.post("/tap/vanlam")
+def keep_episode(tap: str = Form("")):
+    """Bấm nhãn 🚫 ở bảng tập: AI loại tập nhưng người dùng vẫn muốn làm → đánh dấu
+    để ⏩ chạy tiếp, không hỏi AI lại. Chỉ đánh dấu, không xếp việc nào."""
+    folder = core.episode_folder(tap.strip())
+    if not folder:
+        log(f"⚠️ Không thấy thư mục của tập {tap} trong kịch_bản/.")
+    else:
+        core.loc_the_loai.giu_lai(folder)
+        log(f"✅ Tập {tap}: đánh dấu VẪN LÀM — bấm ⏩ Chạy tiếp để nhận diện toàn bộ và làm tiếp.")
+    return RedirectResponse("/nhandien", status_code=303)
+
+
 @app.post("/tap/xoa-tatca")
 def delete_all_episodes():
     """Nút 🗑 Xoá hết ở bảng tập: đưa MỌI thư mục tập trong kịch_bản/ vào Thùng
@@ -1351,6 +1412,43 @@ def delete_all_episodes():
     log(f"🗑 Đã đưa {ok} thư mục tập vào Thùng rác"
         + (f", {fail} thư mục KHÔNG xoá được" if fail else "")
         + " — khôi phục: mở Thùng rác Windows.")
+    return RedirectResponse("/nhandien", status_code=303)
+
+
+@app.get("/api/tap/xoa-rac")
+def xem_rac():
+    """Số liệu cho hộp xác nhận của nút 🧹 Xoá rác. Không xoá gì."""
+    lam, bo = core.tap_don_rac()
+    return {"ly_do": _ly_do_khong_xoa_duoc(), "tap": [t["tap"] for t in lam],
+            "giu": sum(len(t["giu"]) for t in lam), "con_dang": [t["tap"] for t in lam if t["con_dang"]],
+            "gb": round(sum(core.xoa_rac_tap.dung_luong(t["rac"]) for t in lam) / 1024 ** 3, 2),
+            "bo": [[ep, ly_do] for ep, ly_do in bo]}
+
+
+@app.post("/tap/xoa-rac")
+def delete_junk():
+    """Nút 🧹 Xoá rác (17/12/2026): tập đã dựng xong chỉ giữ video thành phẩm, còn lại vào Thùng rác
+    (scripts/xoa_rac_tap.py). Tập đang làm dở không đụng."""
+    ly_do = _ly_do_khong_xoa_duoc()
+    if ly_do:
+        log(f"⚠️ {ly_do}")
+        return RedirectResponse("/nhandien", status_code=303)
+    lam, bo = core.tap_don_rac()
+    xong = loi = 0
+    for t in lam:
+        try:
+            ok, fail = core.xoa_rac_tap.don(t["folder"], t["con_dang"], log)
+        except OSError as e:
+            log(f"⚠️ Tập {t['tap']}: không dọn được ({e}).")
+            ok, fail = 0, 1
+        xong, loi = xong + ok, loi + fail
+    if lam:
+        log(f"🧹 Đã xoá rác {len(lam)} tập: {xong} mục vào Thùng rác"
+            + (f", {loi} mục KHÔNG xoá được" if loi else "") + " — video thành phẩm giữ nguyên.")
+    else:
+        log("🧹 Không có rác để xoá.")
+    if bo:
+        log(f"ℹ️ Không đụng {len(bo)} tập chưa dựng xong video: {', '.join(ep for ep, _ in bo)}.")
     return RedirectResponse("/nhandien", status_code=303)
 
 
@@ -1402,8 +1500,7 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
     nap: list[tuple[str, str, bool]] = []
     if lines:
         core.remember_sources(lines)
-        plan = _plan_source_episodes(form, lines)
-        nap = core.register_sources(lines, plan)
+        nap = core.register_sources(lines)
         moi = [(s, ep) for s, ep, is_new in nap if is_new]
         cu = [ep for _, ep, is_new in nap if not is_new]
         if moi:
@@ -1459,7 +1556,14 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
     # Tập đã có việc ĐANG CHẠY/CHỜ trong hàng đợi chính thì không xếp thêm: bấm ⏩
     # hai lần (hay ⏩ ở ô Nguồn rồi ⏩ ở khối tập) không nhân đôi việc.
     dang_cho = runner.queued_episodes()
+    loc = core.loc_the_loai_bat()
+    bi_loai = [r["episode"] for r in targets if r.get("ngoai_nhom") and (loc or r.get("bo_tay"))]
+    if bi_loai:
+        log(f"🚫 Bỏ qua {len(bi_loai)} tập không được duyệt: {', '.join(sorted(bi_loai, key=int))} "
+            "— xem lý do ở trang 🚦 Duyệt truyện; vẫn muốn làm thì bấm nhãn 🚫 rồi ⏩.")
+        targets = [r for r in targets if r["episode"] not in bi_loai]
     da_xep = 0
+    da_dang_thieu_doc: list[str] = []
     viec = []                           # (dòng tập, bước đầu: nhận diện/dịch/input/SEO, bước sau: thumbnail/tts)
     for r in sorted(targets, key=lambda r: int(r["episode"])):
         missing = core.missing_steps(
@@ -1470,6 +1574,13 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
         if r["episode"] in dang_cho:
             log(f"⏳ Tập {r['episode']}: đã có việc trong hàng đợi — không xếp thêm.")
             da_xep += 1
+            continue
+        # 16/12/2026: bật lại video dọc thì tập ĐÃ ĐĂNG từ hồi tắt thiếu bản dọc — không tick thì
+        # không tự dựng bù (chỉ làm cho tập sau); muốn có thì tick đúng tập đó.
+        s = r["steps"]
+        if (not picked and missing == ["tts"] and s.get("upload") and s.get("audio")
+                and s.get("video_ngang") and not s.get("doc_cho_seo")):
+            da_dang_thieu_doc.append(r["episode"])
             continue
         post = [k for k in missing if k in core.POST_STEPS]
         if post and len(post) == len(missing):
@@ -1497,6 +1608,10 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
             continue
         viec.append((r, [k for k in missing if k in core.FRONT_STEPS],
                      [k for k in missing if k not in core.FRONT_STEPS]))
+
+    if da_dang_thieu_doc:
+        log(f"ℹ️ {len(da_dang_thieu_doc)} tập đã đăng chưa có video dọc/TikTok — không tự dựng bù: "
+            f"{', '.join(da_dang_thieu_doc)}. Muốn làm thì tick tập đó rồi ▶.")
 
     def _xep_dong_bili23() -> None:
         """Việc nhẹ "Đóng app Bili23 (nếu bộ tải tự mở)" (08/11/2026, user yêu cầu) — luôn
@@ -1535,7 +1650,9 @@ def _run_resume(request: Request, form, che: str = "chay") -> RedirectResponse:
                     log(f"⛔ {err}")
                     blocked += 1
                     continue
-                runner.enqueue(f"⏬ Tải tập {r['episode']}", [step], episodes=[r["episode"]])
+                # tat_may=False: ⏬ không bao giờ kích hoạt ô ⏻/🌙 (13/12/2026, power.py).
+                runner.enqueue(f"⏬ Tải tập {r['episode']}", [step], episodes=[r["episode"]],
+                               tat_may=False)
                 queued += 1
             if can_tai:
                 _xep_dong_bili23()      # đóng app ngay sau đợt tải
@@ -1665,19 +1782,17 @@ async def run_recog(request: Request):
         # Nhận diện là điều kiện để dịch; dùng lại bản đã có, kể cả khi yêu cầu
         # làm lại bước ②. Runner tự tìm tập cũ theo manifest lúc đến lượt chạy.
         core.remember_sources(lines)
-        plan = _plan_source_episodes(form, lines)
         log(f"ℹ️ Chạy {len(lines)} nguồn trong ô Nguồn cho “{label}” "
             "— tự nhận diện nếu chưa có bản tiếng Trung.")
         queued: list[str] = []
-        for src, ep in zip(lines, plan):
-            prereq, err = steps_mod.build_steps(["recognize"], source=src, episode=ep)
+        for src in lines:
+            prereq, err = steps_mod.build_steps(["recognize"], source=src)
             if not err:
-                built, err = steps_mod.build_steps(chain, source=src, episode=ep, force=force)
+                built, err = steps_mod.build_steps(chain, source=src, force=force)
             if err:
                 log(f"⛔ {err}")
                 break
-            runner.enqueue(steps_mod.title_for(src, ep, chain), prereq + built,
-                           episodes=[ep] if ep else None)
+            runner.enqueue(steps_mod.title_for(src, "", chain), prereq + built)
             queued.append(src)
         core.drop_from_src_draft(queued)
         return _back(request, "/nhandien")
@@ -1946,7 +2061,6 @@ def _save_thumb_from_form(form) -> None:
     """Nhớ tuỳ chọn khối Thumbnail. Mọi ô ở đây đều hiển thị trên form nên suy
     'checkbox vắng mặt = tắt' là đúng."""
     core.save_web_settings({
-        "epsrc": "auto" if str(form.get("epsrc", "")) == "auto" else "manual",
         "thumb_photo": str(form.get("photo", "")),
         "thumb_doc": "doc" in form,
     })
@@ -1972,7 +2086,7 @@ async def save_thumb_only(request: Request):
     _save_thumb_from_form(await request.form())
     web = core.load_web_settings()
     px = core.pixabay_cau_hinh()
-    log(f"💾 Đã lưu tuỳ chọn thumbnail (đánh số: {web['epsrc']} · ảnh nền: "
+    log(f"💾 Đã lưu tuỳ chọn thumbnail (ảnh nền: "
         f"{web['thumb_photo'] or 'ngẫu nhiên'} · bản dọc: "
         f"{'có' if web['thumb_doc'] else 'không'} · Pixabay: "
         f"{'bật' if px['bat'] else 'tắt'}, key {px['key_an']}, từ khoá “{px['q']}”).")
@@ -2008,13 +2122,8 @@ async def make_thumbnail(request: Request):
     form = await request.form()
     _save_thumb_from_form(form)     # bấm tạo ảnh cũng nhớ lựa chọn, như các khối khác
     title = str(form.get("title", "")).strip()
-    # Số in lên ảnh lấy từ ô "Số tập" — ô đó phản ánh TẬP ĐANG LÀM (chế độ tự làm bù
-    # điền số kênh còn thiếu, chế độ tự nhập thì bạn gõ). Ô "Tập" chỉ dùng để chọn
-    # tập lấy sẵn tiêu đề SEO, và là nguồn dự phòng ở trang /thumbnail riêng (trang
-    # đó không có ô "Số tập").
-    episode = str(form.get("episode_manual", "")).strip()
-    if not episode.isdecimal():
-        episode = str(form.get("episode", "")).strip()
+    # Ô "Tập" quyết định thư mục + tên file thumbnail<tập>.png; ảnh không in số tập.
+    episode = str(form.get("episode", "")).strip()
     episode = episode.zfill(2) if episode.isdecimal() else ""
     if not title:
         log("⚠️ Chưa nhập tiêu đề cho thumbnail.")
@@ -2304,7 +2413,8 @@ def _save_voice_from_form(form) -> None:
 # ── Copy SEO ────────────────────────────────────────────────────────────────
 @app.get("/seo", response_class=HTMLResponse)
 def page_seo(request: Request, tap: str = ""):
-    rows = [r for r in core.episode_rows() if r["steps"]["seo"]]
+    rows = [r for r in core.episode_rows() if r["steps"]["seo"]
+            and (not r["steps"].get("da_don") or (Path(r["folder"]) / "seoYoutube.docx").is_file())]
     chosen = tap or (rows[0]["episode"] if rows else "")
     blocks = None
     if chosen:
@@ -2391,6 +2501,118 @@ async def api_binhluan_bo(request: Request):
     form = await request.form()
     cid = str(form.get("id") or "")
     return _bl_lenh(lambda: _bl().quan_ly().bo(cid))
+
+
+# ── Trang 🧹 Dọn video ít view (16/12/2026) ─────────────────────────────────
+# Quét chỉ đọc; xóa chỉ nhận id đã tick trong lượt quét gần nhất. Lõi: YOUTUBE/video_it_view.
+def _dv_lenh(ham):
+    import video_it_view as dv
+    try:
+        ham(dv)
+    except dv.DonVideoError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return dv.quan_ly().state()
+
+
+@app.get("/donvideo", response_class=HTMLResponse)
+def page_donvideo(request: Request):
+    import video_it_view as dv
+    return _page(request, "donvideo.html", active="donvideo", cd=dv.doc_cai_dat())
+
+
+@app.get("/api/donvideo")
+def api_donvideo():
+    return _dv_lenh(lambda dv: None)
+
+
+@app.post("/api/donvideo/quet")
+async def api_donvideo_quet(request: Request):
+    form = await request.form()
+
+    def ham(dv):
+        dv.luu_cai_dat(form.get("ngay"), form.get("nguong"), form.get("nguong_short"))
+        dv.quan_ly().quet()
+    return _dv_lenh(ham)
+
+
+@app.post("/api/donvideo/xoa")
+async def api_donvideo_xoa(request: Request):
+    form = await request.form()
+    ids = [str(x) for x in form.getlist("id")]
+    log(f"🧹 Xóa {len(ids)} video ít view trên YouTube (người dùng đã tick + xác nhận).")
+    return _dv_lenh(lambda dv: dv.quan_ly().xoa(ids))
+
+
+@app.post("/api/donvideo/dung")
+async def api_donvideo_dung():
+    return _dv_lenh(lambda dv: dv.quan_ly().dung())
+
+
+# ── Trang 🚦 Duyệt truyện (16/12/2026) ──────────────────────────────────────
+# AI tự duyệt ở bước nhận diện; trang này cho xem vì sao, đánh giá, chỉnh phong cách.
+_DUYET = None
+
+
+def _duyet_ai_ban() -> str:
+    """CLI mở tiến trình riêng nên chạy song song được; Extension/Firefox chỉ có một phiên."""
+    import gemini_backend
+    if gemini_backend.get_backend() in ("cli", "gemini_cli") or not runner.busy():
+        return ""
+    return "Hàng đợi đang dùng trình duyệt để hỏi AI — đợi hàng đợi xong rồi bấm lại."
+
+
+def _duyet_lenh(ham=None):
+    import duyet_truyen
+    global _DUYET
+    if _DUYET is None:
+        _DUYET = duyet_truyen.QuanLy(core.ds_tap_duyet, _duyet_ai_ban)
+    try:
+        if ham:
+            ham(_DUYET)
+    except duyet_truyen.DuyetError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return _DUYET.state()
+
+
+@app.get("/duyettruyen", response_class=HTMLResponse)
+def page_duyettruyen(request: Request):
+    return _page(request, "duyettruyen.html", active="duyet")
+
+
+@app.get("/api/duyettruyen")
+def api_duyettruyen():
+    return _duyet_lenh()
+
+
+@app.post("/api/duyettruyen/luu")
+def api_duyettruyen_luu(phong_cach: str = Form(""), diem: str = Form("")):
+    return _duyet_lenh(lambda q: q.luu(phong_cach, diem))
+
+
+@app.post("/api/duyettruyen/chamthu")
+def api_duyettruyen_chamthu(phong_cach: str = Form(""), diem: str = Form(""), so: str = Form("10")):
+    return _duyet_lenh(lambda q: q.cham_thu(phong_cach, diem, so))
+
+
+@app.post("/api/duyettruyen/goiy")
+def api_duyettruyen_goiy(y_muon: str = Form("")):
+    return _duyet_lenh(lambda q: q.goi_y(y_muon))
+
+
+@app.post("/api/duyettruyen/dung")
+def api_duyettruyen_dung():
+    return _duyet_lenh(lambda q: q.dung())
+
+
+@app.post("/api/duyettruyen/danhgia")
+def api_duyettruyen_danhgia(tap: str = Form(""), y: str = Form(""), ghi_chu: str = Form("")):
+    return _duyet_lenh(lambda q: q.danh_gia(tap, y, ghi_chu))
+
+
+@app.post("/api/duyettruyen/chon")
+def api_duyettruyen_chon(tap: str = Form(""), lam: int = Form(...)):
+    """Vẫn làm / Bỏ: chỉ đánh dấu, không xếp việc, không xoá file."""
+    return _duyet_lenh(lambda q: q.chon(tap, bool(lam)))
 
 
 # ── Trang Đăng bài: hai khối đăng của Home trên một màn hình ────────────────

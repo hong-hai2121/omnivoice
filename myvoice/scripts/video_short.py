@@ -225,20 +225,23 @@ def build_short_so_tap(folder, tieng, cut: float, out, *, caption=None, che_chu=
             log(f"[short] Không còn video gốc ({vdk.GOC_NAME} / YOUTUBE.mp4) trong "
                 f"{folder.name} để dựng lại hình.")
             return False
+        if not vdk.hien_so_tap():
+            log("[short] Không ghi số tập lên video nữa → giữ dòng chữ như bản TikTok.")
+            return False
         info = vdk.thong_tin_tap(folder, caption)
         cta = vdk.cta_short(info["episode"])
         if not cta:
             log(f"[short] Không đọc được SỐ TẬP từ tên thư mục “{folder.name}” hay tiêu đề "
                 f"SEO → không ghi được dòng “{vdk.CTA_SHORT.format(so='N')}”.")
             return False
-        mau = vdk.chon_mau(folder)
-        # Dòng số tập ghi HAI chỗ: dưới dải video và phía trên tiêu đề (ngang hàng logo).
-        vdk.ve_lop_tap(mau, info["episode"], info["title"], lop, log=log, che=che,
-                       cta=cta, dong_tren=cta)
-        log(f"[short] Dòng “{cta}” ở trên tiêu đề + dưới video (logo {mau}) — dựng lại "
+        kieu = vdk.chon_kieu(folder)
+        # Dòng số tập ghi HAI chỗ: dưới dải video và phía trên tiêu đề.
+        vdk.ve_lop_tap(kieu, info["episode"], info["title"], lop, log=log, che=che,
+                       cta=cta, dong_tren=cta, doc=vdk._vung(nguon, crop))
+        log(f"[short] Dòng “{cta}” ở trên tiêu đề + dưới video (bìa kiểu {kieu}) — dựng lại "
             f"hình từ {nguon.name}.")
         vdk.build_video_doc_khung(tieng, nguon, out, lop, crop=crop, cover_png=cover_png,
-                                  log=log, progress=progress, che=che, thoi_luong=cut)
+                                  log=log, progress=progress, che=che, thoi_luong=cut, kieu=kieu)
         return True
     except Exception as e:
         log(f"[short] Dựng lại hình với dòng số tập lỗi: {e}")
@@ -308,8 +311,9 @@ def build_short(tiktok_video, output=None, *, voice_audio=None,
         cut = find_cut_point(src, voice, max_seconds, log=log)
 
     # ── Đường chính: dựng lại hình để dòng dưới là 'Tập Số N' ──────────────────
+    # (15/12/2026: số tập thôi hiện ra ngoài → mặc định cắt thẳng, chữ như bản TikTok.)
     if khung is None:
-        khung = tap_dung_khung_doc(folder)
+        khung = _vdk().hien_so_tap() and tap_dung_khung_doc(folder)
     da_dung = False
     if khung:
         da_dung = build_short_so_tap(
@@ -357,7 +361,7 @@ def main():
     if not src.is_file():
         # Sau khi đăng, tiktok.mp4 đã đổi tên theo tiêu đề SEO (xem dang_tap_youtube).
         cands = sorted(p for p in src.parent.glob("*.mp4")
-                       if p.name.lower().startswith(("tiktok", "full ở")))
+                       if p.name.lower().startswith(("tiktok", "full ")))
         if not cands:
             print(f"Không tìm thấy video TikTok trong {src.parent}")
             return 2

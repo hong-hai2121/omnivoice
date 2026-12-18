@@ -83,7 +83,9 @@ class TickTests(unittest.TestCase):
     def setUp(self):
         self.busy = False
         self.now = 1000.0
-        for p in (patch.object(power.runner, "heavy_busy", side_effect=lambda: self.busy),
+        self.chi_tai = False            # True = việc đang bận chỉ là ⏬ chỉ tải (tat_may=False)
+        for p in (patch.object(power.runner, "heavy_busy",
+                               side_effect=lambda chi_tat_may=False: self.busy and not (chi_tat_may and self.chi_tai)),
                   patch.object(power.upload_runner, "heavy_busy", return_value=False),
                   patch.object(power.fb_runner, "heavy_busy", return_value=False),
                   patch.object(power.time, "monotonic", side_effect=lambda: self.now),
@@ -169,6 +171,73 @@ class TickTests(unittest.TestCase):
         self.assertTrue(self.w.state()["counting"])
 
 
+class ChiTaiTests(TickTests):
+    """⏬ Nạp link & tải hết KHÔNG tắt máy (13/12/2026): việc tat_may=False bận mà không đếm."""
+
+    def test_chi_tai_xong_khong_tat(self):
+        self.w.arm("shutdown")
+        self.busy, self.chi_tai = True, True
+        self.assertEqual(self.w._tick(), "")
+        self.busy = False
+        for _ in range(5):
+            self.assertEqual(self.w._tick(), "")
+            self.now += 600
+        self.assertFalse(self.w.state()["counting"])
+        self.assertEqual(self.w.state()["mode"], "shutdown")    # ô vẫn bật cho lượt ▶ sau
+
+    def test_bam_chi_tai_sau_me_chay_thi_khong_tat(self):
+        self.w.arm("shutdown")
+        self._chay_mot_me()                     # ▶ xong, đang đếm ngược
+        self.busy, self.chi_tai = True, True    # bấm ⏬ → huỷ đếm, lượt sau cùng là chỉ tải
+        self.assertEqual(self.w._tick(), "")
+        self.busy = False
+        self.now += 3600
+        self.assertEqual(self.w._tick(), "")
+        self.assertFalse(self.w.state()["counting"])
+
+    def test_chi_tai_roi_chay_that_thi_xong_moi_tat(self):
+        self.w.arm("shutdown")
+        self.busy, self.chi_tai = True, True
+        self.assertEqual(self.w._tick(), "")
+        self.chi_tai = False                    # tới việc ▶ chạy thật
+        self.assertEqual(self.w._tick(), "")
+        self.busy = False
+        self.assertEqual(self.w._tick(), "")
+        self.assertTrue(self.w.state()["counting"])
+        self.now += power.SHUTDOWN_DELAY_MIN * 60 + 1
+        self.assertEqual(self.w._tick(), "shutdown")
+
+
+class RunnerChiTaiTests(unittest.TestCase):
+    """jobs.JobRunner: heavy_busy(chi_tat_may) bỏ việc tat_may=False; xong đợt thì báo tổng kết."""
+
+    def test_heavy_busy_va_tong_ket(self):
+        from myvoice.web import jobs
+        with patch.object(threading.Thread, "start"):
+            r = jobs.JobRunner()
+        ghi = []
+        r.note = ghi.append
+        a = r.enqueue("⏬ Tải tập 01", [], episodes=["1"], tat_may=False)
+        b = r.enqueue("⏬ Tải tập 02", [], episodes=["2"], tat_may=False)
+        r.enqueue("Đóng Bili23", [], light=True)
+        self.assertTrue(r.heavy_busy())
+        self.assertFalse(r.heavy_busy(chi_tat_may=True))
+        r.enqueue("▶ Tập 03", [], episodes=["3"])
+        self.assertTrue(r.heavy_busy(chi_tat_may=True))
+        r._pending.clear()
+        a.status, b.status, b.message = "done", "failed", "link hỏng"
+        r._pending.append(b)                    # còn việc chỉ tải chờ → chưa tổng kết
+        r._tong_ket_khong_tat(a)
+        self.assertFalse(any("Đợt chỉ tải" in x for x in ghi))
+        r._pending.clear()
+        r._tong_ket_khong_tat(b)
+        tk = [x for x in ghi if "Đợt chỉ tải" in x]
+        self.assertEqual(len(tk), 1)
+        self.assertIn("1/2 việc xong", tk[0])
+        self.assertIn("tập 02: link hỏng", tk[0])
+        self.assertIn("KHÔNG tắt", tk[0])
+
+
 class NhoTests(unittest.TestCase):
     """Nhớ lựa chọn ⏻/🌙 qua các lần mở server (08/11/2026): web_settings.json khoá power_mode.
     core.save/load_web_settings thay bằng một dict trong RAM — không ghi file thật."""
@@ -220,7 +289,7 @@ class NhoTests(unittest.TestCase):
     def test_het_gio_tu_bo_tick_nhung_van_nho_cho_dem_sau(self):
         now = {"t": 1000.0}
         busy = {"b": False}
-        with patch.object(power.runner, "heavy_busy", side_effect=lambda: busy["b"]), \
+        with patch.object(power.runner, "heavy_busy", side_effect=lambda chi_tat_may=False: busy["b"]), \
                 patch.object(power.upload_runner, "heavy_busy", return_value=False), \
                 patch.object(power.fb_runner, "heavy_busy", return_value=False), \
                 patch.object(power.time, "monotonic", side_effect=lambda: now["t"]):

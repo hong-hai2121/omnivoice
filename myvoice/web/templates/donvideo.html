@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{# 🧹 Dọn video ít view (16/12/2026). Quét = chỉ đọc; xóa = đúng các dòng đã tick, có hỏi lại.
+   Dữ liệu + việc nền: YOUTUBE/video_it_view.QuanLy; vẽ: static/donvideo.js. #}
+{% block title %}Dọn video ít view — myvoice{% endblock %}
+
+{% block content %}
+<div class="pagehead">
+  <h1><span class="ico">🧹</span> Dọn video ít view</h1>
+</div>
+
+<div class="panel">
+  <div class="phead">
+    <h2>Video đăng lâu mà ít người xem</h2>
+    <span class="muted small" id="dv-kenh"></span>
+  </div>
+  <div class="grid">
+    <label class="field"><span>Đã đăng ít nhất (ngày)</span>
+      <input type="number" id="dv-ngay" min="7" max="3650" value="{{ cd.ngay }}"></label>
+    <label class="field" title="Xóa video dài thì Short của nó xóa theo, bất kể Short bao nhiêu view"><span>Video dài dưới (view)</span>
+      <input type="number" id="dv-nguong" min="1" value="{{ cd.nguong }}"></label>
+    <label class="field" title="Chỉ xóa Short, video dài giữ nguyên"><span>Short dưới (view)</span>
+      <input type="number" id="dv-nguong-short" min="0" value="{{ cd.nguong_short }}"></label>
+  </div>
+  <div class="actions">
+    <button type="button" class="primary" id="dv-quet" title="Chỉ đọc danh sách và số view, không xóa gì">🔎 Quét kênh</button>
+    <button type="button" class="danger" id="dv-xoa" disabled
+            title="Xóa hẳn trên YouTube các dòng đã tick. Trước khi xóa từng video sẽ kiểm lại số view.">🗑 Xóa đã chọn</button>
+    <button type="button" class="ghost" id="dv-dung" hidden>⏹ Dừng</button>
+    <span class="muted small" id="dv-status"></span>
+  </div>
+  <div class="bl-loi warn" id="dv-loi" hidden></div>
+  <div class="dv-bang">
+    <table class="grid" id="dv-bang" hidden>
+      <thead><tr>
+        <th></th>
+        <th>View</th><th>Ngày đăng</th><th>Phút</th><th class="dv-ten">Video</th>
+        <th class="dv-ten" title="Ghép theo tiêu đề. Xóa cùng với video dài.">Short xóa cùng</th><th></th>
+      </tr></thead>
+      <tbody id="dv-rows"></tbody>
+    </table>
+  </div>
+  <p class="empty" id="dv-trong">Chưa quét.</p>
+  <details class="hintmore"><summary>📜 Nhật ký</summary>
+    <pre class="copybox" id="dv-log">Chưa chạy.</pre></details>
+</div>
+
+<script src="/static/donvideo.js?v={{ asset_v() }}" defer></script>
+{% endblock %}

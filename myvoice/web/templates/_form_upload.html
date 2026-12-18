@@ -16,7 +16,7 @@
     <label class="chk" title="Đăng chạy ở hàng đợi RIÊNG nên tập kế cứ dựng tiếp, không phải đợi tải lên xong. Mỗi tập tự nhận một khung giờ trống ({{ slots }}), mỗi ngày {{ slots.split(' & ')|length }} tập — đổi ở ô ⏰ bên dưới.">
       <input type="checkbox" name="upload" {{ 'checked' if pipe.upload }}>
       ⬆ Tự động đăng sau khi dựng xong video</label>
-    <label class="chk" title="Kênh dùng giọng TTS nên thường để BẬT.">
+    <label class="chk" title="Mục “Sử dụng AI” của YouTube. Bật = khai “Có”. Tắt = không khai gì, để trống cả “Có” lẫn “Không”.">
       <input type="checkbox" name="contains_ai" {{ 'checked' if up.contains_ai }}>
       🤖 Khai báo có dùng AI</label>
     <label class="chk" title="Bật sẽ tắt bình luận và giảm đề xuất — chỉ bật khi video thật sự dành cho trẻ em (dưới 14 tuổi).">

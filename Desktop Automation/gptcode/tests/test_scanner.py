@@ -9,6 +9,13 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import os
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_duration import mp4_bytes
+import chay_quet
 from chay_quet import NO_VIDEO, TIKTOK_MAX_SECONDS, make_server, native_reply, scan_episodes, scan_payload
 
 
@@ -17,12 +24,17 @@ class ScannerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="gptcode-scanner-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        # Never read the real myvoice settings: no file → video dọc counts as on (myvoice default).
+        options = patch("chay_quet.OPTS_FILE", self.root.parent / "khong_co_taogiong_options.json")
+        options.start()
+        self.addCleanup(options.stop)
 
     def episode(self, name="A105", files=("facebook.mp4", "[Full] test.mp4", "short.mp4")):
         folder = self.root / name
         folder.mkdir()
         for filename in files:
-            (folder / filename).write_bytes(b"video")
+            # A finished render has a readable MP4 header; an unreadable [Full] is still being written.
+            (folder / filename).write_bytes(mp4_bytes(600))
         (folder / "youtube_upload.json").write_text(
             json.dumps({"title": "Ti\u1ebfng Vi\u1ec7t", "episode": "105"}), encoding="utf-8")
         return folder
@@ -65,7 +77,7 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual([(row["video"], row["trang_thai"], row["thu_muc"]) for row in rows], [("", NO_VIDEO, str(folder))])
         (folder / "[Full] test.mp4").touch()
         self.assertEqual(scan_episodes(self.root)["muc"][0]["video"], "")
-        (folder / "[Full] test.mp4").write_bytes(b"video")
+        (folder / "[Full] test.mp4").write_bytes(mp4_bytes(600))
         rows = scan_episodes(self.root)["muc"]
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["video"], str(folder / "[Full] test.mp4"))
@@ -76,7 +88,7 @@ class ScannerTests(unittest.TestCase):
         (self.root / "output").mkdir()
         loose = self.root / "khac"
         loose.mkdir()
-        (loose / "[Full] khac.mp4").write_bytes(b"video")
+        (loose / "[Full] khac.mp4").write_bytes(mp4_bytes(600))
         rows = {Path(row["thu_muc"]).name: row for row in scan_episodes(self.root)["muc"]}
         self.assertEqual(set(rows), {"D125 - nguon", "khac"})
         self.assertTrue(rows["D125 - nguon"]["hashtag"].startswith("#MimiAudioSo125 "))
@@ -105,11 +117,14 @@ class ScannerTests(unittest.TestCase):
 
     def test_horizontal_youtube_mp4_is_the_full_fallback(self):
         """10/12/2026: video dọc tạm tắt → bản Full lấy YOUTUBE.mp4 khi không có [Full]/facebook;
-        YOUTUBE_goc.mp4 (không tiếng) không bao giờ được chọn; file dựng dở (không moov) bị bỏ."""
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from test_duration import mp4_bytes
+        YOUTUBE_goc.mp4 (không tiếng) không bao giờ được chọn; file dựng dở (không moov) bị bỏ.
+        Chạy với myvoice TẮT video dọc (18/12/2026: bật thì chờ bản dọc, xem bài dưới)."""
         folder = self.episode(name="J225 - nguon", files=())
+        options = Path(self.temp.name) / "taogiong_options.json"
+        options.write_text(json.dumps({"make_video_doc": False}), encoding="utf-8")
+        patcher = patch("chay_quet.OPTS_FILE", options)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         (folder / "YOUTUBE_goc.mp4").write_bytes(mp4_bytes(2700))
         row = scan_episodes(self.root)["muc"][0]
         self.assertEqual(row["video"], "")
@@ -139,11 +154,55 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("quá 60 phút", row["ghi_chu"])
         self.assertIn("bỏ qua tập", row["ghi_chu"])
 
+    def test_vertical_on_waits_for_the_vertical_instead_of_youtube_mp4(self):
+        """18/12/2026 (user): video dọc bật lại → lấy bản dọc Full; chỉ không có bản dọc mới lấy YOUTUBE.mp4.
+        myvoice dựng YOUTUBE.mp4 trước, ~4 phút sau mới có facebook.mp4 → khoảng đó phải CHỜ."""
+        folder = self.episode(name="X278 - nguon", files=())
+        (folder / "YOUTUBE_goc.mp4").write_bytes(mp4_bytes(1700))
+        (folder / "YOUTUBE.mp4").write_bytes(mp4_bytes(1744))
+        self.assertTrue(chay_quet.video_doc_dang_bat())  # không có tệp cài đặt → mặc định bật
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], "")
+        self.assertEqual(row["trang_thai"], NO_VIDEO)
+        self.assertTrue(row["cho_doc"])
+        self.assertIn("chờ video dọc", row["ghi_chu"])
+        self.assertEqual(row["variants"], {})
+        # facebook.mp4 đang được ffmpeg ghi (chưa có moov) → vẫn chờ, không lùi về bản ngang
+        (folder / "facebook.mp4").write_bytes(b"\x00" * 4096)
+        result = scan_episodes(self.root)
+        self.assertEqual(result["muc"][0]["video"], "")
+        self.assertTrue(result["muc"][0]["cho_doc"])
+        self.assertIn("dựng dở", result["muc"][0]["ghi_chu"])
+        # dựng xong → bản dọc
+        (folder / "facebook.mp4").write_bytes(mp4_bytes(1744))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], str(folder / "facebook.mp4"))
+        self.assertFalse(row["cho_doc"])
+        self.assertEqual(row["trang_thai"], "cho")
+        # đăng YouTube xong myvoice đổi tên thành "[Full] …" → vẫn là bản dọc
+        (folder / "facebook.mp4").rename(folder / "[Full] Chồng Thành Tiên.mp4")
+        self.assertEqual(scan_episodes(self.root)["muc"][0]["video"], str(folder / "[Full] Chồng Thành Tiên.mp4"))
+        # tập KHÔNG có bản dọc (YOUTUBE.mp4 xong đã quá 60 phút) → mới lấy bản ngang
+        (folder / "[Full] Chồng Thành Tiên.mp4").unlink()
+        old = time.time() - chay_quet.DOC_WAIT_SECONDS - 60
+        os.utime(folder / "YOUTUBE.mp4", (old, old))
+        row = scan_episodes(self.root)["muc"][0]
+        self.assertEqual(row["video"], str(folder / "YOUTUBE.mp4"))
+        self.assertFalse(row["cho_doc"])
+        # bản dọc hỏng bỏ lâu (không moov, quá 60 phút) = không có bản dọc → bản ngang
+        (folder / "facebook.mp4").write_bytes(b"\x00" * 4096)
+        os.utime(folder / "facebook.mp4", (old, old))
+        result = scan_episodes(self.root)
+        self.assertEqual(result["muc"][0]["video"], str(folder / "YOUTUBE.mp4"))
+        self.assertTrue(any("file hỏng" in n for n in result["ghi_chu"]))
+        # myvoice tắt video dọc → YOUTUBE.mp4 mới dựng cũng lấy ngay
+        (folder / "facebook.mp4").unlink()
+        os.utime(folder / "YOUTUBE.mp4")
+        self.assertEqual(scan_episodes(self.root, doc_bat=False)["muc"][0]["video"], str(folder / "YOUTUBE.mp4"))
+        self.assertEqual(scan_episodes(self.root, doc_bat=True)["muc"][0]["video"], "")
+
     def test_full_over_an_hour_is_skipped_not_swapped_for_half(self):
         """10/12/2026 (user): tập dài hơn 1 giờ thì bỏ qua, không còn tự rơi sang Nửa video."""
-        import sys
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from test_duration import mp4_bytes
         folder = self.episode(name="K230 - nguon", files=())
         (folder / "[Full] test.mp4").write_bytes(mp4_bytes(TIKTOK_MAX_SECONDS + 60))
         (folder / "Full \u1edf test.mp4").write_bytes(mp4_bytes(1800))

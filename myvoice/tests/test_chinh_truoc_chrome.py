@@ -224,7 +224,7 @@ class ChinhTruocChromeTests(unittest.TestCase):
             d0 = do()
             # mặc định như bước ④ với khung 640×360: rộng 76px (11,9%), lề 12px → x ≈ 86,25%, y ≈ 3,3%
             self.assertTrue(d0["hien"])
-            self.assertIn("mặc định", d0["so"])
+            self.assertIn("góc phải trên", d0["so"])
             self.assertTrue(d0["mac"])                                        # ↺ mờ khi đang mặc định
             self.assertAlmostEqual(d0["w"], 76 / 640 * 100, delta=0.6)
             self.assertAlmostEqual(d0["x"], (640 - 76 - 12) / 640 * 100, delta=0.6)
@@ -270,17 +270,41 @@ class ChinhTruocChromeTests(unittest.TestCase):
             self.assertAlmostEqual(lgd["x"], d2["x"], delta=0.8)
             self.assertAlmostEqual(lgd["w"], d2["w"], delta=0.8)
             self.assertEqual(pg.locator("#ctLgNguon").text_content(), "riêng video này")
-            # ↺ mặc định → về góc phải trên ngay trên hình; 💾 → xoá bản riêng
+            # 📌 Lưu logo làm mặc định (14/12/2026) → bản chung = chỗ đang thấy, video này bỏ riêng
+            pg.click("#ctLgLuuMd")
+            for _ in range(50):
+                if sv.load_settings().get("logo_vitri"):
+                    break
+                pg.wait_for_timeout(100)
+            chung = sv.load_settings().get("logo_vitri")
+            self.assertIsNotNone(chung)
+            self.assertAlmostEqual(chung["x"], d2["x"], delta=0.8)
+            self.assertIsNone(ct.logo("tap moi"))
+            self.assertEqual(pg.locator("#ctLgNguon").text_content(), "mặc định đã lưu")
+            self.assertTrue(pg.locator("#ctLgTheo").is_disabled())
+            # ↺ góc phải trên → về góc phải trên ngay trên hình; 💾 → bản RIÊNG góc phải trên,
+            # mặc định 📌 giữ nguyên
             pg.click("#ctLgMac")
             d3 = do()
             self.assertAlmostEqual(d3["x"], d0["x"], delta=0.3)
             self.assertAlmostEqual(d3["w"], d0["w"], delta=0.3)
             pg.click("#ctLuu")
             for _ in range(50):
+                if ct.logo("tap moi"):
+                    break
+                pg.wait_for_timeout(100)
+            self.assertAlmostEqual(ct.logo("tap moi")["x"], d0["x"], delta=0.8)
+            self.assertEqual(sv.load_settings().get("logo_vitri"), chung)
+            # ↩ theo mặc định + 💾 → bỏ bản riêng, logo về chỗ 📌
+            pg.click("#ctLgTheo")
+            self.assertAlmostEqual(do()["x"], chung["x"], delta=0.3)
+            pg.click("#ctLuu")
+            for _ in range(50):
                 if not ct.logo("tap moi"):
                     break
                 pg.wait_for_timeout(100)
             self.assertIsNone(ct.logo("tap moi"))
+            sv.save_settings({"logo_vitri": None})
             # Tắt ô → lớp ẩn
             pg.uncheck("#ctLgBat")
             self.assertFalse(do()["hien"])
@@ -289,7 +313,8 @@ class ChinhTruocChromeTests(unittest.TestCase):
             self._mo(pg, "")
             d4 = do()
             self.assertTrue(d4["hien"])
-            self.assertIn("dựng lại", d4["so"])
+            self.assertFalse(pg.locator("#ctLgCu").is_hidden())             # câu nhắc dòng riêng (14/12/2026)
+            self.assertIn("dựng lại", pg.locator("#ctLgCu").text_content())
             self.assertEqual(self.loi, [])
             pg.context.close()
         sv.save_settings({"kenh": "", "logo_kenh": False, "logo_file": ""})

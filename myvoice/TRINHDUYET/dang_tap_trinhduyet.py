@@ -168,7 +168,7 @@ def tim_video_tiktok(folder: Path, ban: str = BAN_FULL) -> Path | None:
     folder = Path(folder)
     rec = _doc_json(folder / RECORD_YT)
     if (ban or BAN_FULL).strip().lower() == BAN_NGAN:
-        goc, key, prefixes, patterns = "tiktok.mp4", "tiktok_file", ("full ở ",), ("tiktok *.mp4",)
+        goc, key, prefixes, patterns = "tiktok.mp4", "tiktok_file", ("full ",), ("tiktok *.mp4",)
     else:
         goc, key, prefixes, patterns = "facebook.mp4", "facebook_file", ("[full] ",), ("facebook *.mp4", "*_doc.mp4")
     if (folder / goc).is_file():
@@ -188,12 +188,12 @@ def tim_video_tiktok(folder: Path, ban: str = BAN_FULL) -> Path | None:
 
 
 def hashtags_tiktok(blocks: dict, n: int = 6) -> list[str]:
-    """N hashtag đầu của mô tả SEO (dòng đầu mô tả là '#MimiAudioSo156 #MimiAudio …'), bỏ trùng."""
+    """N hashtag đầu của mô tả SEO (dòng đầu mô tả là '#MimiAudio #TruyenAudio …'), bỏ trùng."""
     return hashtags_in_text((blocks or {}).get("desc") or "", limit=max(1, int(n or 6)))
 
 
 def caption_tiktok(blocks: dict) -> str:
-    """MỘT dòng: tiêu đề TikTok ('Full ở Mimi audio Số N | …'), không có thì tiêu đề YouTube."""
+    """MỘT dòng: tiêu đề TikTok ('Full <tên truyện>'), không có thì tiêu đề YouTube."""
     for k in ("title_tiktok", "title"):
         t = " ".join(str((blocks or {}).get(k) or "").split())
         if t:

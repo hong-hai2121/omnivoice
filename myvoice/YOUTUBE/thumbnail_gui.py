@@ -32,9 +32,18 @@ WINDOW_HEIGHT = 735
 
 
 # ── Thêm "Số <tập>" / thẻ từ khóa theo số tập (khớp công cụ đăng video) ──────────
+# 15/12/2026: renderer.HIEN_SO_TAP = False → mọi hàm dưới đây coi như KHÔNG có số tập: tiêu đề
+# chỉ còn tên truyện, không hashtag #MimiAudioSoN, không thẻ "mimi audio số N". Bên gọi vẫn
+# truyền số như cũ (mã nội bộ), không phải sửa gì.
+def _so_hien(ep) -> str:
+    """Số tập được phép ra ngoài ("" khi đã tắt hiện số)."""
+    return str(ep or "").strip() if renderer.HIEN_SO_TAP else ""
+
+
 def add_episode_to_title(title: str, ep: str) -> str:
     """Chèn 'Số <ep>' ngay sau 'Mimi audio' trong tiêu đề (khớp số ở thumbnail).
     Không có 'Mimi audio' thì thêm vào cuối; đã có 'Số' sẵn thì giữ nguyên."""
+    ep = _so_hien(ep)
     title = (title or "").strip()
     if not ep or not title:
         return title
@@ -51,16 +60,19 @@ def add_episode_to_title(title: str, ep: str) -> str:
 
 def add_episode_to_description(description: str, ep: str) -> str:
     """Dòng TIÊU ĐỀ trong mô tả (dòng đầu tiên có 'Mimi audio' — SEO Gemini ghi
-    '<tên truyện> | Mimi audio') viết lại thành 'Số <ep> | <tên truyện>' cho khớp tiêu
-    đề YouTube (08/12/2026, user: bỏ chữ Mimi audio, số tập rồi tới nội dung). Các dòng
-    khác (hashtag, nội dung, lời kêu gọi) giữ nguyên. Không có ep / không có dòng ấy →
-    trả nguyên; chạy lại không đổi gì (dòng mới không còn 'Mimi audio')."""
+    '<tên truyện> | Mimi audio') viết lại cho khớp tiêu đề YouTube: chỉ còn '<tên truyện>'
+    (15/12/2026; khi HIEN_SO_TAP thì 'Số <ep> | <tên truyện>'). Các dòng khác (hashtag, nội
+    dung, lời kêu gọi) giữ nguyên. Không có ep / không có dòng ấy → trả nguyên; chạy lại
+    không đổi gì (dòng mới không còn 'Mimi audio')."""
     description = description or ""
     if not ep or not description:
         return description
     lines = description.split("\n")
-    if any(_EP_HEAD_RE.match(x) and "|" in x for x in lines):   # đã có dòng 'Số n | …' → xong rồi
-        return description
+    for i, line in enumerate(lines):
+        if _EP_HEAD_RE.match(line) and "|" in line:             # đã có dòng 'Số n | …'
+            if not _so_hien(ep):                                # …mà số đã tắt → bỏ phần số
+                lines[i] = compose_youtube_title(line, "") or line
+            return "\n".join(lines)
     for i, line in enumerate(lines):
         # Chỉ nhận dòng có 'Mimi audio' ở MÉP (đầu hoặc cuối, kèm 'Số n' / '|') — câu văn
         # "…trên kênh Mimi audio, …" trong nội dung không phải dòng tiêu đề.
@@ -84,6 +96,7 @@ def ensure_brand_suffix(title: str) -> str:
 def add_episode_tag(tags, ep: str):
     """Đưa thẻ 'mimi audio số <ep>' lên ĐẦU danh sách tag (thêm nếu chưa có, hoặc
     dời lên đầu nếu đã nằm ở chỗ khác)."""
+    ep = _so_hien(ep)
     tags = list(tags or [])
     if not ep:
         return tags
@@ -166,6 +179,8 @@ def add_full_prefix(title: str) -> str:
 #   08/12/2026 (user: "bỏ chữ Mimi audio đi, số tập rồi tới nội dung"):
 #   YouTube: 'Số <tập> | <tên truyện>'            (trước: 'Mimi audio Số <tập> | …')
 #   TikTok : 'Full Số <tập> | <tên truyện>'       (trước: 'Full ở Mimi audio Số <tập> | …')
+#   15/12/2026 (user: "bỏ số tập đi, tiêu đề không còn số tập nữa"):
+#   YouTube: '<tên truyện>' · TikTok: 'Full <tên truyện>' · bản dọc: '[Full] <tên truyện>'.
 #   Tiêu đề cũ trên kênh / tên file cũ vẫn được bóc đúng (strip_title_decorations).
 BRAND_NAME = "Mimi audio"
 EP_HEAD = "Số"                  # mở đầu tiêu đề: 'Số <tập> |'
@@ -183,6 +198,8 @@ _TITLE_HEAD_RE = re.compile(r"^\s*(\[full\]|full(\s+ở)?(?=\s|$))\s*", re.IGNOR
 # 'Số <n> |' đứng đầu (kiểu mới 08/12/2026) — bóc để còn tên truyện; 'Số phận…' (không
 # có số) là tên truyện, giữ.
 _EP_HEAD_RE = re.compile(r"^\s*số\s*\d+\s*\|?\s*", re.IGNORECASE)
+# Thẻ tag mang số tập ('mimi audio số 12') — bỏ khi không hiện số (cap_tags).
+_EP_TAG_RE = re.compile(r"^\s*mimi\s*audio\s*số\s*\d+\s*$", re.IGNORECASE)
 # 'Mimi audio [Số n]' đứng ĐẦU hoặc CUỐI dòng (dòng tiêu đề trong mô tả SEO cũ).
 _BRAND_EDGE_RE = re.compile(r"^\s*mimi\s*audio(\s*số\s*\d+)?\s*\|?|\|?\s*mimi\s*audio(\s*số\s*\d+)?\s*$",
                             re.IGNORECASE)
@@ -202,26 +219,25 @@ def strip_title_decorations(title: str) -> str:
 
 
 def compose_youtube_title(title: str, ep: str) -> str:
-    """Tiêu đề COPY đăng YouTube (08/12/2026: không còn tên kênh):
-        'Số 12 | Mẹ Chồng Nàng Dâu'
-    Không có số tập → 'Mẹ Chồng Nàng Dâu'."""
+    """Tiêu đề COPY đăng YouTube: 'Mẹ Chồng Nàng Dâu' — không tên kênh (08/12/2026), không số
+    tập (15/12/2026). HIEN_SO_TAP bật lại thì 'Số 12 | Mẹ Chồng Nàng Dâu'."""
     core = strip_title_decorations(title)
     if not core:
         return ""
-    ep = (ep or "").strip()
+    ep = _so_hien(ep)
     return f"{EP_HEAD} {ep} | {core}" if ep else core
 
 
 def compose_tiktok_title(title: str, ep: str) -> str:
     """Tiêu đề COPY đăng TikTok = tiêu đề YouTube thêm 'Full' phía trước:
-        'Full Số 12 | Mẹ Chồng Nàng Dâu'."""
+        'Full Mẹ Chồng Nàng Dâu'."""
     yt = compose_youtube_title(title, ep)
     return f"{TIKTOK_TITLE_HEAD} {yt}" if yt else ""
 
 
 def compose_facebook_full_title(title: str, ep: str) -> str:
     """Tiêu đề bản dọc ĐẦY ĐỦ = tiêu đề YouTube thêm '[Full]' phía trước:
-        '[Full] Số 111 | Màn Trở Lại Đoạt Mạng…'
+        '[Full] Màn Trở Lại Đoạt Mạng…'
 
     Dùng để ĐẶT TÊN FILE facebook.mp4 sau khi đăng YouTube (dang_tap_youtube.
     full_stem đổi '|' thành '-' cho hợp lệ trên Windows), không dùng làm caption
@@ -247,13 +263,13 @@ def compose_facebook_title(title: str, ep: str, description: str = "") -> str:
     """Tiêu đề bài đăng Facebook = TIÊU ĐỀ YOUTUBE + bộ hashtag của mô tả, GỘP
     THÀNH MỘT DÒNG:
 
-        'Số 12 | Mẹ Chồng Nàng Dâu #MimiAudioSo12 #TruyenAudio #Full'
+        'Mẹ Chồng Nàng Dâu #MimiAudio #TruyenAudio #Full'
 
     Vì sao gộp một dòng: bảng tin Facebook chỉ hiện vài dòng đầu rồi cắt bằng
     “Xem thêm”, nên hashtag nằm dưới mô tả dài coi như không ai thấy. Đưa lên
     cùng dòng tiêu đề thì vừa hiện ngay, vừa giống các bài đã đăng tay trên Page.
 
-    Hashtag lấy từ `description` (mô tả SEO đã chèn '#MimiAudioSo<tập>' ở đầu),
+    Hashtag lấy từ `description` (dòng hashtag đầu mô tả SEO),
     không tự bịa thêm — muốn đổi bộ hashtag thì sửa ở SEO như mọi kênh khác.
     """
     head = compose_youtube_title(title, ep)
@@ -278,8 +294,8 @@ def add_full_hashtags(description: str) -> str:
 
 def episode_hashtag(ep: str) -> str:
     """Hashtag tập ở ĐẦU mô tả: '#MimiAudioSo<ep>' (CamelCase, BỎ dấu — đồng bộ các
-    hashtag #MimiAudio/#TruyenAudio sẵn có). ep rỗng → ''."""
-    ep = (ep or "").strip()
+    hashtag #MimiAudio/#TruyenAudio sẵn có). ep rỗng / HIEN_SO_TAP tắt → ''."""
+    ep = _so_hien(ep)
     return f"#MimiAudioSo{ep}" if ep else ""
 
 
@@ -319,6 +335,9 @@ def cap_tags(tags, ep: str, title: str = "", limit: int = MAX_TAGS_LEN) -> str:
     Lấy LẦN LƯỢT từ đầu; ĐO theo cách YouTube đếm (youtube_tags_len — tag có dấu cách
     +2 cho ngoặc kép). Khi thêm 1 thẻ mà tổng VƯỢT `limit` thì BỎ thẻ đó VÀ mọi thẻ
     đứng SAU nó (cắt tại ranh giới, không nhảy cóc lấy thẻ ngắn hơn ở phía sau)."""
+    ep = _so_hien(ep)
+    if not renderer.HIEN_SO_TAP:               # SEO cũ lỡ có sẵn thẻ "… số 12" của tập
+        tags = [t for t in (tags or []) if not _EP_TAG_RE.match(t or "")]
     core = strip_title_decorations(title)
     tag_list = add_title_tag(tags, title)      # tên truyện lên đầu
     tag_list = add_episode_tag(tag_list, ep)   # thẻ tập lên ĐẦU (trước tên truyện)
@@ -588,7 +607,7 @@ class ThumbnailGUI:
                    command=self._copy_tags).pack(side="left", padx=(8, 0))
         tk.Label(
             input_card,
-            text="Tiêu đề & mô tả tự thêm “Số <tập>”; thẻ tag thêm “mimi audio số <tập>”.",
+            text="Tiêu đề, mô tả, thẻ tag và ảnh không ghi số tập; số chỉ để đặt tên file.",
             bg="white", fg="#697386", font=("Segoe UI", 9), anchor="w", wraplength=430,
         ).grid(row=10, column=0, sticky="w", pady=(6, 0))
 

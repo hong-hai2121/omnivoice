@@ -353,5 +353,29 @@ class TestNgheThu(_Nen):
         self.assertIn("bước ③", j["loi"])
 
 
+class TestGhiWav(unittest.TestCase):
+    """14/12/2026: dừng/tắt máy đúng lúc ghi một câu không được để lại 0001.wav cụt
+    (lần ⏩ sau sẽ tưởng đã đọc) — ghi qua <tên>.tmp.wav rồi đổi tên."""
+
+    def test_ghi_qua_file_tam(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "0001.wav")
+            ts.ghi_wav(f, np.zeros(2400, dtype=np.float32), 24000)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["0001.wav"])
+            # Hỏng giữa lúc ghi bản mới → bản cũ còn nguyên, không có 0001.wav cụt
+            cu = f.read_bytes()
+            with patch("soundfile.write", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    ts.ghi_wav(f, np.ones(10, dtype=np.float32), 24000)
+            self.assertEqual(f.read_bytes(), cu)
+            self.assertEqual(sorted(Path(d).glob("[0-9][0-9][0-9][0-9].wav")), [f])
+
+    def test_khong_con_ghi_thang(self):
+        src = (REPO / "myvideo" / "taogiong_srt.py").read_text(encoding="utf-8")
+        import re
+        self.assertEqual(re.findall(r"(?<![_\w])sf\.write\(", src), [])   # chỉ ghi_wav gọi _sf.write
+
+
 if __name__ == "__main__":
     unittest.main()

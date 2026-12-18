@@ -31,7 +31,6 @@ from .jobs import Step
 
 BASE_DIR = Path(__file__).resolve().parent.parent       # myvideo/
 REPO_ROOT = BASE_DIR.parent
-OUTPUT_DIR = BASE_DIR / "output"
 VENV_PY = REPO_ROOT / "venv" / "Scripts" / "python.exe"
 # Kho giọng: từ 24/10/2026 DÙNG CHUNG DANH SÁCH với myvoice (user soạn danh sách giọng
 # mới ở đó; .prompt.pt / .sang<N>.prompt.pt bên đó dùng lại được vì cùng cách lưu); từ
@@ -50,6 +49,7 @@ AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".flac", ".ogg"}
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 import kenh_hoso  # noqa: E402
+from noi_luu import OUTPUT_DIR  # noqa: E402  # E:\Myvideo từ 16/12/2026, khai báo một chỗ
 import doan  # noqa: E402       # video dài chia đoạn: nhận tên đoạn, đếm đoạn
 # Ô cách dịch (extension / firefox / cli) DÙNG CHUNG với myvoice — đọc lúc xếp hàng đợi.
 _MYVOICE_SCRIPTS = REPO_ROOT / "myvoice" / "scripts"
@@ -637,15 +637,20 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                     "--kieu", s.get("kieusub") or "hopbo"]
             # Font · màu chữ · màu viền · cỡ chữ: chỉ gửi ô nào có đặt — bỏ trống
             # là giữ đúng của kiểu.
+            from . import chinhtruoc as ct
+            khoa_ct = goc(base).replace(ct.THU_DUOI, "")
+            # 🔍 Cỡ chữ RIÊNG của video (khung 🎛, 13/12/2026 — to nhỏ theo độ dày dải che)
+            # đè subcochu chung.
+            cochu_video = ct.cochu(khoa_ct)
             for co, ten in (("subfont", "--font"), ("submau", "--mau"),
                             ("submauvien", "--mau-vien"), ("subcochu", "--cochu")):
-                if s.get(co):
+                if co == "subcochu" and cochu_video is not None:
+                    argv += [ten, str(cochu_video)]
+                elif s.get(co):
                     argv += [ten, str(s[co])]
             # ↕ Vị trí chữ: số RIÊNG của video này (khung 🎛 Chỉnh trước, 03/12/2026)
             # đè số chung của khối ④ (subvitri); cả hai trống = tự đặt theo dải che.
             # chay_doan chuyển nguyên cờ xuống từng đoạn → video dài cùng một vị trí.
-            from . import chinhtruoc as ct
-            khoa_ct = goc(base).replace(ct.THU_DUOI, "")
             vitri_video = ct.vitri(khoa_ct)
             if vitri_video is not None:
                 argv += ["--vitri", str(vitri_video)]
@@ -728,6 +733,10 @@ def _steps_for(keys: list[str], src: str, base: Path, s: dict,
                                        + (f":{ng[0]}:{ng[1]}" if ng else "")]
                 else:
                     argv.append("--che-sub-goc")
+                # 🔒 Che suốt video (13/12/2026, user: "lúc mở lúc tắt, muốn luôn mở làm mặc
+                # định"): bước ④ mặc định tắt che ở khe im tiếng gốc > 1 s; --che-khe 0 = che liền.
+                if s.get("che_luon", True):
+                    argv += ["--che-khe", "0"]
             if thay:
                 argv += ["--audio", f"{B}_vi_audio.wav"]
             if ve_sub:

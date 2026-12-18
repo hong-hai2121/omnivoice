@@ -834,7 +834,7 @@ def known_busy(led: dict | None = None,
 
 
 # ── Video chờ đăng + nội dung bài ───────────────────────────────────────────
-OUTPUT_DIR = ROOT / "myvideo" / "output"
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 _XTAG_CUOI = re.compile(r"_x\d+(?:\.\d+)?$")
 
 

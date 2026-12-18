@@ -226,6 +226,13 @@ async function execute(type) {
   if (!$("tab").value) await refreshTabs();
   if (!$("tab").value) throw new Error(noStudioTabMessage(type));
   if (!["inspect", "checkPosts"].includes(type) && checkedIds.length !== 1 && !(type === "prepare" && $("publish").checked && checkedIds.length)) throw new Error("Chạy nhiều video cần bật Bấm Đăng / Lên lịch.");
+  // 18/12/2026: read the folders again right before uploading (auto scan may be off): facebook.mp4
+  // is renamed "[Full] …" after the YouTube upload, and a row scanned before its vertical video
+  // was rendered may still hold YOUTUBE.mp4. Deleted rows stay deleted (not a manual scan).
+  if (["prepare", "fill"].includes(type)) {
+    await scan(false, false, true);
+    if (!checkedIds.length) throw new Error("Dòng đang chọn không còn trong danh sách sau khi quét lại thư mục. Tích chọn lại video cần đăng.");
+  }
   const row = rows.find(item => item.id === checkedIds[0]);
   if (type !== "inspect" && !row) throw new Error("Chọn một video.");
   setBusy(true);
@@ -384,16 +391,16 @@ async function changeVariant(kind, ids = checkedIds) {
 }
 /* manual: a button press, so rows deleted from the list come back (unless TikTok already has them).
    withTikTok: Cập nhật kịch bản, which also reads the scheduled/published posts on TikTok. */
-async function scan(manual = false, withTikTok = false) {
+async function scan(manual = false, withTikTok = false, beforeRun = false) {
   if (busy || scanBusy) return;
-  if (!manual && (!scanSettings.auto || document.activeElement?.closest("#rows, .scan-tools, #slot-count"))) return;
+  if (!manual && !beforeRun && (!scanSettings.auto || document.activeElement?.closest("#rows, .scan-tools, #slot-count"))) return;
   scanBusy = true; setBusy(busy);
   $("scan-status").textContent = "Đang quét kịch_bản...";
   if (manual) $("update-status").textContent = $("scan-status").textContent;
   try {
     const data = await fetchScan(scanSettings.kind);
     // Do not mutate the queue if an upload started or the user began editing during fetch.
-    if (busy || (!manual && document.activeElement?.closest("#rows"))) {
+    if (busy || (!manual && !beforeRun && document.activeElement?.closest("#rows"))) {
       $("scan-status").textContent = "Chờ hoàn tất thao tác để cập nhật danh sách."; return;
     }
     const incoming = importQueue(data);

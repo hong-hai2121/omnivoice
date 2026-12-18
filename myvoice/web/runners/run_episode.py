@@ -13,7 +13,8 @@ Cách gọi (jobs.py lo phần này):
 Mã thoát: 0 = xong · 77 = dừng có chủ ý (bước chặn, vd dịch chưa đủ) · 2 = lỗi ·
 78 = SEO hỏng nhưng không có bước dựng video trong lần gọi này (chuỗi còn bước dựng
 video phía sau thì hàng đợi đi tiếp) · 74 = video nguồn dài quá giới hạn (--toi-da-phut)
-→ bỏ qua tập này, hàng đợi sang tập sau. SEO hỏng mà lần gọi CÓ dựng video → chạy hết,
+→ bỏ qua tập này, hàng đợi sang tập sau · 73 = truyện ngoài 4 nhóm thể loại (--loc-the-loai),
+chỉ nhận diện đoạn 1 rồi bỏ qua tập. SEO hỏng mà lần gọi CÓ dựng video → chạy hết,
 trả 77 để hàng đợi KHÔNG nối việc đăng YouTube / lên lịch Facebook.
 """
 
@@ -71,6 +72,10 @@ APP_LOI = 75
 # --toi-da-phut thì trả mã này: KHÔNG phải lỗi, KHÔNG tạm dừng hàng đợi — chỉ bỏ qua tập này
 # (steps.py xếp vào soft_fail_codes, server bỏ việc còn lại của tập). Khớp QUA_DAI_CODE.
 QUA_DAI = 74
+# NGOÀI 5 NHÓM THỂ LOẠI (15/12/2026): nhận diện đoạn 1 xong hỏi AI (scripts/loc_the_loai.py),
+# truyện không thuộc nhóm nào → dừng tập, hàng đợi sang tập sau như QUA_DAI. Khớp
+# NGOAI_NHOM_CODE trong web/steps.py. AI không trả lời được thì trả STOP (⏩ hỏi lại).
+NGOAI_NHOM = 73
 
 # "tai" (17/10/2026): CHỈ tải video/audio của nguồn về máy — ⏩ xếp đợt tải cho mọi
 # tập trước, rồi mới nhận diện hàng loạt; "recognize" chạy sau thấy file có sẵn thì
@@ -344,6 +349,18 @@ def _fetch_media(source: str, episode: str, bili_quality: str = "auto",
     return media, "", 0
 
 
+def _da_bi_loc(folder: Path, episode: str, loc: bool, force: bool) -> bool:
+    """Lượt trước AI đã loại tập này, hoặc người dùng bấm Bỏ → khỏi làm tiếp."""
+    import loc_the_loai
+    if force or not (loc or loc_the_loai.bo_tay_tap(folder)):
+        return False
+    ly_do = loc_the_loai.ly_do_bi_loai(folder)
+    if ly_do:
+        logging.warning(f"🚫 Tập {episode}: không được duyệt ({ly_do}) → bỏ qua. Vẫn muốn "
+                        "làm: bấm nhãn 🚫 ở bảng tập rồi ⏩.")
+    return bool(ly_do)
+
+
 def step_tai(folder: Path, episode: str, source: str, force: bool,
              bili_quality: str = "auto", toi_da_phut: float = 0) -> int:
     """Bước TẢI (17/10/2026): chỉ đem video/audio của nguồn về máy, KHÔNG nhận diện.
@@ -366,13 +383,17 @@ def step_tai(folder: Path, episode: str, source: str, force: bool,
 
 def step_recognize(app, folder: Path, episode: str, source: str,
                    model: str, speed: float, force: bool,
-                   bili_quality: str = "auto", toi_da_phut: float = 0) -> int:
+                   bili_quality: str = "auto", toi_da_phut: float = 0,
+                   loc: bool = False, state: dict | None = None) -> int:
+    """loc=True: nhận diện đoạn 1 → hỏi AI (nhóm + điểm phong cách) → duyệt mới nhận diện tiếp."""
     import nhandien_giongnoi as recog
 
     existing = gui.find_zh_docx(folder)
     if existing and gui.read_zh_docx_chunks(existing) and not force:
         logging.info(f"♻ Bỏ qua nhận diện (đã có {existing.name}).")
         return 0
+    if _da_bi_loc(folder, episode, loc, force):
+        return NGOAI_NHOM
     media, ly_do, ma = _fetch_media(source, episode, bili_quality, toi_da_phut)
     if not media:
         if ma == QUA_DAI:
@@ -381,10 +402,15 @@ def step_recognize(app, folder: Path, episode: str, source: str,
         logging.error(f"❌ {ly_do}")
         return ma                 # LINK_HONG / APP_LOI → hàng đợi web tạm dừng tại tập này
 
+    bo_loc = None
+    if loc and not existing:            # đã có bản nhận diện (🔁 làm lại) thì khỏi lọc
+        import loc_the_loai
+        bo_loc = loc_the_loai.tao(folder, source, state)
     try:
         transcript = recog.transcribe_chinese(
-            media, model_name=model, speed=speed,
-            on_progress=lambda f: print(f"⏳ Nhận diện {f * 100:.0f}%", flush=True))
+            media, model_name=model, speed=speed, so_khuc=folder / recog.TEN_SO_DO,
+            on_progress=lambda f: print(f"⏳ Nhận diện {f * 100:.0f}%", flush=True),
+            **({"kiem_doan_dau": bo_loc.kiem} if bo_loc else {}))
         if not transcript:
             logging.error("❌ Không nhận diện được nội dung.")
             return ERROR
@@ -392,6 +418,13 @@ def step_recognize(app, folder: Path, episode: str, source: str,
         recog.save_docx(transcript, str(zh_docx), title=Path(media).name)
         logging.info(f"💾 Đã lưu bản nhận diện: {zh_docx}")
         return 0
+    except recog.DungSauDoanDau:
+        if bo_loc.ket_qua == loc_the_loai.NGOAI:
+            logging.warning(f"🚫 Tập {episode}: KHÔNG DUYỆT — {bo_loc.ly_do} → "
+                            "dừng tập này, sang kịch bản tiếp theo.")
+            return NGOAI_NHOM
+        logging.error(f"⛔ Tập {episode}: {bo_loc.ly_do} → chưa nhận diện tiếp; ⏩ chạy lại sẽ hỏi lại.")
+        return STOP
     finally:
         try:
             recog.free_model()
@@ -598,7 +631,7 @@ def main(argv=None) -> int:
                              f"Bước: {', '.join(ALL_STEPS)}. Nhóm: script, all.")
     parser.add_argument("--source", default="", help="Link hoặc file gốc của tập.")
     parser.add_argument("--episode", default="", help="Số tập (bỏ trống = tự cấp).")
-    parser.add_argument("--model", default="medium", help="Model Whisper cho bước nhận diện.")
+    parser.add_argument("--model", default="moss", help="Model nhận diện: moss (MOSS 0.9B, mặc định) hoặc tên model Whisper.")
     parser.add_argument("--speed", type=float, default=0.7, help="Tốc độ audio khi nhận diện.")
     parser.add_argument("--bili-quality", default="auto",
                         help="Mức video khi tải link Bilibili: auto (cao nhất), 1080P, 720P, "
@@ -607,6 +640,10 @@ def main(argv=None) -> int:
                         default=float(gui.PIPE_DEFAULTS.get("toi_da_phut", 0) or 0),
                         help="Video nguồn dài hơn bấy nhiêu phút thì BỎ QUA tập (mã 74), "
                              "không tải/nhận diện. 0 = không giới hạn.")
+    parser.add_argument("--loc-the-loai", type=int, choices=(0, 1),
+                        default=int(bool(gui.PIPE_DEFAULTS.get("loc_the_loai", True))),
+                        help="1 = nhận diện đoạn 1 rồi hỏi AI, truyện ngoài 4 nhóm thể loại thì "
+                             "BỎ QUA tập (mã 73). 0 = nhận diện thẳng cả bài.")
     parser.add_argument("--tts-json", default="", help="File JSON cài đặt tạo giọng/video.")
     parser.add_argument("--force", action="store_true",
                         help="Làm lại cả khi bước đó đã có kết quả.")
@@ -669,18 +706,24 @@ def main(argv=None) -> int:
             logging.error(f"❌ Không đọc được cài đặt tạo giọng: {e}")
             return ERROR
 
+    loc = bool(args.loc_the_loai)
+    import loc_the_loai
+    if not args.force and loc_the_loai.bo_tay_tap(folder):      # bấm Bỏ khi việc đã nằm trong hàng đợi
+        logging.warning(f"🚫 Tập {episode}: bạn đã chọn bỏ ở trang Duyệt truyện → không chạy.")
+        return NGOAI_NHOM
     code = 0
     seo_hong = False
     try:
         for name in steps:
             logging.info(f"▶ Bước: {name}")
             if name == "tai":
-                code = step_tai(folder, episode, args.source.strip(), args.force,
-                                args.bili_quality, args.toi_da_phut)
+                code = (NGOAI_NHOM if _da_bi_loc(folder, episode, loc, args.force) else
+                        step_tai(folder, episode, args.source.strip(), args.force,
+                                 args.bili_quality, args.toi_da_phut))
             elif name == "recognize":
                 code = step_recognize(app, folder, episode, args.source.strip(),
                                       args.model, args.speed, args.force,
-                                      args.bili_quality, args.toi_da_phut)
+                                      args.bili_quality, args.toi_da_phut, loc, state)
             elif name == "translate":
                 code = step_translate(app, folder, episode, state)
             elif name == "input":

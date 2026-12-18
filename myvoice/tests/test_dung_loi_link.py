@@ -177,7 +177,7 @@ class PowerKhongTatKhiDungViLoiTests(unittest.TestCase):
         self.busy = False
         self.loi = False
         self.now = 1000.0
-        for p in (patch.object(power.runner, "heavy_busy", side_effect=lambda: self.busy),
+        for p in (patch.object(power.runner, "heavy_busy", side_effect=lambda chi_tat_may=False: self.busy),
                   patch.object(power.runner, "paused_by_error", side_effect=lambda: self.loi),
                   patch.object(power.upload_runner, "heavy_busy", return_value=False),
                   patch.object(power.fb_runner, "heavy_busy", return_value=False),

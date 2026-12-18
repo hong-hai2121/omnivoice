@@ -53,10 +53,10 @@ class DeBaiTests(unittest.TestCase):
     def test_de_bai_co_ten_goc_thi_bam_sat_va_doi_ban_dich(self):
         p = sv._prompt("nội dung", "", GOC)
         self.assertIn(f"«{GOC}»", p)
-        self.assertIn("BÁM SÁT tên gốc", p)
+        self.assertIn("cùng CHỦ ĐỀ với tên gốc", p)
         self.assertIn("KHÔNG đặt tiêu đề khác xa tên gốc", p)
         self.assertIn("TÊN GỐC DỊCH:", p)
-        self.assertIn("năm mục", p)
+        self.assertIn("tám mục", p)
         self.assertLess(p.index("TÊN GỐC DỊCH:"), p.index("TIÊU ĐỀ:"))
 
     def test_de_bai_nhac_kenh_khi_co(self):
@@ -70,7 +70,12 @@ class DeBaiTests(unittest.TestCase):
     def test_de_bai_tieu_de_ngan_viet_hoa_khong_hai_cham(self):
         # 05/12/2026 — user: ngắn gọn súc tích, Viết Hoa Chữ Cái Đầu, không ':', vừa thumbnail.
         p = sv._prompt("x", "")
-        self.assertIn("NGẮN GỌN SÚC TÍCH 30-55 ký tự", p)
+        # 16/12/2026 — user: đọc hiểu cho người Việt là quan trọng nhất, không ghép chữ cho đủ luật.
+        self.assertIn("NGƯỜI VIỆT ĐỌC MỘT LẦN LÀ HIỂU", p)
+        self.assertIn("KHÔNG ghép các cụm từ khoá", p)
+        self.assertIn("MỘT câu MỘT vế", p)                   # ngắn gọn cho dễ làm thumbnail
+        self.assertIn("25-45 ký tự", p)
+        self.assertNotIn("từ khoá chính nằm ở đầu", p)
         self.assertIn("Viết Hoa Chữ Cái Đầu Mỗi Từ", p)
         self.assertIn("KHÔNG dùng dấu hai chấm", p)
         self.assertNotIn("50-90 ký tự", p)

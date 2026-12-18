@@ -57,7 +57,8 @@ def _post_short(folder: Path, episode: str) -> int:
     Dành cho tập mà lượt đăng đổ sau video chính (tập 85, 04/09/2026: thumbnail
     quá 2 MB) hoặc Short rớt vì quota (tập 94): bản ghi youtube_upload.json có mà
     short_video_id trống. Chống trùng hai lớp: bản ghi đã có Short, hoặc kênh đã
-    có video 'Full ở … Số N'. Đăng xong điền Short vào đúng bản ghi đó.
+    có video 'Full …' cùng TÊN TRUYỆN (tiêu đề không còn số tập từ 15/12/2026) hay
+    mang 'Số N' kiểu cũ. Đăng xong điền Short vào đúng bản ghi đó.
     """
     import json
     import re
@@ -79,20 +80,26 @@ def _post_short(folder: Path, episode: str) -> int:
         videos = (data["channels"].get(data.get("current")) or {}).get("videos", [])
     except Exception:
         videos = []
+    blocks = core.seo_blocks(folder, episode)
+    if not blocks:
+        logging.error(f"❌ Tập {episode}: chưa đọc được SEO (seoYoutube.docx) → không đăng Short.")
+        return STOP
     n = int(episode)
+    ten = yt.title_key(blocks.get("title") or "")
+    # Short kiểu cũ: 'Full <tên truyện> #Shorts'. Từ 18/12/2026 Short trùng tên video dài
+    # → video KHÁC bản chính mà cùng tên truyện cũng là Short đã đăng.
     dup = next((v for v in videos
-                if (v.get("title") or "").lower().startswith("full ở")
-                and re.search(rf"\bSố\s+0*{n}\b", v.get("title") or "")), None)
+                if (re.match(r"full(\s|$)", (v.get("title") or "").strip(), re.IGNORECASE)
+                    and (re.search(rf"\bSố\s+0*{n}\b", v.get("title") or "")
+                         or (ten and yt.title_key(v.get("title") or "") == ten)))
+                or (ten and v.get("id") and v.get("id") != rec.get("video_id")
+                    and yt.title_key(v.get("title") or "") == ten)), None)
     if dup:
         logging.warning(f"⚠ Bỏ qua Short tập {episode}: kênh ĐÃ CÓ “{dup.get('title')}” "
                         f"(https://youtu.be/{dup.get('id', '')}) — tránh đăng trùng.")
         return STOP
     if not (folder / up.SHORT_NAME).is_file():
         logging.warning(f"⚠ Tập {episode}: không có {up.SHORT_NAME} → không đăng Short được.")
-        return STOP
-    blocks = core.seo_blocks(folder, episode)
-    if not blocks:
-        logging.error(f"❌ Tập {episode}: chưa đọc được SEO (seoYoutube.docx) → không đăng Short.")
         return STOP
 
     publish_local = None

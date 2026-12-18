@@ -122,13 +122,16 @@ OPTS_FILE  = BASE_DIR / "taogiong_options.json"        # cài đặt mục "Cài
 # Mặc định quy trình: ① tự chạy ②, ② tự chạy ③, ③ tự chạy tạo giọng (OmniVoice).
 # upload=False: ĐĂNG YOUTUBE mặc định TẮT — đăng là việc hướng ra ngoài, chỉ chạy
 # khi bạn chủ động tick.
-PIPE_DEFAULTS = dict(auto2=True, auto3=True, auto_tts=True, seo=True, model="medium", speed="0.7",
+PIPE_DEFAULTS = dict(auto2=True, auto3=True, auto_tts=True, seo=True, model="moss", speed="0.7",
                      shutdown=False, sleep=False, upload=False, gemini_backend="extension",
                      bili_quality="auto",
                      # Ô "Bỏ qua video dài hơn" (11/12/2026, user: "video nào 2h không chạy, bỏ
                      # qua"): video nguồn dài hơn bấy nhiêu PHÚT thì hàng đợi web không tải/
                      # nhận diện tập đó (run_episode mã 74), sang tập sau. 0 = không giới hạn.
-                     toi_da_phut=120)
+                     toi_da_phut=120,
+                     # Ô "🚦 Chỉ làm 4 nhóm truyện" (15/12/2026): nhận diện đoạn 1 → hỏi AI →
+                     # ngoài 4 nhóm thì bỏ tập (scripts/loc_the_loai.py, run_episode mã 73).
+                     loc_the_loai=True)
 # Số phút chờ trước khi tắt máy khi bật ô "⏻ Xong thì tắt máy" (huỷ bằng: shutdown /a).
 # NGUỒN DUY NHẤT cho cả GUI lẫn bảng web (myvoice/web/power.py đọc lại hằng này).
 # 31/10/2026: user hạ 5 → 1 phút.
@@ -258,7 +261,9 @@ OPTS_DEFAULTS = dict(
     ngang_nguon_lat=False,
     # 09/12/2026: 🎬 ghép INTRO kênh vào đầu video ngang (file mới nhất trong myvoice/intro/,
     # scripts/video_intro.py) ngay trong lượt ffmpeg dựng — không mã hoá lại; tắt = như cũ.
-    ngang_intro=True,
+    # 12/12/2026: thêm OUTRO ghép cuối (myvoice/outro/, scripts/video_outro.py), hai ô bật/tắt
+    # độc lập; user chốt mặc định: intro TẮT, outro BẬT.
+    ngang_intro=False, ngang_outro=True,
     # 08/11/2026: ✂ che chữ Trung cháy sẵn trong clip — bật: cắt 8 % mép trên + 13 % mép
     # dưới, lót dải đen mỏng (ngang) / dải dọc 1080×852 (dọc). Mặc định TẮT = giữ nguyên
     # khung hình gốc 1:1, không cắt, không phóng (user chốt: "để tỷ lệ cũ không phóng to").
@@ -2230,11 +2235,13 @@ def make_youtube_sub(video_path: Path, script_path: Path, mode: str,
                      mau: str = "", vitri="", cochu="",
                      dong: int = 1, mau_vien: str = "",
                      bengang="", audio_nguon=None,
-                     bo_dau: float = 0.0) -> Path | None:
+                     bo_dau: float = 0.0, bo_cuoi: float = 0.0) -> Path | None:
     """Tạo phụ đề cho 1 video. Trả về file .srt, None nếu lỗi.
 
     bo_dau (09/12/2026): số giây ĐẦU video là intro kênh (không có lời kịch bản) → từ Whisper
     nghe được trong đoạn đó bị bỏ, khớp chữ trên phần còn lại rồi cộng lại mốc; 0 = như cũ.
+    bo_cuoi (12/12/2026): số giây CUỐI video là outro kênh → bỏ từ Whisper nghe trong đó, khớp
+    chữ trên phần giữa (độ dài = video − bo_dau − bo_cuoi) để câu cuối không bị kéo vào outro.
 
     doc=False (mặc định): khung NGANG 1920x1080 — YOUTUBE.mp4.
     doc=True            : khung DỌC  1080x1920 — facebook.mp4 / tiktok.mp4. Đổi
@@ -2330,14 +2337,18 @@ def make_youtube_sub(video_path: Path, script_path: Path, mode: str,
         if not words:
             logging.warning("📝 Whisper không nghe được từ nào → phụ đề rải đều theo thời lượng.")
         bo_dau = float(bo_dau or 0.0)
-        if bo_dau > 0 and nghe == video_path and audio_dur > bo_dau + 1.0:
-            # 🎬 Intro đứng đầu video: bỏ từ Whisper nghe trong intro, khớp trên phần còn lại
-            # (mốc trừ bo_dau) rồi cộng bo_dau trở lại → phụ đề bắt đầu sau intro.
-            giu = [i for i, st in enumerate(starts) if st >= bo_dau]
-            logging.info(f"📝 Bỏ {bo_dau:.1f}s intro đầu video ({len(starts) - len(giu)} từ Whisper trong intro).")
+        bo_cuoi = float(bo_cuoi or 0.0)
+        if (bo_dau > 0 or bo_cuoi > 0) and nghe == video_path and audio_dur > bo_dau + bo_cuoi + 1.0:
+            # 🎬 Intro đứng đầu / outro đứng cuối video: bỏ từ Whisper nghe trong hai đoạn đó,
+            # khớp trên phần giữa (mốc trừ bo_dau, dài audio_dur − bo_dau − bo_cuoi) rồi cộng
+            # bo_dau trở lại → phụ đề bắt đầu sau intro, kết thúc trước outro.
+            moc_cuoi = audio_dur - bo_cuoi
+            giu = [i for i, (st, en) in enumerate(zip(starts, ends)) if st >= bo_dau and en <= moc_cuoi]
+            logging.info(f"📝 Bỏ {bo_dau:.1f}s intro đầu + {bo_cuoi:.1f}s outro cuối video "
+                         f"({len(starts) - len(giu)} từ Whisper nằm trong intro/outro).")
             cue_times = gs.align_cues(cues, [words[i] for i in giu],
                                       [starts[i] - bo_dau for i in giu],
-                                      [ends[i] - bo_dau for i in giu], audio_dur - bo_dau)
+                                      [ends[i] - bo_dau for i in giu], audio_dur - bo_dau - bo_cuoi)
             cue_times = [(st + bo_dau, en + bo_dau) for st, en in cue_times]
         else:
             cue_times = gs.align_cues(cues, words, starts, ends, audio_dur)
@@ -2632,7 +2643,7 @@ class _NullWidget:
     configure = config
 
 
-def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False, ngang_nguon_lat=False, ngang_intro=True):
+def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run, btn_pause, btn_preview, pause_event, make_video=False, effect=None, make_video_doc=False, doc_speed=1.0, doc_percent=100, ngang_speed=1.0, reuse=False, doc_from_ngang=False, doc_no_effect=False, doc_from_subfolder=False, ngang_out=None, doc_out=None, make_tiktok=False, tiktok_out=None, tiktok_speed=1.0, tiktok_no_effect=False, tiktok_caption=None, tiktok_caption_pos=40, tiktok_music=False, tiktok_music_db=-12.0, video_only=False, ngang_source=None, tiktok_percent=50, make_sub=False, sub_mode=SUB_MODE_SRT, sub_model="medium", sub_max_chars=50, sub_kieu="hopbo", sub_font="", sub_mau="", sub_vitri="", sub_cochu="", sub_bengang="", sub_dong=1, sub_mau_vien="", make_sub_doc=False, make_short=False, short_out=None, doc_khung=False, pitch=0.0, fx=None, ngang_tu_nguon=False, ngang_nguon_zoom=120, ngang_source_video=None, am_luong=0.0, che_chu_trung=False, ngang_nguon_lat=False, ngang_intro=False, ngang_outro=True):
     import torch
     from omnivoice.models.omnivoice import OmniVoice
     from omnivoice.utils.common import get_best_device
@@ -2991,9 +3002,24 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
             model = do_engine(model, "trước khi dựng video")
             _tra_vram()
 
+        # ✂ Che chữ Trung THEO TẬP (12/12/2026, ô ✂ ở khung 🎛 Chỉnh trước — video_chinhtruoc):
+        # riêng tập > 📌 mặc định > ô ✂ chung. Đổi cờ MỘT lần ở đây để video ngang, dọc, TikTok,
+        # Short và vị trí phụ đề dọc của tập cùng theo một giá trị. Chỉ khi 🎞 bật và tập có video
+        # nguồn (khung 🎛 chỉ áp cho video nguồn) — ghép clip kho thì theo ô chung như cũ.
+        if ngang_tu_nguon:
+            try:
+                import video_chinhtruoc as _vct_che
+                _nguon_che, _ = _video_nguon_cho_ngang(ngang_source_video, output_path.parent)
+                if _nguon_che:
+                    che_chu_trung = _vct_che.che_cho_tap(
+                        output_path.parent, che_chu_trung, log=logging.info, video=_nguon_che)
+            except Exception as e:
+                logging.warning(f"⚠️ Không đọc được ô ✂ che chữ Trung riêng tập: {e}")
+
         # ── TỰ DỰNG VIDEO NGANG TỪ AUDIO FULL (nếu bật) ────────────────────
         ngang_video_path = None   # video ngang vừa dựng (để video dọc dùng lại nếu bật)
         ngang_intro_dur = 0.0     # 🎬 giây intro đứng đầu YOUTUBE.mp4 (phụ đề phải bỏ qua)
+        ngang_outro_dur = 0.0     # 🎬 giây outro đứng cuối YOUTUBE.mp4 (phụ đề cũng bỏ qua)
         if make_video:
             # Tăng tốc audio (giữ cao độ) trước khi dựng — nếu chọn mức > 1.0
             ngang_audio = output_path
@@ -3033,7 +3059,8 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                 video=ngang_src_video)
                             # ✂ 11/12/2026: bỏ N giây đầu video nguồn trước khi làm video nền (mặc
                             # định 5 s, riêng tập / 📌 mặc định ở khung 🎛) — cùng cấp với tắt tiếng gốc.
-                            ngang_cat_dau = vct.cat_dau_cho_tap(output_path.parent, log=logging.info)
+                            ngang_cat_dau = vct.cat_dau_cho_tap(
+                                output_path.parent, log=logging.info, video=ngang_src_video)
                         except Exception as e:
                             logging.warning(f"⚠️ Không đọc được chỉnh trước riêng tập: {e}")
                         logging.info(f"🎞 Video ngang dùng VIDEO NGUỒN đã tải: {ngang_src_video.name} "
@@ -3065,6 +3092,21 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                         except Exception as e:
                             logging.warning(f"🎬 Không đọc được intro {intro_path.name}: {e} → bỏ intro.")
                             intro_path, ngang_intro_dur = None, 0.0
+                # 🎬 Outro kênh ghép cuối (12/12/2026): file .mp4 mới nhất trong myvoice/outro/,
+                # cùng lượt ffmpeg với intro (bật/tắt độc lập). Thiếu file → dựng không outro.
+                outro_path = None
+                if ngang_outro:
+                    import video_outro
+                    outro_path = video_outro.tim_outro()
+                    if outro_path is None:
+                        logging.warning("🎬 Bật ghép outro nhưng myvoice/outro/ chưa có file .mp4 "
+                                        "→ dựng KHÔNG outro.")
+                    else:
+                        try:
+                            ngang_outro_dur = float(video_outro.thong_so(outro_path)["dur"])
+                        except Exception as e:
+                            logging.warning(f"🎬 Không đọc được outro {outro_path.name}: {e} → bỏ outro.")
+                            outro_path, ngang_outro_dur = None, 0.0
                 video_out = build_video(ngang_audio, log=logging.info, effect=effect,
                                         progress=_video_progress("🎬 Dựng video ngang..."),
                                         skip_existing=skip_video, output=ngang_out,
@@ -3074,14 +3116,18 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                                         source_flip=bool(ngang_nguon_lat),
                                         che_chu=bool(che_chu_trung),
                                         source_sticker=ngang_hinhdan,
-                                        intro=intro_path,
+                                        intro=intro_path, outro=outro_path,
                                         source_cat_dau=ngang_cat_dau)
                 progress_var.set(100)
                 ngang_video_path = video_out
                 status_var.set(f"Xong! Video → {video_out}")
                 logging.info(f"Đã tạo video → {video_out}")
             except Exception as e:
-                logging.error(f"Lỗi dựng video: {e}")
+                # 13/12/2026: dựng video ngang hỏng = CẢ LƯỢT HỎNG (trả False) → runner đánh
+                # tập lỗi, KHÔNG đăng YouTube. Trước đây chỉ ghi log rồi vẫn "xong 7 bước" và
+                # đăng file cụt (tập 243/250).
+                failed = True
+                logging.error(f"❌ Lỗi dựng video: {e}")
                 status_var.set(f"Audio xong, lỗi dựng video: {e}")
 
         # ── (TÙY CHỌN) PHỤ ĐỀ CHO VIDEO NGANG (YouTube) ────────────────────
@@ -3102,7 +3148,8 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                              font=sub_font, mau=sub_mau, vitri=sub_vitri,
                              cochu=sub_cochu, dong=sub_dong,
                              mau_vien=sub_mau_vien, bengang=sub_bengang,
-                             bo_dau=ngang_intro_dur)   # 🎬 intro đứng đầu: không có chữ
+                             bo_dau=ngang_intro_dur,    # 🎬 intro đứng đầu: không có chữ
+                             bo_cuoi=ngang_outro_dur)   # 🎬 outro đứng cuối: không có chữ
             progress_var.set(100)
 
         # ── (TÙY CHỌN) DỰNG VIDEO DỌC (1080x1920) ───────────────────────────
@@ -3115,6 +3162,7 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                     if tiktok_music and (make_video_doc or make_tiktok) else None)
         doc_sub_trong_hinh = False      # bản dọc cắt từ YOUTUBE.mp4 đã có phụ đề → khỏi làm lại
         doc_giong_tran = None           # giọng chưa trộn nhạc của video dọc (cho bước phụ đề)
+        doc_cho_short = None            # (video dọc full, giọng trần cùng nhịp) cho Short khi tắt TikTok
         if make_video_doc:
             doc_audio = output_path
             # (TÙY CHỌN) Cắt ~doc_percent% ĐẦU của audio video dọc (cắt ở CUỐI CÂU) —
@@ -3242,6 +3290,7 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                     _vs.danh_dau_nhac(vdoc_out, doc_da_nhac)
                 if _vs.co_nhac(vdoc_out):
                     doc_giong_tran = doc_giong
+                doc_cho_short = (Path(vdoc_out), doc_giong)
                 progress_var.set(100)
                 status_var.set(f"Xong! Video dọc → {vdoc_out.name}")
                 logging.info(f"Đã tạo video dọc → {vdoc_out.name}")
@@ -3398,6 +3447,26 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                     # Short là video PHỤ — hỏng thì bỏ, không kéo đổ cả mẻ video.
                     logging.error(f"Lỗi cắt video Short: {e}")
 
+        # ── YOUTUBE SHORT KHI TẮT TIKTOK (18/12/2026, user: "chưa muốn làm video TikTok
+        # 50%, Short dưới 3 phút đăng là được") — cắt ≤2:50 ĐẦU của video dọc FULL. Bản
+        # TikTok vốn lấy hình của chính video này từ giây 0, cùng tốc độ, nên Short y hệt
+        # bản cắt từ TikTok; tiếng vẫn là giọng trần (không nhạc nền) như mọi Short.
+        if make_short and not make_tiktok:
+            if doc_cho_short is None or not doc_cho_short[0].exists():
+                logging.warning("📱 Short cắt từ video dọc full mà chưa có video dọc "
+                                "(bật “Dựng video dọc”) → bỏ qua Short.")
+            else:
+                from video_short import build_short, SHORT_NAME
+                doc_src, doc_voice = doc_cho_short
+                sh_out = Path(short_out) if short_out else doc_src.with_name(SHORT_NAME)
+                status_var.set("Đang cắt video YouTube Short từ video dọc...")
+                try:
+                    build_short(doc_src, sh_out, voice_audio=doc_voice,
+                                skip_existing=skip_video, log=logging.info, khung=False)
+                    status_var.set(f"Xong! YouTube Short → {sh_out.name}")
+                except Exception as e:
+                    logging.error(f"Lỗi cắt video Short: {e}")
+
         # ── (TÙY CHỌN) PHỤ ĐỀ CHO VIDEO DỌC (Facebook) ─────────────────────
         # Đặt SAU cùng, sau cả TikTok — CỐ Ý: khi bật "ghép từ thư mục con", video
         # TikTok lấy HÌNH của chính facebook.mp4 nhưng dùng AUDIO ngắn hơn (~50%).
@@ -3416,11 +3485,11 @@ def run_tts(mode, voice_param, chunks, output, progress_var, status_var, btn_run
                     status_var.set(f"📝 Nghe audio làm phụ đề video dọc... {pct}%")
                 status_var.set("📝 Đang tạo phụ đề cho video dọc...")
                 progress_var.set(0)
-                # Khung dọc tạo sẵn: chữ phải nằm TRONG dải video (đáy dải ~y 1333)
+                # Bố cục dọc có bìa: chữ phải nằm TRONG ô video (video_doc_khung.bo_cuc)
                 # → vị trí cố định theo khung, không theo % của khung ngang.
                 if doc_khung:
                     import video_doc_khung as _vdk
-                    doc_vitri = _vdk.sub_vitri(bool(che_chu_trung))
+                    doc_vitri = _vdk.sub_vitri_tap(output_path.parent, bool(che_chu_trung))
                 else:
                     doc_vitri = sub_vitri
                 make_youtube_sub(doc_video, inputdocx.input_for(output_path.parent),
@@ -4027,10 +4096,20 @@ class App(tk.Tk):
         intro_row = ttk.Frame(sec_opt)
         intro_row.pack(anchor="w", fill="x", pady=(4, 0))
         self.var_ngang_intro = tk.BooleanVar(
-            value=bool(self._opt_settings.get("ngang_intro", True)))
+            value=bool(self._opt_settings.get("ngang_intro", False)))
         ttk.Checkbutton(intro_row, text="🎬  Ghép intro kênh vào đầu video ngang",
                         variable=self.var_ngang_intro).pack(side="left", padx=(26, 0))
         ttk.Label(intro_row, text="(file .mp4 mới nhất trong thư mục intro/)",
+                  style="Hint.TLabel").pack(side="left", padx=(6, 0))
+        # 🎬 Outro kênh ghép CUỐI video ngang (12/12/2026): bản sao của intro, kho myvoice/outro/
+        # (scripts/video_outro.py), cùng lượt ffmpeg; bật/tắt độc lập với intro. Mặc định BẬT.
+        outro_row = ttk.Frame(sec_opt)
+        outro_row.pack(anchor="w", fill="x", pady=(2, 0))
+        self.var_ngang_outro = tk.BooleanVar(
+            value=bool(self._opt_settings.get("ngang_outro", True)))
+        ttk.Checkbutton(outro_row, text="🎬  Ghép outro kênh vào cuối video ngang",
+                        variable=self.var_ngang_outro).pack(side="left", padx=(26, 0))
+        ttk.Label(outro_row, text="(file .mp4 mới nhất trong thư mục outro/)",
                   style="Hint.TLabel").pack(side="left", padx=(6, 0))
 
         # ── Phụ đề cho video ngang (YouTube) — BẬT/TẮT được ──────────────────
@@ -4254,15 +4333,6 @@ class App(tk.Tk):
         ttk.Combobox(tiktok_opts, textvariable=self.var_tiktok_speed, width=6,
                      values=["1.0", "1.05", "1.1", "1.15", "1.2", "1.25"]).pack(side="left")
         ttk.Label(tiktok_opts, text="x (giữ cao độ)",
-                  style="Hint.TLabel").pack(side="left", padx=(4, 0))
-        # Số tập cho chữ TikTok — MẶC ĐỊNH = số ở tab Thumbnail + 1 (TikTok của tập
-        # đang dựng đi TRƯỚC thumbnail 1 số). Hiện ở đây để xem/sửa trước khi dựng;
-        # chữ trên video sẽ là 'Mimi audio Số <số này>'. Tự cập nhật khi đổi số thumbnail.
-        ttk.Label(tiktok_opts, text="Số tập:").pack(side="left", padx=(16, 2))
-        self.var_tiktok_episode = tk.StringVar(value=self._default_tiktok_episode())
-        ttk.Entry(tiktok_opts, textvariable=self.var_tiktok_episode, width=5,
-                  justify="center").pack(side="left")
-        ttk.Label(tiktok_opts, text="(= thumbnail + 1)",
                   style="Hint.TLabel").pack(side="left", padx=(4, 0))
         # Không phủ hiệu ứng lên video TikTok (video sạch hiệu ứng).
         tiktok_opts2 = ttk.Frame(tiktok)
@@ -4905,7 +4975,7 @@ class App(tk.Tk):
         orow.grid(row=1, column=0, columnspan=2, sticky="w", padx=6, pady=(0, 4))
         ttk.Label(orow, text="Mỗi dòng 1 link/file   •   Model:").pack(side="left")
         ttk.Combobox(orow, textvariable=self.pipe_var_model, width=14, state="readonly",
-                     values=["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]).pack(side="left", padx=(4, 12))
+                     values=["moss", "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"]).pack(side="left", padx=(4, 12))
         ttk.Label(orow, text="Tốc độ:").pack(side="left")
         ttk.Combobox(orow, textvariable=self.pipe_var_speed, width=5, state="readonly",
                      values=["0.6", "0.7", "0.8", "0.9", "1.0"]).pack(side="left", padx=(4, 0))
@@ -5876,14 +5946,6 @@ class App(tk.Tk):
             self._thumb_gui = tg.ThumbnailGUI(
                 host, embed=True,
                 on_upload_scripts=self._upload_all_scripts_to_drive)
-            # Ô 'Số tập' TikTok trên Home bám theo số Thumbnail (+1): đổi số ở tab
-            # Thumbnail → ô tự cập nhật. (Panel này build TRƯỚC ô nên _sync bỏ qua an
-            # toàn lúc đầu; ô lấy giá trị khởi tạo từ _default_tiktok_episode() khi dựng.)
-            try:
-                self._thumb_gui.number_var.trace_add("write", self._sync_tiktok_episode)
-                self._sync_tiktok_episode()
-            except Exception:
-                pass
         except Exception as e:
             logging.error(f"Không tải được tab Thumbnail: {e}")
             ttk.Label(parent, text=f"Không mở được Thumbnail Studio:\n{e}",
@@ -6344,7 +6406,7 @@ class App(tk.Tk):
                 ngang_tu_nguon=self.var_ngang_tu_nguon.get(),
                 ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
                 ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
-                ngang_intro=self.var_ngang_intro.get(),           # 🎬 intro kênh ghép đầu
+                ngang_intro=self.var_ngang_intro.get(), ngang_outro=self.var_ngang_outro.get(),   # 🎬 intro đầu / outro cuối
                 effect=self._current_effect(),
                 make_video_doc=self.var_make_video_doc.get(),
                 doc_speed=self.var_doc_speed.get(),
@@ -6850,7 +6912,7 @@ class App(tk.Tk):
         ttk.Label(orow, text="Model:").pack(side="left")
         self.pipe_var_model = tk.StringVar(value=self._pipe_settings["model"])
         ttk.Combobox(orow, textvariable=self.pipe_var_model, width=14, state="readonly",
-                     values=["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]).pack(side="left", padx=(4, 12))
+                     values=["moss", "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"]).pack(side="left", padx=(4, 12))
         ttk.Label(orow, text="Tốc độ:").pack(side="left")
         self.pipe_var_speed = tk.StringVar(value=self._pipe_settings["speed"])
         ttk.Combobox(orow, textvariable=self.pipe_var_speed, width=5, state="readonly",
@@ -7393,11 +7455,48 @@ class App(tk.Tk):
             args=(sources, self.pipe_var_model.get(), self.pipe_var_speed.get()),
             daemon=True).start()
 
+    @staticmethod
+    def _loc_bo_qua(folder, episode) -> bool:
+        """Lượt trước AI đã loại tập, hoặc người dùng bấm Bỏ → True (bỏ qua, khỏi tải/nghe lại)."""
+        import loc_the_loai
+        if not (load_pipe_settings().get("loc_the_loai", True) or loc_the_loai.bo_tay_tap(folder)):
+            return False
+        ly_do = loc_the_loai.ly_do_bi_loai(folder)
+        if ly_do:
+            logging.warning(f"🚫 Tập {episode}: không được duyệt ({ly_do}) → bỏ qua.")
+        return bool(ly_do)
+
+    def _nhan_dien_co_loc(self, media, model, speed, folder, source, episode, state):
+        """Nhận diện đoạn 1 → hỏi AI (nhóm + phong cách) → duyệt mới nhận diện cả bài (cùng quy tắc
+        với run_episode.step_recognize của web). → văn bản, hoặc None = bỏ qua tập (đã ghi log).
+        state["driver"]: phiên AI dùng chung với bước dịch."""
+        import nhandien_giongnoi as recog
+        import loc_the_loai
+        bo_loc = (loc_the_loai.tao(folder, source, state)
+                  if load_pipe_settings().get("loc_the_loai", True) else None)
+        try:
+            transcript = recog.transcribe_chinese(
+                media, model_name=model, speed=float(speed),
+                on_progress=lambda f: self.pipe_progress.set(int(f * 100)),
+                so_khuc=Path(folder) / recog.TEN_SO_DO,
+                **({"kiem_doan_dau": bo_loc.kiem} if bo_loc else {}))
+        except recog.DungSauDoanDau:
+            ngoai = bo_loc.ket_qua == loc_the_loai.NGOAI
+            logging.warning(f"{'🚫' if ngoai else '⛔'} Tập {episode}: "
+                            + ("KHÔNG DUYỆT — " if ngoai else "")
+                            + f"{bo_loc.ly_do} → bỏ qua, sang link tiếp theo.")
+            return None
+        if not transcript:
+            logging.error(f"❌ Tập {episode}: không nhận diện được — bỏ qua.")
+            return None
+        return transcript
+
     def _pipe_recognize_only_worker(self, sources, model, speed):
         """Nhận diện lần lượt từng nguồn (mỗi nguồn 1 thư mục tập) rồi DỪNG. Bỏ qua
         nguồn đã có *_zh.docx. Không chạm số tập / không dịch / không video."""
         total = len(sources)
         ok_count = 0
+        loc_state = {}                  # phiên AI hỏi thể loại, dùng chung cả mẻ
         try:
             import nhandien_giongnoi as recog
             logging.info("\n" + "═" * 10 +
@@ -7431,6 +7530,8 @@ class App(tk.Tk):
                         logging.info(f"♻ Bỏ qua (đã có {existing_zh.name}).")
                         ok_count += 1
                         continue
+                    if self._loc_bo_qua(folder, episode):
+                        continue
 
                     if os.path.isfile(s):
                         media = s
@@ -7446,11 +7547,9 @@ class App(tk.Tk):
                         continue
 
                     self.pipe_progress.set(0)
-                    transcript = recog.transcribe_chinese(
-                        media, model_name=model, speed=float(speed),
-                        on_progress=lambda f: self.pipe_progress.set(int(f * 100)))
-                    if not transcript:
-                        logging.error(f"❌ Link {i}: không nhận diện được — bỏ qua.")
+                    transcript = self._nhan_dien_co_loc(
+                        media, model, speed, folder, src, episode, loc_state)
+                    if transcript is None:
                         continue
                     zh_docx = folder / ZH_DOCX_NAME   # tên cố định, không theo tên video
                     recog.save_docx(transcript, str(zh_docx), title=Path(media).name)
@@ -7477,6 +7576,11 @@ class App(tk.Tk):
                 logging.info("🧹 Đã giải phóng model nhận diện khỏi VRAM.")
             except Exception:
                 pass
+            if loc_state.get("driver") is not None:
+                try:
+                    loc_state["driver"].quit()
+                except Exception:
+                    pass
             self._pipe_set_busy(False)
             self._batch_controls_reset()
             self._recog_schedule_table_refresh()   # cập nhật bảng trạng thái tab Nhận diện
@@ -7550,7 +7654,7 @@ class App(tk.Tk):
             ngang_tu_nguon=self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
             ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
             ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
-            ngang_intro=self.var_ngang_intro.get(),           # 🎬 intro kênh ghép đầu
+            ngang_intro=self.var_ngang_intro.get(), ngang_outro=self.var_ngang_outro.get(),   # 🎬 intro đầu / outro cuối
             doc_from_ngang=self.var_doc_from_ngang.get(),
             doc_from_subfolder=self.var_doc_from_subfolder.get(),
             doc_no_effect=self.var_doc_no_effect.get(),
@@ -7802,6 +7906,17 @@ class App(tk.Tk):
         # Whisper đã được giải phóng ở lượt gọi (sau khi đóng Firefox) nên ở đây
         # chỉ cần nạp OmniVoice để tạo giọng.
         output = folder / "output.wav"
+        # 18/12/2026: tập ĐÃ ĐĂNG thì facebook.mp4 đã đổi tên "[Full] …" (rename_doc).
+        # Bật lại TikTok/Short rồi chạy tiếp tập đó mà vẫn đưa facebook.mp4 thì run_tts
+        # dựng lại nguyên bản dọc (1 GB, trùng) chỉ để TikTok lấy hình → dùng luôn bản
+        # đã đổi tên làm doc_out: có sẵn nên được giữ nguyên, TikTok cắt hình từ nó.
+        doc_ra = folder / "facebook.mp4"
+        if not doc_ra.exists():
+            doi_ten = sorted(p for p in folder.glob("*.mp4")
+                             if p.name.lower().startswith("[full] "))
+            if doi_ten:
+                doc_ra = doi_ten[0]
+                logging.info(f"♻ Video dọc đã đổi tên sau khi đăng → dùng lại: {doc_ra.name}")
         stub = _NullWidget()
         pause_event = threading.Event()
         pause_event.set()
@@ -7827,13 +7942,14 @@ class App(tk.Tk):
             ngang_tu_nguon=ts.get("ngang_tu_nguon", False),
             ngang_nguon_zoom=ts.get("ngang_nguon_zoom", 120),
             ngang_nguon_lat=ts.get("ngang_nguon_lat", False),   # ↔ lật ngang video nguồn
-            ngang_intro=ts.get("ngang_intro", True),            # 🎬 intro kênh ghép đầu
+            ngang_intro=ts.get("ngang_intro", False),           # 🎬 intro kênh ghép đầu (mặc định tắt)
+            ngang_outro=ts.get("ngang_outro", True),            # 🎬 outro kênh ghép cuối (mặc định bật)
             ngang_source_video=ts.get("ngang_source_video"),
             pitch=ts.get("pitch", 0.0),            # tông giọng (bán cung) áp lên audio gốc
             fx=ts.get("fx"),                       # bộ lọc giọng (tiếng vang / thiếu niên)
             # Bản tự động: đặt tên riêng cho các video kết quả trong thư mục tập.
             ngang_out=folder / "YOUTUBE.mp4",      # video NGANG (đăng YouTube)
-            doc_out=folder / "facebook.mp4",       # video DỌC  (đăng Facebook)
+            doc_out=doc_ra,                        # video DỌC  (đăng Facebook)
             make_tiktok=ts.get("make_tiktok", False),
             tiktok_out=folder / "tiktok.mp4",      # video TIKTOK (cắt theo %)
             make_short=ts.get("make_short", False),
@@ -7842,10 +7958,9 @@ class App(tk.Tk):
             tiktok_speed=ts.get("tiktok_speed", 1.0),
             tiktok_percent=ts.get("tiktok_percent", 50),
             tiktok_no_effect=ts.get("tiktok_no_effect", False),
-            # Chữ trên TikTok = 'Mimi audio Số <số ở thumbnail>' (khớp số tập); chỉ khi
+            # Chữ trên TikTok = 'Mimi audio' (không số tập, 15/12/2026); chỉ khi
             # bật tiktok_caption (mặc định tắt vì bản dọc khung đã có sẵn chữ).
-            tiktok_caption=(f"Mimi audio Số {episode}"
-                            if episode and ts.get("tiktok_caption", False) else None),
+            tiktok_caption="Mimi audio" if ts.get("tiktok_caption", False) else None,
             tiktok_caption_pos=ts.get("tiktok_caption_pos", 40),
             tiktok_music=ts.get("tiktok_music", False),
             tiktok_music_db=ts.get("tiktok_music_db", -12),
@@ -7989,8 +8104,8 @@ class App(tk.Tk):
     def _seo_copy_blocks(self, seo_docx, episode: str):
         """Đọc seoYoutube.docx → {'title','title_tiktok','desc','tags'} đã chuẩn hóa
         cho 1 tập (None nếu lỗi). Khớp tuyệt đối với các nút Copy của tab Thumbnail:
-        tiêu đề YouTube 'Mimi audio Số <tập> | <tên truyện>', bản TikTok thêm 'Full ở'
-        phía trước; mô tả thêm hashtag #truyenfull #full; thẻ tag gắn tag tập rồi cắt
+        tiêu đề YouTube '<tên truyện>' (không số tập, 15/12/2026), bản TikTok thêm 'Full'
+        phía trước; mô tả thêm hashtag #truyenfull #full; thẻ tag có tên truyện rồi cắt
         cho tổng < 499 ký tự."""
         try:
             youtube_dir = str(YOUTUBE_DIR)
@@ -8001,16 +8116,17 @@ class App(tk.Tk):
 
             seo = parse_seo_docx(str(seo_docx))
             ep = episode if str(episode).strip().isdecimal() else ""
-            # Tiêu đề YouTube 'Mimi audio Số <tập> | <tên truyện>'; bản TikTok thêm
-            # 'Full ở' phía trước. Mô tả thêm hashtag #truyenfull #full.
+            # Tiêu đề YouTube '<tên truyện>'; bản TikTok thêm 'Full' phía trước. Mô tả
+            # thêm hashtag #truyenfull #full. `ep` truyền vào nhưng các hàm tg chỉ ghi số
+            # ra ngoài khi dien_tieu_de_thumbnail.HIEN_SO_TAP bật.
             title = tg.compose_youtube_title(seo.get("title", ""), ep)
             title_tiktok = tg.compose_tiktok_title(seo.get("title", ""), ep)
             desc = tg.add_episode_to_description(seo.get("description", ""), ep)
-            desc = tg.add_episode_hashtag_top(desc, ep)   # '#MimiAudioSo<ep>' lên đầu
+            desc = tg.add_episode_hashtag_top(desc, ep)
             desc = tg.add_full_hashtags(desc)
 
-            # Thẻ tag: gắn thẻ tập 'mimi audio số <ep>' + thẻ TÊN TRUYỆN lên đầu rồi cắt
-            # cho tổng (đếm kiểu YouTube) < 500 ký tự — LUÔN GIỮ 2 thẻ này; ưu tiên bỏ
+            # Thẻ tag: đưa thẻ TÊN TRUYỆN lên đầu rồi cắt cho tổng (đếm kiểu YouTube)
+            # < 500 ký tự — LUÔN GIỮ thẻ này; ưu tiên bỏ
             # TRƯỚC các thẻ KHÔNG phải tiếng Việt (chữ Hán / latin không dấu, trừ 'mimi audio').
             raw_tags = seo.get("tags", [])
             raw_title = seo.get("title", "")
@@ -8018,9 +8134,8 @@ class App(tk.Tk):
             tags = tg.cap_tags(raw_tags, ep, raw_title)
             dropped = len(full_list) - len([t for t in tags.split(", ") if t])
             if dropped:
-                ep_tag = f"mimi audio số {ep}" if ep else None
                 logging.info(f"✂ Thẻ tag ≥{tg.MAX_TAGS_LEN} ký tự → bỏ {dropped} tag cuối "
-                             + (f"(giữ '{ep_tag}' + tên truyện)." if ep_tag else "(giữ tên truyện)."))
+                             "(giữ tên truyện).")
             return {"title": title or "", "title_tiktok": title_tiktok or "",
                     "desc": desc or "", "tags": tags or "",
                     # 📚 danh sách phát AI chọn ở BƯỚC 4 (10/12/2026) → upload_episode xếp vào
@@ -8035,7 +8150,7 @@ class App(tk.Tk):
 
         Tab Thumbnail chỉ đọc seoYoutube.docx CHUNG (kịch_bản/) nên khi chạy NHIỀU
         LINK không copy được nội dung từng tập. File này ghi đúng nội dung 3 nút đó
-        (tiêu đề 'Full ở Mimi audio Số <tập> | <tên truyện>') cho SEO của riêng tập.
+        cho SEO của riêng tập.
         """
         blocks = self._seo_copy_blocks(seo_docx, episode)
         if not blocks:
@@ -8505,6 +8620,12 @@ class App(tk.Tk):
     def _folder_steps(self, folder, episode: str) -> dict:
         """Bước ĐÃ XONG của 1 tập, suy từ file thực tế trong thư mục."""
         folder = Path(folder)
+        import xoa_rac_tap
+        if xoa_rac_tap.da_don(folder):      # 🧹 đã xoá rác: chỉ còn video, mọi bước dựng coi là xong
+            st = dict.fromkeys(("recognize", "translate", "input", "seo", "thumbnail", "audio",
+                                "upload", "video_ngang", "video_doc"), True)
+            st["upload"] = (folder / "youtube_upload.json").exists()
+            return st
         zh = find_zh_docx(folder)
         gem = folder / "gemini_result.docx"
         inp = inputdocx.find_input(folder)          # input.docx / input.txt tập cũ
@@ -8673,6 +8794,8 @@ class App(tk.Tk):
                     if chunks:
                         logging.info(f"♻ Bỏ qua tải + nhận diện (đã có {existing_zh.name}, "
                                      f"{len(chunks)} đoạn).")
+                    elif self._loc_bo_qua(folder, episode):
+                        continue
                     else:
                         if os.path.isfile(s):
                             media = s
@@ -8687,11 +8810,11 @@ class App(tk.Tk):
                             logging.error(f"❌ Link {i}: không hợp lệ — bỏ qua.")
                             continue
                         self.pipe_progress.set(0)
-                        transcript = recog.transcribe_chinese(
-                            media, model_name=model, speed=float(speed),
-                            on_progress=lambda f: self.pipe_progress.set(int(f * 100)))
-                        if not transcript:
-                            logging.error(f"❌ Link {i}: không nhận diện được — bỏ qua.")
+                        loc_state = {"driver": driver}
+                        transcript = self._nhan_dien_co_loc(
+                            media, model, speed, folder, src, episode, loc_state)
+                        driver = loc_state["driver"]
+                        if transcript is None:
                             continue
                         zh_docx = folder / ZH_DOCX_NAME   # tên cố định, không theo tên video
                         recog.save_docx(transcript, str(zh_docx), title=Path(media).name)
@@ -9078,10 +9201,9 @@ class App(tk.Tk):
             tiktok_speed = 1.0
         tiktok_speed = max(0.5, min(tiktok_speed, 2.0))
         tiktok_no_effect = self.var_tiktok_no_effect.get()   # không phủ hiệu ứng lên TikTok
-        # Chữ TikTok = 'Mimi audio Số <số tập>' (ô 'Số tập' = thumbnail + 1); chỉ ghi khi
+        # Chữ TikTok = 'Mimi audio' (15/12/2026: không còn số tập); chỉ ghi khi
         # bật tiktok_caption (mặc định tắt: bản dọc khung đã có sẵn chữ Mimi audio).
-        _ep = self._tiktok_episode_number()
-        tiktok_caption = (f"Mimi audio Số {_ep:02d}"
+        tiktok_caption = ("Mimi audio"
                           if self._opt_settings.get("tiktok_caption", False) else None)
         try:
             tiktok_caption_pos = int(self.var_tiktok_caption_pos.get())
@@ -9168,6 +9290,7 @@ class App(tk.Tk):
                     "ngang_nguon_zoom": self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
                     "ngang_nguon_lat": self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
                     "ngang_intro": self.var_ngang_intro.get(),           # 🎬 intro kênh ghép đầu
+                    "ngang_outro": self.var_ngang_outro.get(),           # 🎬 outro kênh ghép cuối
                     "pitch": pitch,                             # tông giọng (bán cung) áp lên audio gốc
                     "fx": fx,                                   # bộ lọc giọng (tiếng vang / thiếu niên)
                     # Quy tắc đặt tên 3 video (giống bản tự động).
@@ -9270,35 +9393,6 @@ class App(tk.Tk):
             except Exception:
                 pass
         return load_episode_number()
-
-    def _default_tiktok_episode(self) -> str:
-        """Số tập MẶC ĐỊNH cho chữ TikTok = số tab Thumbnail + 1 (2 chữ số). TikTok của
-        tập ĐANG dựng đi TRƯỚC thumbnail 1 số, nên +1 để khớp đúng tập mới.
-        Số nằm trong danh sách "tập bỏ qua" thì nhảy tiếp cho tới số dùng được."""
-        return f"{next_episode_number(self._current_episode_number()):02d}"
-
-    def _sync_tiktok_episode(self, *_):
-        """Cập nhật ô 'Số tập' TikTok theo số Thumbnail + 1 (gọi khi số thumbnail đổi).
-        Bỏ qua nếu ô chưa được dựng (thứ tự build)."""
-        var = getattr(self, "var_tiktok_episode", None)
-        if var is not None:
-            try:
-                var.set(self._default_tiktok_episode())
-            except Exception:
-                pass
-
-    def _tiktok_episode_number(self) -> int:
-        """Số tập DÙNG cho chữ TikTok: lấy từ ô 'Số tập' trên Home (người dùng có thể
-        sửa); trống/không hợp lệ → quay về mặc định (số thumbnail + 1)."""
-        var = getattr(self, "var_tiktok_episode", None)
-        if var is not None:
-            try:
-                n = str(var.get()).strip()
-                if n.isdecimal():
-                    return int(n)
-            except Exception:
-                pass
-        return next_episode_number(self._current_episode_number())
 
     # ── TẬP BỎ QUA (đặt trước cho tương lai) ────────────────────────────────
     @staticmethod
@@ -9444,10 +9538,9 @@ class App(tk.Tk):
             p = EFFECTS_DIR / effect_name
             effect_path = str(p) if p.exists() else None
 
-        # Chữ TikTok = 'Mimi audio Số <số tập>' (ô 'Số tập' = thumbnail + 1); chỉ ghi khi
+        # Chữ TikTok = 'Mimi audio' (15/12/2026: không còn số tập); chỉ ghi khi
         # bật tiktok_caption (mặc định tắt: bản dọc khung đã có sẵn chữ Mimi audio).
-        _ep = self._tiktok_episode_number()
-        tiktok_caption = (f"Mimi audio Số {_ep:02d}"
+        tiktok_caption = ("Mimi audio"
                           if self._opt_settings.get("tiktok_caption", False) else None)
         try:
             tiktok_caption_pos = max(0, min(int(self.var_tiktok_caption_pos.get()), 100))
@@ -9478,7 +9571,7 @@ class App(tk.Tk):
                 ngang_tu_nguon=self.var_ngang_tu_nguon.get(),   # 🎞 video tải xuống làm nguồn
                 ngang_nguon_zoom=self._parse_nguon_zoom(self.var_ngang_nguon_zoom.get()),
                 ngang_nguon_lat=self.var_ngang_nguon_lat.get(),   # ↔ lật ngang video nguồn
-                ngang_intro=self.var_ngang_intro.get(),           # 🎬 intro kênh ghép đầu
+                ngang_intro=self.var_ngang_intro.get(), ngang_outro=self.var_ngang_outro.get(),   # 🎬 intro đầu / outro cuối
                 ngang_out=ngang_out,
                 make_video_doc=(kind == "doc"),
                 doc_speed=self._parse_speed(self.var_doc_speed),

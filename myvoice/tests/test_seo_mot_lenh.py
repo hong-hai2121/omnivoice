@@ -101,18 +101,25 @@ class DeBaiTests(unittest.TestCase):
         for buoc in ("BƯỚC 1: CHỌN TIÊU ĐỀ VIDEO", "BƯỚC 2: VIẾT THẺ TAG YOUTUBE",
                      "BƯỚC 3: VIẾT MÔ TẢ VIDEO CHUẨN SEO"):
             self.assertIn(buoc, p)
+        # 16/12/2026: tiêu đề dễ hiểu đứng trên mọi luật, bỏ 5 công thức mở đầu bắt buộc.
+        self.assertIn("NGƯỜI VIỆT ĐỌC MỘT LẦN LÀ HIỂU", p)
+        self.assertIn("KHÔNG ghép các cụm từ khóa", p)
+        self.assertIn("MỘT câu MỘT vế", p)                        # ngắn gọn cho dễ làm thumbnail
+        self.assertIn("25 – 45 ký tự", p)
+        self.assertNotIn("75 ký tự", p)
+        self.assertNotIn("Luôn bắt đầu bằng cụm từ", p)
         # 📚 10/12/2026: BƯỚC 4 xếp danh sách phát — tên thể loại điền lúc gửi (seo_prompt).
         self.assertIn("BƯỚC 4: XẾP DANH SÁCH PHÁT", p)
         self.assertIn(seo.MOC_DANH_SACH_PHAT, p)
         self.assertIn("Danh sách phát:", p)
-        with patch.object(seo, "seo_prompt", wraps=seo.seo_prompt), \
-             patch("danh_sach_phat.lay_danh_sach", return_value=[{"id": "a", "title": "Thiên Kim Thật Giả – Hào Môn | Mimi Audio"}]):
-            day_du = seo.seo_prompt(quiet)
+        day_du = seo.seo_prompt(quiet)
         self.assertNotIn(seo.MOC_DANH_SACH_PHAT, day_du)
-        self.assertIn('"Thiên Kim Thật Giả – Hào Môn"', day_du)      # bỏ đuôi | Mimi Audio
+        import danh_sach_phat                                         # 15/12/2026: đúng 4 nhóm cố định
+        self.assertEqual(len(danh_sach_phat.NHOM), 4)
+        for n in danh_sach_phat.NHOM:
+            self.assertIn(f'"{n["ten"]}"', day_du)
+        self.assertIn("KHÔNG đặt tên mới", day_du)
         self.assertTrue(day_du.rstrip().endswith(seo.EXCERPT_MARK))
-        with patch("danh_sach_phat.lay_danh_sach", return_value=[]):
-            self.assertIn("chưa có danh sách phát", seo.seo_prompt(quiet))
         # Mốc mà seo_docx_parser tìm theo từ khoá vẫn được yêu cầu trong đầu ra.
         for moc in ("CHỌN TIÊU ĐỀ", "THẺ TAG", "MÔ TẢ VIDEO", "Tiêu đề tốt nhất được chọn"):
             self.assertIn(moc, p)

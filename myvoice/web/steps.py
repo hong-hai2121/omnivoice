@@ -49,8 +49,11 @@ PAUSE_CODES = (LINK_HONG_CODE, APP_LOI_CODE)
 # dài hơn" (phút) → runner KHÔNG tải/nhận diện, trả mã này. Là dừng CÓ CHỦ Ý như STOP_CODE
 # (soft fail: việc hiện ⛔, hàng đợi sang tập sau, KHÔNG tạm dừng, KHÔNG note sổ link lỗi).
 QUA_DAI_CODE = 74
+# Mã "truyện ngoài 4 nhóm thể loại" (NGOAI_NHOM trong run_episode.py, 15/12/2026): AI đọc tiêu
+# đề + đoạn 1 rồi xếp ngoài nhóm → bỏ tập, sang kịch bản sau, không tạm dừng hàng đợi.
+NGOAI_NHOM_CODE = 73
 # Các mã "dừng có chủ ý" của run_episode.py — mọi Step gọi runner đó khai vào soft_fail_codes.
-SOFT_CODES = (STOP_CODE, QUA_DAI_CODE)
+SOFT_CODES = (STOP_CODE, QUA_DAI_CODE, NGOAI_NHOM_CODE)
 
 # Bước hiện trên giao diện → (nhãn, danh sách bước của runner)
 STEP_CHOICES = [
@@ -89,13 +92,15 @@ def _write_tts_json() -> tuple[str, str]:
 def _base_argv(step_names: str, source: str, episode: str, force: bool) -> list[str]:
     pipe = core.load_pipeline()
     argv = [core.python_exe(), "-u", str(RUNNER), "--steps", step_names,
-            "--model", str(pipe.get("model", "medium")),
+            "--model", str(pipe.get("model", "moss")),
             "--speed", str(pipe.get("speed", "0.7")),
             # Mức video khi tải link Bilibili (ô "Tải Bilibili"; "auto" = cao nhất).
             "--bili-quality", core.gui.chuan_bili_quality(pipe.get("bili_quality")),
             # Ô "Bỏ qua video dài hơn" (phút; 0 = không giới hạn) → runner trả QUA_DAI_CODE.
             "--toi-da-phut", str(core.gui.chuan_toi_da_phut(
-                pipe.get("toi_da_phut", core.gui.PIPE_DEFAULTS["toi_da_phut"])))]
+                pipe.get("toi_da_phut", core.gui.PIPE_DEFAULTS["toi_da_phut"]))),
+            # Ô "Chỉ làm 4 nhóm truyện" → runner nhận diện đoạn 1, hỏi AI, ngoài nhóm thì mã 73.
+            "--loc-the-loai", "1" if core.loc_the_loai_bat(pipe) else "0"]
     if source:
         argv += ["--source", source]
     if episode:
@@ -253,7 +258,14 @@ def queue_after_build(episode: str, upload: bool) -> None:
             "lịch Facebook.")
         return
     if upload:
-        queue_upload(episode)
+        folder = Path(folder)
+        if (folder / "youtube_upload.json").exists():
+            # 18/12/2026: tập ĐÃ ĐĂNG vừa dựng bù Short (bật lại Short rồi tick tập ▶) →
+            # đăng riêng Short; lượt đăng chính sẽ chỉ báo "đã đăng" rồi bỏ qua.
+            if core.video_hop_le(folder / "short.mp4") and not core._short_posted(folder):
+                queue_short(episode)
+        else:
+            queue_upload(episode)
     if core.facebook_auto():
         queue_facebook(episode)
 
@@ -376,7 +388,7 @@ def resume_steps(missing: list[str], source: str, episode: str,
 
 
 def tts_steps(input_txt: str = "", output_wav: str = "", from_gemini: bool = False,
-              reuse: bool = False, rebuild: str = "", episode: str = "") -> tuple[list[Step], str]:
+              reuse: bool = False, rebuild: str = "") -> tuple[list[Step], str]:
     """Bước cho trang “Giọng nói”: chạy TTS thủ công hoặc dựng lại một loại video."""
     tts_json, err = _write_tts_json()
     if err:
@@ -392,8 +404,6 @@ def tts_steps(input_txt: str = "", output_wav: str = "", from_gemini: bool = Fal
         argv.append("--reuse")
     if rebuild:
         argv += ["--rebuild", rebuild]
-    if episode:
-        argv += ["--episode", str(episode)]
     label = {"ngang": "Dựng lại video ngang", "doc": "Dựng lại video dọc",
              "tiktok": "Dựng lại video TikTok"}.get(rebuild, "Tạo giọng + video")
     return [Step(label=label, argv=argv, cwd=str(core.SCRIPTS_DIR),

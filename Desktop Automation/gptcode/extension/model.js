@@ -3,7 +3,7 @@
 // Service Worker ScriptCache until the extension is reloaded, while the panel page and the manifest
 // version are read fresh from disk: on 10/12/2026 the panel showed v0.6.12 while the worker still ran
 // the 24/10 19:19 build. The panel compares its BUILD with the worker's and warns when they differ.
-export const BUILD = '2026-12-11 22:05';
+export const BUILD = '2026-12-18 14:30';
 export const TIKTOK_UPLOAD_URL = 'https://www.tiktok.com/tiktokstudio/upload?from=creator_center&tab=video';
 export const TIKTOK_CONTENT_URL = 'https://www.tiktok.com/tiktokstudio/content';
 export const NO_VIDEO = "chưa có video";
@@ -28,6 +28,8 @@ export function importQueue(data) {
     // Seconds per variant from the scanner, including files it refused for being too long.
     thoi_luong: Object.fromEntries(Object.entries(row.thoi_luong || {}).filter(([key, value]) => ["dai", "nua", "ngan"].includes(key) && Number.isFinite(value))),
     statusOrigin: row.statusOrigin === "receipt" ? "receipt" : "",
+    // The scanner is waiting for the vertical Full video (rendered a few minutes after YOUTUBE.mp4).
+    cho_doc: row.cho_doc === true,
   }));
 }
 
@@ -111,6 +113,11 @@ export function mergeScan(rows, incoming, ignored = []) {
       if (JSON.stringify(current) !== before) updated++;
       continue;
     }
+    // 18/12/2026: vertical videos are back. A scan made between YOUTUBE.mp4 and its vertical
+    // version took the horizontal file; once the scanner says the vertical is on its way, drop it.
+    if (item.cho_doc && !item.video && current.variantChoice !== "manual" && isHorizontalFull(current.video)) {
+      current.video = ""; current.trang_thai = NO_VIDEO; current.ghi_chu = item.ghi_chu;
+    }
     for (const field of ["video", "tieu_de", "hashtag"]) {
       if (field === "video" && current.variantChoice) {
         const pick = chooseVariant(item, current.variantChoice);
@@ -148,6 +155,11 @@ export function syncStatuses(rows, source) {
     row.trang_thai = saved.trang_thai; row.ghi_chu = note; row.statusOrigin = "json";
   }
   return changed;
+}
+
+// YOUTUBE.mp4: the horizontal episode video, used for Full only when there is no vertical one.
+export function isHorizontalFull(video) {
+  return String(video || "").split(/[\\/]/).at(-1).toLowerCase() === "youtube.mp4";
 }
 
 export function videoKind(row) {

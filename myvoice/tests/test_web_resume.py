@@ -53,8 +53,9 @@ class MissingStepsTests(unittest.TestCase):
                        make_short=True)
         self.assertEqual(core.missing_steps(state, "full", options=options), [])
 
-    def test_short_requires_tiktok_and_short_options(self):
-        for changes in (dict(make_tiktok=False), dict(make_short=False)):
+    def test_short_requires_short_option_and_a_vertical_source(self):
+        # 18/12/2026: tắt TikTok thì Short cắt từ video dọc full → còn cần video dọc.
+        for changes in (dict(make_tiktok=False, make_video_doc=False), dict(make_short=False)):
             with self.subTest(options=changes):
                 self.assertEqual(core.missing_steps(
                     completed_steps(video_short=False), "full",
@@ -174,6 +175,16 @@ class ResumeRouteTests(unittest.TestCase):
         self.facebook.assert_not_called()
         self.assertIn("tick", self.logs.call_args.args[0])
         self.assertNotIn("✅", self.logs.call_args.args[0])
+
+    def test_tap_da_dang_thieu_video_doc_chi_dung_bu_khi_tick(self):
+        """16/12/2026: bật lại video dọc không kéo các tập đã đăng ra dựng bù; tick thì vẫn làm."""
+        self.rows.return_value = [row(125, video_doc=False, facebook=False),
+                                  row(126, video_doc=False, upload=False, facebook=False)]
+        self.run_resume()
+        self.assertEqual([c.kwargs["episodes"] for c in self.queue.call_args_list], [["126"]])
+        self.queue.reset_mock()
+        self.run_resume((125,))
+        self.assertEqual([c.kwargs["episodes"] for c in self.queue.call_args_list], [["125"]])
 
     def test_selected_old_posts_use_separate_queues(self):
         self.rows.return_value = [row(125, short=False, facebook=False)]
@@ -412,13 +423,26 @@ class TaiTruocTests(unittest.TestCase):
         self.assertEqual(self._titles(), [])
         self.assertTrue(any("chỉ dành cho video CÓ SẴN" in str(c.args[0]) for c in self.logs.call_args_list))
 
+    def test_tap_ngoai_4_nhom_bi_bo_qua_tru_khi_tat_loc(self):
+        """15/12/2026: AI đọc đoạn 1 xếp tập 127 ngoài nhóm → ⏩ không xếp; tắt ô 🚦 thì vẫn chạy."""
+        rows = self._rows()
+        next(r for r in rows if r["episode"] == "127")["ngoai_nhom"] = "chuyện công sở"
+        self.rows.return_value = rows
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
+        self.run_resume("da_nap")
+        self.assertEqual(self._titles(), ["⏩ Tập 126", "⏩ Tập 128", server.steps_mod.DONG_BILI23_TITLE])
+        self.assertTrue(any("không được duyệt" in str(c.args[0]) for c in self.logs.call_args_list))
+        self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension", "loc_the_loai": False})
+        self.queue.reset_mock()
+        self.run_resume("da_nap")
+        self.assertIn("⏩ Tập 127", self._titles())
+
     def test_nap_chi_ghi_bang_khong_xep_viec(self):
         self.mock(core, "load_pipeline", return_value={"gemini_backend": "extension"})
         self.mock(core, "remember_sources")
         self.mock(core, "drop_from_src_draft")
         self.mock(core.gui, "load_manifest", return_value={"https://www.bilibili.com/video/BV1z": {}})
         self.mock(core.gui, "norm_source", side_effect=lambda s: s)
-        self.mock(server, "_plan_source_episodes", return_value=[None])
         nap = self.mock(core, "register_sources",
                         return_value=[("https://www.bilibili.com/video/BV1z", "129", True)])
         self.rows.return_value = self._rows()

@@ -261,8 +261,7 @@ def fetch_channel_videos(log, max_videos=50, force_new_login=False):
                mới nhất trước; publish_at là giờ HẸN ĐĂNG (giờ máy) nếu có.
 
     videos_complete = đã đọc HẾT kênh (False = dừng vì chạm max_videos, còn video cũ
-    hơn chưa đọc). Cờ này đi theo cache để find_missing_episodes biết dải nào đáng
-    tin — xem chú thích ở hàm đó.
+    hơn chưa đọc). Cờ này đi theo cache của kênh.
     """
     from googleapiclient.discovery import build
 
@@ -476,56 +475,6 @@ def episode_numbers(videos):
     return nums
 
 
-def oldest_episode_number(videos):
-    """Số tập của video CŨ NHẤT đọc được số (danh sách xếp mới → cũ). Không có → None."""
-    for v in reversed(videos):
-        nums = [int(m.group(1)) for m in _EP_RE.finditer(v.get("title") or "")]
-        if nums:
-            return min(nums)
-    return None
-
-
-# Chỉ soát chừng này SỐ gần nhất tính từ số tập lớn nhất khi dò tập thiếu.
-# Số cũ hơn thường nằm ngoài cửa sổ video API đọc được: chúng ĐANG CÓ trên kênh
-# nhưng không thấy → báo thiếu oan rồi cấp lại số đã có. Thực tế đã dính: dải báo
-# 49–83 nhưng 50–58 đều đã có trên kênh từ lâu.
-MISSING_CHECK_SPAN = 20
-
-
-def find_missing_episodes(videos, complete=False):
-    """Các SỐ TẬP CÒN SÓT trong dải tập của danh sách video (tính cả video hẹn giờ).
-
-    Trả về (missing, lo, hi): số thiếu trong khoảng [lo..hi]; ([], None, None) nếu
-    không tách được số tập nào.
-
-    Chỉ soát MISSING_CHECK_SPAN số gần nhất: lo không xuống dưới
-    hi - MISSING_CHECK_SPAN + 1, kể cả khi đã đọc hết kênh — làm bù chỉ nhắm mấy
-    tập vừa sót, không nhắm kho tập cũ.
-
-    complete=False — `videos` chỉ là CỬA SỔ N video mới nhất (đọc bị cắt vì chạm
-                     max_videos) → còn chặn thêm: lo không xuống dưới số của video
-                     CŨ NHẤT trong cửa sổ. Số nhỏ hơn nằm ngoài cửa sổ: KHÔNG BIẾT
-                     có hay không, nên không được coi là thiếu.
-
-    Vì sao phải chặn dưới: lấy lo = min(nums) là sai khi danh sách bị cắt. Một tập
-    LÀM BÙ vừa đăng (số nhỏ, ngày đăng mới) luôn nằm ở đầu cửa sổ và kéo lo tụt
-    xuống tận số của nó — thế là mọi số ở giữa nó và phần thân cửa sổ bị báo thiếu
-    oan. Thực tế đã dính: kênh 62 video, đọc 50 video mới nhất được Số 10→58, vừa
-    đăng bù Số 08 → lo tụt về 8 → Số 09 (đang có trên kênh nhưng nằm ngoài cửa sổ)
-    bị báo thiếu và bị cấp lại cho video mới.
-    """
-    nums = episode_numbers(videos)
-    if not nums:
-        return [], None, None
-    lo, hi = min(nums), max(nums)
-    lo = max(lo, hi - MISSING_CHECK_SPAN + 1)
-    if not complete:
-        floor = oldest_episode_number(videos)
-        if floor is not None:
-            lo = max(lo, floor)
-    return sorted(set(range(lo, hi + 1)) - nums), lo, hi
-
-
 _SHORTS_RE = re.compile(r"#shorts\b", re.IGNORECASE)
 
 
@@ -573,19 +522,6 @@ def duplicate_title_on_channel(title, episode=None, videos=None):
         if title_key(t) == key:
             return v
     return None
-
-
-def cached_missing_episodes():
-    """find_missing_episodes trên cache của kênh hiện tại — nguồn cho việc LÀM BÙ tập.
-
-    Cache cũ (lưu trước khi có cờ videos_complete) coi như đọc thiếu — thà bỏ sót
-    vài tập cần bù còn hơn cấp lại số đã có trên kênh."""
-    data = load_video_cache()
-    entry = data["channels"].get(data.get("current"))
-    if not entry:
-        return [], None, None
-    return find_missing_episodes(
-        entry["videos"], complete=bool(entry.get("channel", {}).get("videos_complete")))
 
 
 def _http_reason(err):
@@ -706,8 +642,11 @@ def upload_video(opts, log, progress_cb):
         # Ô "Altered content" của YouTube Studio, bản API: khai báo video có nội
         # dung do AI tạo/biến đổi (giọng đọc tổng hợp...). YouTube chỉ gắn nhãn
         # nhỏ trong mô tả mở rộng, không ảnh hưởng đề xuất hay kiếm tiền.
-        "containsSyntheticMedia": bool(opts.get("contains_ai", True)),
+        # 18/12/2026 (user): ô tắt = KHÔNG khai gì, để trống cả "Có" lẫn "Không" như lúc
+        # đăng tay — trước đây gửi False là YouTube ghi luôn "Không".
     }
+    if opts.get("contains_ai", True):
+        status["containsSyntheticMedia"] = True
     # Hẹn giờ đăng: YouTube yêu cầu privacy = private và có publishAt.
     if opts.get("publish_at"):
         status["privacyStatus"] = "private"
@@ -1250,25 +1189,6 @@ class App:
         width = max(2, len(cur))
         self.var_episode.set(str(max(0, int(cur) + delta)).zfill(width))
 
-    def _title_with_episode(self, title):
-        """Chèn 'Số <số tập>' ngay sau 'Mimi audio' trong tiêu đề (khớp số ở thumbnail).
-
-        Không có 'Mimi audio' thì thêm vào cuối; đã có 'Số' sẵn thì giữ nguyên.
-        """
-        ep = self.var_episode.get().strip()
-        if not ep or not title:
-            return title
-        suffix = f"Số {ep}"
-        marker = "mimi audio"
-        idx = title.lower().rfind(marker)
-        if idx == -1:
-            return f"{title} {suffix}"
-        end = idx + len(marker)
-        after = title[end:]
-        if after.lstrip().lower().startswith("số"):   # tránh nhân đôi khi chạy lại
-            return title
-        return f"{title[:end]} {suffix}{after}".rstrip()
-
     def _apply_seo(self, seo):
         """Điền Tiêu đề/Mô tả/Thẻ tag từ dict SEO đã tách vào form. Chạy ở main thread.
 
@@ -1317,11 +1237,10 @@ class App:
 
     def _compose_like_copyseo(self, title, desc, tags):
         """Chuẩn hoá (tiêu đề, mô tả, thẻ tag) theo quy ước tab 'Copy SEO theo tập':
-          • tiêu đề : 'Mimi audio Số <tập> | <tên truyện>'
-          • mô tả   : '#MimiAudioSo<tập>' lên đầu, 'Số <tập>' vào dòng tiêu đề,
-                      '#truyenfull #full' ở cuối
-          • thẻ tag : thẻ tập + tên truyện lên đầu, cắt cho vừa 500 (đếm kiểu YouTube)
-        Trả về (title, desc, tags_csv). Không nạp được thumbnail_gui → dùng cách cũ."""
+          • tiêu đề : '<tên truyện>' (không tên kênh, không số tập — 15/12/2026)
+          • mô tả   : dòng tiêu đề viết lại như trên, '#truyenfull #full' ở cuối
+          • thẻ tag : tên truyện lên đầu, cắt cho vừa 500 (đếm kiểu YouTube)
+        Trả về (title, desc, tags_csv). Không nạp được thumbnail_gui → giữ nguyên SEO."""
         try:
             import thumbnail_gui as tg
             ep = self.var_episode.get().strip()
@@ -1336,8 +1255,8 @@ class App:
             return f_title, f_desc, f_tags
         except Exception as e:
             self.log(f"⚠ Không dùng được quy ước 'Copy SEO theo tập' ({e}) "
-                     "— dùng cách chèn số tập cũ.", "warn")
-            return self._title_with_episode(title), desc, ", ".join(tags)
+                     "— giữ nguyên nội dung SEO.", "warn")
+            return title, desc, ", ".join(tags)
 
     def _load_seo_from_docx(self):
         """Đọc lại seoYoutube.docx CÓ SẴN (không chạy Gemini), điền vào form."""
@@ -1607,10 +1526,6 @@ class App:
                        "Bấm 'Đổi kênh…' để đăng nhập lại và chọn kênh khác."
                   ).pack(anchor="w", padx=12)
 
-        # Dòng cảnh báo các SỐ TẬP CÒN SÓT (tách 'Số N' từ tiêu đề video).
-        self.lbl_missing = ttk.Label(win, text="", style="Muted.TLabel", wraplength=860)
-        self.lbl_missing.pack(anchor="w", padx=12, pady=(4, 0))
-
         wrap = ttk.Frame(win)
         wrap.pack(fill="both", expand=True, padx=12, pady=(8, 4))
         wrap.columnconfigure(0, weight=1)
@@ -1730,29 +1645,9 @@ class App:
             self.tv_chan.insert("", "end", iid=v["id"],
                                 values=(v["title"], status, ts),
                                 tags=(tag,) if tag else ())
-        # Dò các số tập còn sót để làm bù (tính cả video đang hẹn giờ). Đọc chưa
-        # hết kênh thì chỉ dò trong dải cửa sổ đọc được — xem find_missing_episodes.
-        missing, lo, hi = find_missing_episodes(
-            videos, complete=bool(chan.get("videos_complete")))
-        if lo is None:
-            self.lbl_missing.config(text="Không tách được 'Số ...' từ tiêu đề video "
-                                         "nên chưa dò được tập thiếu.",
-                                    foreground=UI["muted"])
-        elif missing:
-            self.lbl_missing.config(
-                text=f"⚠ Tập còn thiếu (đã có Số {lo} → Số {hi}): "
-                     + ", ".join(map(str, missing)),
-                foreground=UI["log_warn"])
-        else:
-            self.lbl_missing.config(
-                text=f"✔ Đủ tập liên tục từ Số {lo} đến Số {hi} — không sót tập nào.",
-                foreground=UI["log_ok"])
-
         if fetched_at is None:   # chỉ log khi là dữ liệu API mới (cache thì im lặng)
             self.log(f"Kênh '{chan['title']}': {len(videos)} video gần nhất, "
                      f"trong đó {n_sched} đang hẹn giờ.", "ok")
-            if missing:
-                self.log("⚠ Tập còn thiếu: " + ", ".join(map(str, missing)), "warn")
 
     def _on_close(self):
         """Bấm ✕ khi đang tải video / chạy SEO: worker là thread daemon nên đóng

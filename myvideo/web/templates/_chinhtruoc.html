@@ -137,7 +137,13 @@
          khoảng trắng rỗng nhiều") — lấp chỗ trống, và nhìn video xong là bấm luôn. #}
       <div class="actions">
         <button type="button" class="primary" id="ctLuu"
-                title="Ghi các mức đang chỉnh: tốc độ đang chọn, phóng to, bật/tắt che mờ và hai mức âm lượng vào cài đặt chung; dải che ghi riêng cho video này">💾 Áp dụng cho lượt dựng</button>
+                title="Ghi các mức đang chỉnh: tốc độ đang chọn, phóng to, bật/tắt che mờ và hai mức âm lượng vào cài đặt chung; dải che, vị trí chữ và logo đã kéo ghi riêng cho video này">💾 Áp dụng cho lượt dựng</button>
+        {# 📌 14/12/2026 (user): "nút lưu mặc định cạnh nút áp dụng — tập sau mở lên vẫn áp dụng như
+           vậy, rồi tôi sửa lại ấn áp dụng riêng cho video riêng". Thay ô tick "dùng cho mọi video". #}
+        {% if logo_url %}
+        <button type="button" id="ctLgLuuMd"
+                title="Ghi vị trí + cỡ logo kênh đang thấy làm MẶC ĐỊNH: mọi tập sau mở lên đều đặt logo đúng chỗ này. Muốn tập nào khác đi thì kéo logo rồi bấm 💾 Áp dụng — chỉ tập đó đổi">📌 Lưu logo làm mặc định</button>
+        {% endif %}
         {% if m.src %}
         <button type="button" id="ctThu"
                 hx-post="/chinhtruoc/thu" hx-vals='{{ {"ct_id": mid, "ct_toc": toc} | tojson }}'
@@ -197,6 +203,12 @@
            body.p-video .chk) — bỏ lề là ô tick che mất chữ "Che" đầu dòng. #}
         <label class="chk"><input type="checkbox" id="ctCheBat" {{ 'checked' if chesub }}>
           Che mờ dải sub gốc (dải viền vàng trên hình — viền chỉ để dễ kéo, video thật không có)</label>
+        {# 🔒 13/12/2026 (user: "lúc mở lúc tắt, muốn luôn mở làm mặc định"): bước ④ xưa nay tắt
+           che ở khe im tiếng gốc > 1 s; tick (mặc định) = --che-khe 0, dải mờ giữ suốt video.
+           Cài đặt CHUNG, cùng ô ở khối ④. #}
+        <label class="chk" title="Bật (mặc định) = dải mờ giữ nguyên suốt video. Tắt = cách cũ: chỉ che lúc có tiếng gốc, đoạn im hơn 1 giây để nguyên hình (dải mờ lúc hiện lúc tắt)">
+          <input type="checkbox" id="ctCheLuon" {{ 'checked' if che_luon | default(true) }}>
+          🔒 Che SUỐT video — giữ nguyên, không lúc mở lúc tắt</label>
         <div class="actions" style="margin-top:4px">
           {% if m.base_do %}
           <button type="button" class="ghost small" id="ctDo"
@@ -251,6 +263,16 @@
           <button type="button" class="ghost small" id="ctVitriTu"
                   title="Bỏ số riêng của video này — bước ④ tự đặt như cũ: ngồi trên dải che mờ nếu có che, không che thì lề mặc định (hoặc số chung ở khối ④ nếu có đặt)">↺ Tự đặt (theo dải che)</button>
         </div>
+        {# 🔍 CỠ CHỮ riêng video (13/12/2026, user: bấm 📌 thì chữ bé so với dải che → chữ to nhỏ
+           theo ĐỘ DÀY lớp che). 📌 tính cỡ cho chữ lấp dải; đang "theo dải che" thì kéo độ dày /
+           mép dải là cỡ + vị trí chữ đi theo. Kéo thanh này = cỡ tự chọn (thôi bám dải). #}
+        <div class="ct-nhan" style="margin-top:10px"><b>🔍 Cỡ chữ phụ đề (riêng video này)</b><span id="ctCochuSo"></span></div>
+        <input type="range" id="ctCochuK" min="50" max="200" step="1" value="{{ cochu_rieng if cochu_rieng is not none else (cochu_chung | default(100)) }}"
+               title="% cỡ gốc của kiểu chữ (như ô 🔍 Cỡ chữ khối ④) — chỉ áp cho video này">
+        <div class="actions" style="margin-top:4px">
+          <button type="button" class="ghost small" id="ctCochuChung"
+                  title="Bỏ cỡ riêng — video này dùng cỡ chữ chung ở khối ④">↺ Cỡ chung khối ④</button>
+        </div>
         <p class="hint">Dòng chữ vàng trên hình là chỗ phụ đề sẽ nằm — <b>kéo thẳng nó</b> hoặc kéo thanh. Số này lưu
            <b>riêng cho video này</b> (đè số chung ở khối ④) và áp cho <b>cả bài</b>, video dài thì mọi đoạn cùng một chỗ.
            Bấm 💾 mới ghi. “Tự đặt” = như trước giờ: có che mờ thì chữ ngồi ngay trên dải che, không che thì cách đáy 16%.</p>
@@ -274,25 +296,27 @@
       </div>
 
       {# 🏷 LOGO KÊNH (07/12/2026): bật/tắt (cùng khoá logo_kenh với khối ④), kéo thả trên hình,
-         ↺ về góc phải trên, tick "dùng cho mọi video" = ghi làm bản CHUNG (logo_vitri). #}
+         ↺ về góc phải trên, ↩ bỏ bản riêng theo mặc định; 📌 cạnh nút 💾 = ghi bản CHUNG (logo_vitri). #}
       <div class="ct-o">
         <div class="ct-nhan"><b>🏷 Logo kênh — kéo thả, to nhỏ</b><span id="ctLgSo"></span></div>
+        {# 14/12/2026 (user: "vỡ giao diện"): câu nhắc dài trước nằm chung dòng số (nowrap) nên tràn
+           khỏi khung → tách xuống một dòng riêng, dòng số chỉ còn vị trí + cỡ ngắn gọn. #}
+        <p class="ct-lg-cu" id="ctLgCu" hidden>Logo cũ đóng trong video còn tới khi 🔁 dựng lại.</p>
         <label class="chk" title="Đóng logo kênh (kenh/{{ lg_kenh or '<tên>' }}/{{ logo_ten or 'logo*.png' }}) suốt video — cùng ô 🏷 Đóng LOGO kênh ở khối ④">
           <input type="checkbox" id="ctLgBat" {{ 'checked' if logo_bat }}> đóng logo kênh lên video
           {% if logo_ten %}<span class="hint" style="margin:0">({{ logo_ten }})</span>{% endif %}
         </label>
         <div class="actions" style="margin-top:6px; gap:6px; align-items:center">
-          <button type="button" class="ghost small" id="ctLgMac" title="Bỏ vị trí đã kéo — logo về góc phải trên, rộng 12% như cũ">↺ Góc phải trên (mặc định)</button>
-          <label class="chk" style="margin:0" title="Video nào chưa kéo logo riêng sẽ đặt logo đúng chỗ + cỡ này">
-            <input type="checkbox" id="ctLgChung" {{ 'checked' if lg_chung and not lg_rieng }}> dùng cho <b>mọi video</b> chưa chỉnh riêng
-          </label>
+          <button type="button" class="ghost small" id="ctLgMac" title="Logo về góc phải trên, rộng 12% (vị trí gốc của bước ④)">↺ Góc phải trên</button>
+          <button type="button" class="ghost small" id="ctLgTheo" title="Bỏ vị trí riêng của video này — logo theo vị trí 📌 mặc định đã lưu">↩ Theo mặc định</button>
         </div>
         {% if not logo_url %}
         {# không phải p.hint: cảnh báo phải thấy ngay, không chờ bấm ⓘ #}
         <p class="ct-canh">Hồ sơ kênh {{ ('«' ~ lg_kenh ~ '»') if lg_kenh else '' }} chưa có file <code>logo*.png</code> — chọn hồ sơ ở khối 📤 Đăng bài hoặc vẽ logo bằng <code>kenh_thietke.py</code>, rồi mở lại khung này.</p>
         {% else %}
         <p class="hint">Logo hiện trên hình → <b>kéo</b> đến chỗ muốn, kéo <b>góc dưới-phải</b> để to/nhỏ. Vị trí tính theo
-           % khung nên bản dọc đặt logo cùng chỗ đó <b>trong dải video</b>. Đang dùng vị trí <span id="ctLgNguon">{{ 'riêng video này' if lg_rieng else ('chung' if lg else 'mặc định') }}</span>.</p>
+           % khung nên bản dọc đặt logo cùng chỗ đó <b>trong dải video</b>. 💾 Áp dụng = chỉ video này · 📌 = mặc định cho mọi tập sau.
+           Đang dùng: <span id="ctLgNguon">{{ 'riêng video này' if lg_rieng else ('mặc định đã lưu' if lg_chung else 'góc phải trên') }}</span>.</p>
         {% endif %}
       </div>
 
@@ -396,6 +420,10 @@
   .ct-o .hint { margin-top: 4px; }
   .ct-nhan { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 4px; }
   .ct-nhan span { color: var(--accent); font-weight: 650; white-space: nowrap; }
+  /* dòng số dài (vd logo) không được đẩy khung rộng ra: cho xuống dòng thay vì tràn */
+  .ct-nhan { flex-wrap: wrap; }
+  .ct-nhan span { margin-left: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .ct-lg-cu { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
   /* ↕ Vị trí dọc: thanh kéo NGANG — hàng chữ nhỏ dưới thanh ghi hai đầu là chiều nào. */
   .ct-dau { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
 </style>
@@ -457,6 +485,13 @@
   let vitriRieng = {{ m.vitri | default(None) | tojson }};
   const VITRI_CHUNG = {{ subvitri | default(None) | tojson }};
   const DONG_PCT = {{ sub_dong_pct | default(6.2) }}, VITRI_MD = 16;
+  // 🔍 Cỡ chữ (13/12/2026): % riêng video (null = cỡ chung khối ④) · fontsize gốc của kiểu
+  // (px khung 1080, 0 = server cũ → dùng DONG_PCT) · số dòng mỗi lần hiện.
+  let cochuRieng = {{ cochu_rieng | default(None) | tojson }};
+  const COCHU_CHUNG = {{ cochu_chung | default(100) }}, SIZE_GOC = {{ sub_size_goc | default(0) }};
+  const SO_DONG = {{ subdong | default(2) }};
+  // theoChe = chữ đang BÁM dải che (bấm 📌): kéo độ dày / dời dải / phóng là cỡ + vị trí chữ đi theo.
+  let theoChe = false;
   const subMau = $("ctSub"), man = $("ctMan");
   // Clip gốc / file nguồn CHƯA làm chậm → phát chậm đúng tốc độ đang chọn, thấy ngay nhịp
   // hình + tiếng sẽ ra sao mà chưa phải chạy gì (trình duyệt giữ nguyên cao độ giọng, như
@@ -477,6 +512,7 @@
     lopZoom.style.transform = DA_DUNG ? "" : `translateY(${-p * (k - 1) / 2}%) scale(${k})`;
     $("ctZoomSo").textContent = z ? `+${z}%` : "giữ nguyên";
     $("ctDocSo").textContent = !z ? "phóng to trước đã" : !p ? "giữa" : p > 0 ? `lên ${p}%` : `xuống ${-p}%`;
+    bamChe(); veSub();                              // dải che trôi theo phóng → chữ theo (chỉ gọi sau khi khung dựng xong)
   };
   // ↔ Lật ngang: lật CHÍNH thẻ video (lớp phóng và dải che giữ nguyên) — bước ④ hflip trước che mờ.
   const veLat = () => {
@@ -562,6 +598,9 @@
   // Lớp nằm ngoài lớp phóng nên quy chuột theo khung `man`. Chiều cao theo tỉ lệ PNG (LG_TILE).
   const LG_URL = {{ logo_url | default("") | tojson }}, LG_TILE = {{ logo_tile | default(1.0) }};   // server cũ không gửi → rỗng
   let lg = {{ lg | tojson if lg else 'null' }};
+  // lgRieng: video này có vị trí RIÊNG (đã có sẵn, hay vừa kéo / ↺) → 💾 ghi riêng; không thì
+  // 💾 để video theo 📌 mặc định (LG_CHUNG; null = góc phải trên) — không đóng băng bản chung.
+  let LG_CHUNG = {{ lg_chung | tojson if lg_chung else 'null' }}, lgRieng = {{ 'true' if lg_rieng else 'false' }};
   const lopLg = $("ctLg"), anhLg = $("ctLgAnh");
   const lgMacDinh = () => {                       // đúng số bước ④: rộng 12% (chẵn), lề max(12, W/100) px
     const w = Math.max(48, Math.round(W * 0.12 / 2) * 2), pad = Math.max(12, Math.floor(W / 100));
@@ -580,16 +619,50 @@
       lopLg.style.top = v.y + "%";
       lopLg.style.width = v.w + "%";
     }
+    const so1 = x => (Math.round(x * 10) / 10).toLocaleString("vi-VN");
     $("ctLgSo").textContent = !LG_URL ? "hồ sơ chưa có logo" : !bat ? "tắt"
-      : (lg ? `(${lg.x}%, ${lg.y}%) rộng ${lg.w}% bề ngang` : "góc phải trên, rộng 12% (mặc định)")
-        + (DA_DUNG ? " — logo cũ trong video còn tới khi 🔁 dựng lại" : "");
+      : (lg ? `${so1(lg.x)}% · ${so1(lg.y)}% · rộng ${so1(lg.w)}%` : "góc phải trên · rộng 12%");
+    $("ctLgSo").title = lg ? `Góc trái-trên logo ở ${lg.x}% bề ngang, ${lg.y}% bề cao; rộng ${lg.w}% bề ngang khung` : "";
+    $("ctLgCu").hidden = !(DA_DUNG && LG_URL);
     $("ctLgMac").disabled = !lg;
+    $("ctLgTheo").disabled = !lgRieng;
+    if ($("ctLgNguon")) $("ctLgNguon").textContent = lgRieng ? "riêng video này"
+      : LG_CHUNG ? "mặc định đã lưu" : "góc phải trên";
   };
   $("ctLgBat").addEventListener("change", veLg);
-  $("ctLgMac").addEventListener("click", () => { lg = null; veLg(); });
+  $("ctLgMac").addEventListener("click", () => { lg = null; lgRieng = true; veLg(); });
+  $("ctLgTheo").addEventListener("click", () => { lg = LG_CHUNG ? { ...LG_CHUNG } : null; lgRieng = false; veLg(); });
+  // 📌 Lưu logo làm mặc định: vị trí đang thấy → bản chung; video này cũng theo nó.
+  if ($("ctLgLuuMd")) $("ctLgLuuMd").addEventListener("click", async () => {
+    const fd = new FormData(), nut = $("ctLgLuuMd");
+    fd.append("id", MID);
+    fd.append("lg_x", lg ? lg.x : "mac");
+    fd.append("lg_y", lg ? lg.y : 0);
+    fd.append("lg_w", lg ? lg.w : 0);
+    fd.append("lg_bat", $("ctLgBat").checked ? "1" : "0");
+    nut.disabled = true;
+    try {
+      const d = await (await fetch("/chinhtruoc/logo_macdinh", { method: "POST", body: fd, credentials: "same-origin" })).json();
+      if (d.error) { bao(d.error); return; }
+      LG_CHUNG = d.logo_vitri || null;
+      lg = LG_CHUNG ? { ...LG_CHUNG } : null;
+      lgRieng = false;
+      const oLogo = document.querySelector("#mainform input[name=logo_kenh]");
+      if (oLogo && d.logo_kenh !== undefined) oLogo.checked = !!d.logo_kenh;
+      veLg();
+      bao("📌 Đã lưu logo mặc định: " + (lg ? `(${lg.x}%, ${lg.y}%) rộng ${lg.w}%` : "góc phải trên")
+          + (d.logo_kenh === false ? " · logo đang tắt" : "")
+          + " — mọi tập chưa chỉnh riêng (cả tập sau) đều đặt logo như vậy.", true);
+    } catch (_) {
+      bao("Không lưu được — server còn chạy không?");
+    } finally {
+      nut.disabled = false;
+    }
+  });
   let keoLg = null;
   lopLg.addEventListener("pointerdown", e => {
     keoLg = { goc: !!e.target.dataset.goc, x: e.clientX, y: e.clientY, v: { ...(lg || lgMacDinh()) } };
+    lgRieng = true;
     lopLg.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
@@ -635,6 +708,7 @@
     $("ctNgangGiua").disabled = het;
     $("ctNgangSo").textContent = het ? "thu hẹp trước đã" : Math.abs(lech) <= 1 ? "giữa"
       : lech < 0 ? `lệch trái ${-lech}px` : `lệch phải ${lech}px`;
+    bamChe();                                       // 📌 đang bật: cỡ + vị trí chữ theo dải
     veSub();                                        // tự đặt = ngồi trên dải → dải dời là chữ dời
   };
 
@@ -642,9 +716,29 @@
   // Tự đặt = đúng cách bước ④ tính khi không có --vitri: số chung khối ④ nếu có; không
   // thì có che mờ → đáy chữ cách đáy = (H − y1)/H·1080 + 6px (≥10px) trên khung 1080;
   // không che → 173px ≈ 16%. Chữ vẽ SAU khi phóng nên tính theo khung, không theo lớp phóng.
+  // Dải che vẽ TRƯỚC phóng nên mép dưới trôi theo phóng — như y_sau_zoom của bước ④.
+  const heSoPhong = () => 1 + (+$("ctZoomK").value) / 100;
+  const y1SauPhong = () => {
+    const z = +$("ctZoomK").value, k = heSoPhong(), p = z ? +$("ctDocK").value / 100 : 0;
+    return y1 * k - (k - 1) * H * (1 + p) / 2;
+  };
+  const vitriTheoChe = () => Math.max(10, Math.round(1080 * (H - y1SauPhong()) / H) + 6) / 1080 * 100;
+  // Cỡ chữ cho chữ LẤP dải che: chiều cao dải (khung 1080, đã phóng) × 1,1 chia số dòng
+  // = fontsize mỗi dòng (libass: dòng cao đúng Fontsize; nét chữ ~70–75% nên × 1,1 vừa lấp dải).
+  const cochuTheoChe = () => {
+    if (!SIZE_GOC) return null;
+    const day = (y1 - y0) * heSoPhong() * 1080 / H;
+    return Math.max(50, Math.min(200, Math.round(day * 1.1 / Math.max(1, SO_DONG) / SIZE_GOC * 100)));
+  };
+  const bamChe = () => {                            // 📌 đang bật: chữ đi theo dải
+    if (!theoChe) return;
+    vitriRieng = Math.max(0, Math.min(100, Math.round(vitriTheoChe())));
+    const c = cochuTheoChe();
+    if (c !== null) cochuRieng = c;
+  };
   const vitriTu = () => {
     if (VITRI_CHUNG !== null) return VITRI_CHUNG;
-    if ($("ctCheBat").checked) return Math.max(10, Math.round(1080 * (H - y1) / H) + 6) / 1080 * 100;
+    if ($("ctCheBat").checked) return vitriTheoChe();
     return VITRI_MD;
   };
   const veSub = () => {
@@ -652,32 +746,53 @@
     subMau.classList.toggle("tat", DA_DUNG);         // bản dựng ④ đã có chữ thật
     const tu = vitriTu(), pct = vitriRieng !== null ? vitriRieng : tu;
     const caoMan = man.offsetHeight || 1;
-    subMau.style.fontSize = Math.max(8, caoMan * DONG_PCT / 100).toFixed(1) + "px";
+    const cc = cochuRieng !== null ? cochuRieng : COCHU_CHUNG;
+    const dongPct = SIZE_GOC ? SIZE_GOC * cc / 100 / 1080 * 100 : DONG_PCT;
+    subMau.style.fontSize = Math.max(8, caoMan * dongPct / 100).toFixed(1) + "px";
+    $("ctCochuK").value = cc;
+    $("ctCochuSo").textContent = cochuRieng !== null
+      ? `${cochuRieng}% — riêng video này${theoChe ? " (theo độ dày dải che)" : ""}`
+      : `${COCHU_CHUNG}% — cỡ chung khối ④`;
+    $("ctCochuChung").disabled = cochuRieng === null;
     subMau.style.bottom = `calc(${pct}% - .22em)`;   // trừ đệm dưới của hộp: đáy CHỮ đúng mốc
     $("ctVitriK").value = Math.round(pct);
     $("ctVitriSo").textContent = vitriRieng !== null
-      ? `${vitriRieng}% — riêng video này`
+      ? `${vitriRieng}% — riêng video này${theoChe ? " (bám dải che)" : ""}`
       : `tự đặt ≈ ${Math.round(tu)}% (${VITRI_CHUNG !== null ? "số chung khối ④"
          : $("ctCheBat").checked ? "ngồi trên dải che" : "lề mặc định"})`;
     $("ctVitriTu").disabled = vitriRieng === null;
   };
   $("ctVitriK").addEventListener("input", () => {
+    theoChe = false;
     vitriRieng = Math.max(0, Math.min(100, Math.round(+$("ctVitriK").value)));
     veSub();
   });
-  $("ctVitriTu").addEventListener("click", () => { vitriRieng = null; veSub(); });
-  // 📌 Chữ đè lên dải che: cùng công thức bước ④ "ngồi trên dải che" nhưng ghi thành số riêng.
-  const vitriTheoChe = () => Math.max(10, Math.round(1080 * (H - y1) / H) + 6) / 1080 * 100;
+  $("ctVitriTu").addEventListener("click", () => { theoChe = false; vitriRieng = null; veSub(); });
+  // 📌 Chữ đè lên dải che: cùng công thức bước ④ "ngồi trên dải che" nhưng ghi thành số riêng,
+  // và (13/12/2026) cỡ chữ tính theo ĐỘ DÀY dải để chữ lấp dải; bật chế độ bám dải.
   $("ctVitriChe").addEventListener("click", () => {
     $("ctCheBat").checked = true;
-    vitriRieng = Math.max(0, Math.min(100, Math.round(vitriTheoChe())));
-    veChe(); veSub();
-    bao(`📌 Chữ đã đặt lên dải che: cách đáy ${vitriRieng}% (bấm 💾 hoặc 🧪 để ghi)`, true);
+    theoChe = true;
+    veChe();                                        // veChe → bamChe → veSub
+    bao(`📌 Chữ đã đặt lên dải che: cách đáy ${vitriRieng}%`
+        + (cochuRieng !== null ? `, cỡ chữ ${cochuRieng}% theo độ dày dải` : "")
+        + " — kéo độ dày dải là chữ to/nhỏ theo (bấm 💾 hoặc 🧪 để ghi)", true);
   });
+  $("ctCochuK").addEventListener("input", () => {
+    theoChe = false;                                // tự chọn cỡ → thôi bám dải
+    cochuRieng = Math.max(50, Math.min(200, Math.round(+$("ctCochuK").value)));
+    veSub();
+  });
+  $("ctCochuChung").addEventListener("click", () => { theoChe = false; cochuRieng = null; veSub(); });
+  // Mở lại khung: số đã lưu khớp đúng công thức 📌 → coi như đang bám dải.
+  theoChe = vitriRieng !== null && cochuRieng !== null
+    && Math.abs(vitriRieng - Math.round(vitriTheoChe())) <= 1
+    && Math.abs(cochuRieng - (cochuTheoChe() || -99)) <= 2;
   // Kéo thẳng dòng chữ mẫu trên hình (dọc): quy chuột ra % chiều cao KHUNG.
   let keoSub = null;
   if (subMau) {
     subMau.addEventListener("pointerdown", e => {
+      theoChe = false;                              // kéo tay chữ → thôi bám dải
       keoSub = { y: e.clientY, pct: vitriRieng !== null ? vitriRieng : vitriTu() };
       subMau.setPointerCapture(e.pointerId);
       e.preventDefault();
@@ -900,6 +1015,8 @@
     fd.append("zoom_y", $("ctDocK").value);
     fd.append("lat", $("ctLat").checked ? "1" : "0");
     fd.append("chesub", $("ctCheBat").checked ? "1" : "");
+    fd.append("che_luon", $("ctCheLuon").checked ? "1" : "0");
+    fd.append("cochu", cochuRieng !== null ? String(cochuRieng) : "chung");   // "chung" = về cỡ khối ④
     fd.append("y0", y0);
     fd.append("y1", y1);
     fd.append("x0", x0);
@@ -913,10 +1030,12 @@
     fd.append("hd_y", hd ? hd.y : 0);
     fd.append("hd_w", hd ? hd.w : 0);
     fd.append("hd_chung", $("ctHdChung").checked ? "1" : "");
-    fd.append("lg_x", lg ? lg.x : "mac");           // 🏷 logo kênh: "mac" = về góc phải trên (ô rỗng thì FastAPI coi là không gửi)
-    fd.append("lg_y", lg ? lg.y : 0);
-    fd.append("lg_w", lg ? lg.w : 0);
-    fd.append("lg_chung", $("ctLgChung").checked ? "1" : "");
+    // 🏷 logo kênh: có bản riêng → gửi số (↺ góc phải trên cũng là số, lấy đúng công thức ④);
+    // không → "mac" = bỏ bản riêng, video theo 📌 mặc định (ô rỗng thì FastAPI coi là không gửi).
+    const lgGui = lgRieng ? (lg || lgMacDinh()) : null;
+    fd.append("lg_x", lgGui ? lgGui.x : "mac");
+    fd.append("lg_y", lgGui ? lgGui.y : 0);
+    fd.append("lg_w", lgGui ? lgGui.w : 0);
     fd.append("lg_bat", $("ctLgBat").checked ? "1" : "0");
     $("ctLuu").disabled = true;
     try {
@@ -932,11 +1051,12 @@
       if (oLogo && d.logo_kenh !== undefined) oLogo.checked = !!d.logo_kenh;
       if (d.logo_vitri !== undefined) {           // bản ghi đang áp sau khi lưu (riêng → chung → null)
         lg = d.logo_vitri;
-        $("ctLgNguon") && ($("ctLgNguon").textContent = lg ? ($("ctLgChung").checked ? "chung" : "riêng video này") : "mặc định");
         veLg();
       }
       if (oZoom) oZoom.value = d.zoom;
       if (oChe) oChe.checked = !!d.chesub;
+      const oCheLuon = document.querySelector("#mainform input[name=che_luon]");
+      if (oCheLuon && d.che_luon !== undefined) oCheLuon.checked = !!d.che_luon;
       if (oLat && d.lat !== undefined) oLat.checked = !!d.lat;
       if (oToc && d.speed) oToc.value = d.speed;
       if (imLang) { bao("💾 Đã lưu các mức đang chỉnh (dải che, chữ, âm lượng…) rồi mới chạy thử.", true); return true; }
@@ -945,12 +1065,13 @@
           + (d.lat ? " · lật ngang" : "")
           + (d.hinhdan ? ` · hình dán ${d.hinhdan.mau.replace(".png", "")}` + ($("ctHdChung").checked ? " (mọi video)" : " (riêng)") : " · không hình dán")
           + (d.logo_kenh === undefined ? "" : !d.logo_kenh ? " · logo kênh tắt"
-             : d.logo_vitri ? ` · logo kênh tại (${d.logo_vitri.x}%, ${d.logo_vitri.y}%) rộng ${d.logo_vitri.w}%` + ($("ctLgChung").checked ? " (mọi video)" : " (riêng)")
-             : " · logo kênh góc phải trên (mặc định)")
-          + " · che mờ " + (d.chesub ? "bật" : "tắt")
+             : d.logo_vitri ? ` · logo kênh tại (${d.logo_vitri.x}%, ${d.logo_vitri.y}%) rộng ${d.logo_vitri.w}%` + (lgRieng ? " (riêng video này)" : " (theo mặc định)")
+             : " · logo kênh góc phải trên")
+          + " · che mờ " + (d.chesub ? "bật" + (d.che_luon ? " suốt video" : " (lúc có tiếng gốc)") : "tắt")
           + (d.vung ? ` (y ${d.vung.y0}–${d.vung.y1}`
                + (d.vung.x0 !== undefined ? `, ngang ${d.vung.x0}–${d.vung.x1}px` : ", hết bề ngang") + ")" : "")
           + " · chữ cách đáy " + (d.vitri !== undefined && d.vitri !== null ? d.vitri + "% (riêng video này, cả bài)" : "tự đặt")
+          + (d.cochu !== undefined && d.cochu !== null ? ` · cỡ chữ ${d.cochu}% (riêng)` : "")
           + " · tiếng gốc " + (d.gocdb === "" ? "như cũ" : d.gocdb + " dB")
           + " · giọng đọc " + d.ttsdb + " dB — áp vào lượt dựng kế tiếp", true);
       return true;

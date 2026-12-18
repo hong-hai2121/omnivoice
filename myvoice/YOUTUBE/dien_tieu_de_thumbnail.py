@@ -61,6 +61,13 @@ OUTPUT_DIR = HERE.parent / "kịch_bản" / "output"
 DEFAULT_TITLE = "Bữa Tiệc Toàn Ngỗng 388 Tệ Và Sự Thật Đau Đớn Sau Nhiều Năm."
 DEFAULT_NUMBER = "01"
 
+# 15/12/2026 (user: "bỏ số tập đi, tiêu đề không còn số tập nữa"): số tập CHỈ còn là mã nội bộ
+# (tên thư mục, manifest, hàng đợi, tên file thumbnail<N>.png). Cờ này là NƠI DUY NHẤT quyết
+# định số có ra ngoài hay không: thẻ số trên thumbnail (file này), "Số N |" ở tiêu đề / mô tả,
+# hashtag #MimiAudioSoN, thẻ tag "mimi audio số N" (thumbnail_gui), dòng "Tập Số N" trên Short
+# (scripts/video_short). True = quay lại như trước.
+HIEN_SO_TAP = False
+
 # Hậu tố thương hiệu "| Mimi audio" CHỈ bỏ khi VẼ chữ lên thumbnail. Tiêu đề để
 # COPY (đăng YouTube) đi đường khác (thumbnail_gui._copy_title) nên vẫn giữ nguyên.
 _BRAND_SUFFIX_RE = re.compile(r"\s*\|\s*mimi\s*(?:audio|truyện)\s*$", re.IGNORECASE)
@@ -114,21 +121,16 @@ TEXT_ANGLE = 0.0
 TEXT_PADDING = 10
 
 # ── Bảng màu tiêu đề (KIEU_CHU) ─────────────────────────────────────────────────
-# "co_dien": lõi đỏ rượu + viền TRẮNG + bóng mận (kiểu cũ, các hằng TITLE_* bên dưới).
-# "do_tuoi": 09/12/2026 user muốn xem thử "viền đen, chữ sáng ví dụ đỏ tươi": lõi đỏ tươi + viền
-#            ĐEN + bóng đen, cụm nhấn vàng. Đổi KIEU_CHU là đổi cả bản ngang lẫn dọc.
-#            10/12/2026 user duyệt ("sửa thành kiểu mới đi") → MẶC ĐỊNH từ tập 226.
-# 10/12/2026 (user: "hỏi AI màu chữ tươi sáng phù hợp để tiêu đề đa dạng hơn"): thêm 5 bộ cùng
-# viền ĐEN + bóng đen, chỉ khác lõi/nhấn (MAU_AI). AI (tieu_de_bocuc) chọn MỘT khoá trong MAU_AI
-# theo cảm xúc tiêu đề, ghi vào tiêu đề đánh dấu dạng "{mau:vang}" ở đầu → add_title /
-# add_title_vertical tách ra (tach_mau) và dùng cho RIÊNG lần vẽ đó; không có thẻ → KIEU_CHU.
-# Màu nhấn CỐ ĐỊNH theo bộ (vàng; bộ vàng thì nhấn đỏ) — đã thử trên cả 5 mẫu giấy.
-KIEU_CHU = "do_tuoi"
+# Mọi bộ đều viền ĐEN + bóng đen (user duyệt 10/12/2026), chỉ khác lõi/nhấn. AI (tieu_de_bocuc)
+# chọn MỘT khoá trong MAU_AI theo cảm xúc tiêu đề, ghi vào tiêu đề đánh dấu dạng "{mau:vang}" ở
+# đầu → add_title / add_title_vertical tách ra (tach_mau) và dùng cho RIÊNG lần vẽ đó; không có
+# thẻ (hoặc khoá cũ/lạ) → KIEU_CHU, áp cho cả bản ngang lẫn dọc.
+# 16/12/2026 user: "viền đen nên màu đỏ chữ không hợp, không dùng màu đỏ nữa" → đã bỏ bộ đỏ tươi,
+# đỏ rượu và màu nhấn đỏ của bộ vàng. Đừng thêm lại chữ đỏ.
+KIEU_CHU = "cam"
 _DEN, _BONG = (16, 8, 10), (0, 0, 0)
 KIEU_CHU_BANG = {
-    "co_dien":    dict(loi=(120, 24, 40), vien=(255, 255, 255), nhan=(250, 96, 10), bong=(60, 14, 30)),
-    "do_tuoi":    dict(loi=(236, 28, 36),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
-    "vang":       dict(loi=(255, 212, 0),   vien=_DEN, nhan=(236, 28, 36), bong=_BONG),
+    "vang":       dict(loi=(255, 212, 0),   vien=_DEN, nhan=(0, 180, 255), bong=_BONG),
     "cam":        dict(loi=(255, 120, 0),   vien=_DEN, nhan=(240, 255, 60), bong=_BONG),
     "xanh_la":    dict(loi=(90, 220, 60),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
     "xanh_duong": dict(loi=(0, 180, 255),   vien=_DEN, nhan=(255, 212, 0), bong=_BONG),
@@ -136,9 +138,8 @@ KIEU_CHU_BANG = {
 }
 # Bộ AI được chọn (thứ tự = vòng xoay khi phải tránh lặp): khoá → (tên hiện, cảm xúc gợi ý).
 MAU_AI: dict[str, tuple[str, str]] = {
-    "do_tuoi":    ("đỏ tươi",        "kịch tính, trả thù, vả mặt, phẫn nộ"),
-    "vang":       ("vàng",           "tiền bạc, hào môn, gia tài, giàu có"),
-    "cam":        ("cam tươi",       "hài hước, ấm áp, đời thường"),
+    "cam":        ("cam tươi",       "kịch tính, trả thù, vả mặt, phẫn nộ"),
+    "vang":       ("vàng",           "hào môn, giàu có, hài hước, ấm áp, đời thường"),
     "xanh_la":    ("xanh lá sáng",   "trùng sinh, hồi sinh, làm lại, may mắn"),
     "xanh_duong": ("xanh dương sáng", "bí ẩn, lạnh lùng, hệ thống, xuyên không"),
     "trang":      ("trắng",          "bi thương, cảm động, chia ly"),
@@ -149,7 +150,7 @@ _KIEU_CHU_TAM: str | None = None       # bộ màu của RIÊNG lần vẽ đang
 
 def bang_mau() -> dict:
     """Bộ màu đang dùng: {loi, vien, nhan, bong} (RGB) — thẻ {mau:…} của lần vẽ, không thì KIEU_CHU."""
-    return KIEU_CHU_BANG.get(_KIEU_CHU_TAM or KIEU_CHU, KIEU_CHU_BANG["co_dien"])
+    return KIEU_CHU_BANG.get(_KIEU_CHU_TAM or KIEU_CHU, KIEU_CHU_BANG[KIEU_CHU])
 
 
 def tach_mau(title: str) -> tuple[str, str | None]:
@@ -183,27 +184,20 @@ class _kieu_chu_tam:
         _KIEU_CHU_TAM = self.truoc
 
 
-# ── Kiểu chữ tiêu đề CỔ ĐIỂN ────────────────────────────────────────────────────
-# Serif dày, lõi MỘT màu đỏ rượu/mận đậm (không đỏ tươi), VIỀN TRẮNG dày bao quanh và một
-# BÓNG TỐI MỀM lệch THẲNG xuống dưới → chữ nổi hẳn khỏi tờ giấy sáng.
-# 09/12/2026 (user: "màu chưa đủ tương phản"): bóng KEM cũ trên giấy kem/hồng gần như không
-# thấy nên chữ bẹt; đổi sang bóng mận đậm làm mờ (Gaussian) + viền trắng 4→5.
-TITLE_COLOR = (120, 24, 40)           # đỏ rượu / đỏ mận đậm (lõi chữ)
-TITLE_WHITE = (255, 255, 255)         # viền trắng bao quanh chữ
-TITLE_SHADOW = (60, 14, 30)           # màu BÓNG TỐI (mận rất đậm, không đen thuần cho khỏi bẩn)
-
+# ── Nét chữ tiêu đề ─────────────────────────────────────────────────────────────
+# Serif dày, VIỀN bao quanh và một BÓNG TỐI MỀM lệch THẲNG xuống dưới → chữ nổi khỏi tờ giấy
+# sáng. Màu lõi/viền/nhấn/bóng lấy ở bang_mau().
 # Độ lệch/độ dày (hệ 1920px, tự co theo scale_x).
-TITLE_WHITE_STROKE = 5                # bề dày viền trắng quanh chữ
+TITLE_WHITE_STROKE = 5                # bề dày viền quanh chữ
 TITLE_SHADOW_OFFSET = 8               # bóng lệch THẲNG xuống dưới
 TITLE_SHADOW_BLUR = 7                 # bán kính làm mờ bóng
 TITLE_SHADOW_OPACITY = 0.6            # độ đậm bóng sau khi làm mờ
 
 # ── Màu NHẤN MẠNH trong tiêu đề (09/12/2026, user: "đổi màu chữ kiểu nhấn mạnh") ──
-# Từ nhấn vẽ CAM ĐỎ, từ thường vẫn đỏ rượu; viền trắng + bóng kem giữ nguyên cho cả hai.
+# Từ nhấn vẽ màu "nhan" của bộ, từ thường màu "loi"; viền + bóng giữ nguyên cho cả hai.
 # Chọn từ nhấn: đánh dấu tay ngay trong tiêu đề bằng *từ* hoặc [cụm từ]; không đánh dấu
 # thì TỰ chọn (EMPHASIS_AUTO): từ có chữ số (388 Tệ, 2 Tỷ) + CẢ DÒNG CUỐI khi tiêu đề
 # xuống ≥ 2 dòng (dòng cuối thường là câu chốt "Sự Thật Đau Đớn", "Cái Kết Không Ngờ").
-TITLE_ACCENT = (250, 96, 10)          # cam tươi — lõi chữ của từ nhấn (09/12: đậm hơn (235,88,24) cho nổi trên giấy hồng)
 EMPHASIS_AUTO = True
 # 🤖 Bố cục đặt sẵn (09/12/2026, YOUTUBE/tieu_de_bocuc.py — AI hoặc gõ tay): tiêu đề nhiều
 # dòng ("\n" / " // "), dòng bắt đầu bằng "^" được phóng to CẢ DÒNG bấy nhiêu lần.
@@ -691,14 +685,15 @@ def badge_zones(tag_path: Path = NUMBER_FRAME_IMAGE, dai: int = 4) -> list[tuple
 
 
 def text_cam_for(source: Path) -> list[tuple[int, int, int, int]]:
-    """Các Ô CẤM (hệ 1920×1080) của một mẫu: thẻ số (badge_zones) + hoạ tiết riêng (TEXT_CAM)."""
+    """Các Ô CẤM (hệ 1920×1080) của một mẫu: thẻ số (badge_zones, chỉ khi HIEN_SO_TAP) + hoạ
+    tiết riêng (TEXT_CAM)."""
     name = unicodedata.normalize("NFC", source.name).casefold()
     rieng: list[tuple[int, int, int, int]] = []
     for key, cam in TEXT_CAM.items():
         if unicodedata.normalize("NFC", key).casefold() == name:
             rieng = list(cam)
             break
-    return [*badge_zones(), *rieng]
+    return [*(badge_zones() if HIEN_SO_TAP else []), *rieng]
 
 
 def text_boxes_for(source: Path) -> list[tuple[tuple[int, int, int, int], list[tuple[int, int, int, int]]]]:
@@ -1118,7 +1113,7 @@ def _ve_bong(
     blur: int,
     fonts: list[ImageFont.FreeTypeFont] | None = None,
 ) -> None:
-    """BÓNG TỐI MỀM dưới khối chữ: bản sao màu TITLE_SHADOW (viền dày stroke_w) lệch THẲNG
+    """BÓNG TỐI MỀM dưới khối chữ: bản sao màu bóng của bộ màu (viền dày stroke_w) lệch THẲNG
     xuống `down`, làm mờ Gaussian `blur`, hạ alpha TITLE_SHADOW_OPACITY rồi phủ lên layer.
     Tách chữ khỏi tờ giấy sáng mà không thành mảng đen cứng."""
     so_tu = sum(len(ln.split()) for ln in lines)
@@ -1523,7 +1518,11 @@ def _add_title_vertical_goc(
     cx0, cy0, cx1, cy1 = content
 
     # 3) Hàng đầu: logo tròn (trái) + thẻ số đầu mèo nhuộm màu logo (phải).
-    #    DAN_LOGO = False → không dán logo, thẻ số dời vào GIỮA hàng cho cân.
+    #    DAN_LOGO = False → không dán logo, thẻ số dời vào GIỮA hàng cho cân. Không logo, không
+    #    số (HIEN_SO_TAP = False) → bỏ hẳn hàng này, tiêu đề + ảnh nở lên chiếm chỗ.
+    if not HIEN_SO_TAP:
+        number = ""
+    cao_dau = V_HEADER_HEIGHT + V_ROW_GAP if (number or (DAN_LOGO and logo_path.is_file())) else 0
     accent = logo_accent_colour(logo_path) if logo_path.is_file() else (170, 90, 210)
     if DAN_LOGO and logo_path.is_file():
         logo = ImageOps.contain(load_logo_cropped(logo_path), (V_LOGO_SIZE, V_HEADER_HEIGHT),
@@ -1535,7 +1534,7 @@ def _add_title_vertical_goc(
         paste_with_shadow(base, badge, (bx, cy0 + (V_HEADER_HEIGHT - badge.height) // 2))
 
     # 4) Chia phần còn lại cho tiêu đề (trên) và ảnh (dưới).
-    body_top = cy0 + V_HEADER_HEIGHT + V_ROW_GAP
+    body_top = cy0 + cao_dau
     remaining = cy1 - body_top - V_ROW_GAP
     title_h = round(remaining * V_TITLE_SHARE)
     photo_box = (cx0, cy1 - (remaining - title_h), cx1, cy1)
@@ -1632,7 +1631,7 @@ def _add_title_goc(
         chosen_frame, chosen_box, round_corners = frame_path, FRAME_INNER_BOX, False
     result = add_photo_to_frame(result, photo_path, chosen_frame, chosen_box,
                                 round_corners=round_corners)
-    if number:
+    if number and HIEN_SO_TAP:
         result = add_number_to_tag(result, number, number_frame_path)
     # Khung trang trí trên cùng CÙNG MÀU logo (frame_for_logo). Khung trên không in sẵn
     # logo; add_logo_to_frame chỉ dán lại (H_LOGO_BOX) khi DAN_LOGO = True.

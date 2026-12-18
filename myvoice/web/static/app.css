@@ -224,24 +224,37 @@ details.fold[open] > summary.phead::after { transform: rotate(45deg) translate(-
 .foldbar { display: flex; justify-content: flex-end; gap: 4px; margin: 0 0 6px; }
 
 /* Khối chạy hàng loạt: cột hẹp (nhập link · nút chạy) | cột rộng (bảng tập). */
+/* Cột bảng là minmax(0, 1fr) chứ không phải 1fr trần: 1fr = minmax(auto, 1fr) nên bảng tập
+   (ô không xuống dòng) ép cột rộng tối thiểu ~960px, cửa sổ hẹp là cả trang tràn ngang;
+   có 0 thì bảng tự cuộn trong .tablewrap, trang đứng yên. */
 body.p-home .batch-grid {
-  display: grid; grid-template-columns: minmax(300px, 380px) 1fr;
+  display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
   gap: 12px; align-items: start;
 }
 body.p-home .batch-grid > .panel { margin-bottom: 0; }
 body.p-home .batch-grid > .savebar { grid-column: 1 / -1; margin: 0; }
 /* 🎛 Khung chỉnh trước (08/12/2026) là item THỨ BA của lưới → mặc định rơi vào cột hẹp
-   bên trái. Cho chiếm trọn hàng, và nhô ra hai bên quá bề rộng <main> (tối đa 1700px,
-   không quá 97vw) để video xem trước to; ở Nhận diện lưới .batch-grid cũng vậy. */
+   bên trái. Cho chiếm trọn hàng của lưới và CHỈ thế (12/12/2026): bản cũ nhô rộng tới
+   1700px quá bề ngang <main> nên trang tràn ngang, lúc khung mở lên cuộn vào tầm nhìn là
+   trang trượt sang phải, menu dọc bị đẩy ra ngoài. KHÔNG đặt width/left/transform ở đây. */
 .batch-grid > #chinhtruoc { grid-column: 1 / -1; min-width: 0; }
-#chinhtruoc:not(:empty) {
-  width: min(calc(100vw - 36px), 1700px); max-width: none;
-  position: relative; left: 50%; transform: translateX(-50%);
-  margin-top: 12px;
-}
+#chinhtruoc:not(:empty) { margin-top: 12px; min-width: 0; max-width: 100%; }
 #chinhtruoc > .panel.ct { margin-bottom: 0; }
+/* 🎞 Ô tick nhanh phía trên "Chọn tập trong kịch_bản/" (12/12/2026) — tô nổi cho dễ thấy. */
+.chk.tunguon-nhanh {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r-sm);
+  background: var(--accent-soft); border: 1px solid var(--accent); cursor: pointer;
+}
+.chk.tunguon-nhanh:hover { background: var(--accent-soft); }
+.tunguon-nhanh b { color: var(--fg); font-size: 13.5px; }
+.tunguon-ghi {
+  margin-left: auto; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: var(--border); color: var(--muted);
+}
+.tunguon-ghi.bat { background: var(--ok-bg); color: var(--ok); }
 @media (max-width: 1150px) {
-  body.p-home .batch-grid { grid-template-columns: 1fr; }
+  body.p-home .batch-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Nhãn nhóm phía trên mỗi khối */
@@ -544,14 +557,6 @@ a.loglink:hover { background: var(--accent-soft); color: var(--accent); }
 .logfull .l-canh { color: var(--warn); }
 .logfull .l-gio { color: var(--muted); }
 
-/* Gợi ý số tập còn thiếu trên kênh (làm bù) — khối riêng, trọn bề ngang panel */
-.epsuggest {
-  margin: 4px 0 10px; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
-}
-.epsuggest .hint { margin: 0 0 6px; }
-.epsuggest .chips + .hint { margin-top: 10px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 40px; padding: 5px 10px; border-radius: 8px; cursor: pointer;
@@ -559,9 +564,6 @@ a.loglink:hover { background: var(--accent-soft); color: var(--accent); }
   color: var(--accent); font: 600 13px/1 inherit; text-decoration: none;
 }
 .chip:hover { border-color: var(--accent); }
-/* Tập đã dựng xong ở máy — chỉ còn thiếu trên kênh, không cấp cho link mới. */
-.chip.done { background: var(--ok-bg); color: var(--ok); }
-#epnote:empty { display: none; }
 
 /* Hàng “⏻ Xong hết thì tắt máy” — nằm trên cùng khối hàng đợi. */
 /* ── 📊 Đồng hồ VRAM trên khối hàng đợi (cùng khuôn với myvideo) ──────────── */
@@ -1025,3 +1027,37 @@ body.p-binhluan main::before { left: 0; right: 0; }
   .bl-row { grid-template-columns: 1fr; }
   .bl-act { flex-direction: row; flex-wrap: wrap; }
 }
+
+/* 🧹 Dọn video ít view (donvideo.html) */
+.dv-bang { overflow-x: auto; margin-top: 12px; }
+table.grid th.dv-ten, table.grid td.dv-ten { text-align: left; white-space: normal; min-width: 260px; }
+table.grid td.dv-tt { white-space: normal; min-width: 90px; font-size: 12px; }
+.dv-short { display: flex; gap: 6px; align-items: baseline; }
+.dv-short b { white-space: nowrap; }
+.dv-nhom td { font-weight: 700; background: var(--sunken); }
+
+/* 🚦 Duyệt truyện (duyettruyen.html) */
+#dt-phongcach { width: 100%; font: inherit; line-height: 1.5; }
+.dt-hang { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 10px; }
+.dt-hang .field { width: 110px; }
+.dt-hang #dt-ymuon { flex: 1 1 320px; }
+.dt-goiy { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: var(--ok-bg); }
+.dt-goiy pre, .dt-cu pre { white-space: pre-wrap; margin: 8px 0; font: inherit; }
+.dt-cu { padding: 10px 0; border-top: 1px solid var(--border); }
+.dt-loc { display: flex; flex-wrap: wrap; gap: 6px; }
+.dt-loc button.on, .dt-nut button.on { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+.dt-the { padding: 14px 0; border-top: 1px solid var(--border); }
+.dt-the p { margin: 6px 0; max-width: 90ch; line-height: 1.5; }
+.dt-dau { display: flex; flex-wrap: wrap; gap: 10px; align-items: baseline; }
+.dt-kq { padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; white-space: nowrap;
+  background: var(--sunken); }
+.dt-kq.duyet { background: var(--ok-bg); color: var(--ok); }
+.dt-kq.bo { background: var(--danger-soft); color: var(--danger); }
+.dt-tt { font-weight: 600; }
+.dt-thu { color: var(--muted); }
+.dt-the p.dt-thu.doi { color: var(--warn); }
+.dt-ct { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 6px 0; font-size: 13px; }
+.dt-ct dt { color: var(--muted); }
+.dt-ct dd { margin: 0; }
+.dt-nut { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dt-nut input { flex: 1 1 220px; max-width: 460px; }

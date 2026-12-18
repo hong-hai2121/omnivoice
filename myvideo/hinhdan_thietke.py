@@ -16,7 +16,7 @@ Năm mẫu, ra myvideo/hinhdan/ (cỡ gốc lớn, bước ④ thu về cỡ use
 Bảng màu lấy từ kenh_thietke.BANG_MAU (tim mặc định — khớp mascot hải cẩu tím), chữ
 BeVietnamPro-Black (đủ dấu), chữ LIVE font Anton. Vẽ ở độ phân giải gấp đôi rồi thu về.
 
-Chạy:  venv\\Scripts\\python myvideo\\hinhdan_thietke.py [--ten "Hải Cẩu VietSub"] [--mau tim|xanh] [--force]
+Chạy:  venv\\Scripts\\python myvideo\\hinhdan_thietke.py [--ten "HaiSubx"] [--mau tim|xanh] [--force]
 Web gọi ve_tat_ca(ten, mau) khi thư mục chưa có mẫu / bấm 🎨 Vẽ lại mẫu.
 """
 
@@ -45,7 +45,7 @@ FONT_LIVE = kt.FONT_DIR / "Anton-Regular.ttf"
 SS = 2
 DO = (225, 29, 72, 255)          # đỏ LIVE
 TRANG = (255, 255, 255, 255)
-TEN_MAC_DINH = "Hải Cẩu VietSub"
+TEN_MAC_DINH = "HaiSubx"
 MAU_TEN = ["live_ngang.png", "dangky_ngang.png", "tuongtac_ngang.png", "dangky_doc.png", "live_doc.png"]
 
 

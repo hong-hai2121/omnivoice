@@ -221,7 +221,7 @@ def time_stem(name, when) -> str:
 
 
 def full_stem(blocks, when) -> str:
-    """Tên file bản dọc ĐẦY ĐỦ: '[Full] Mimi audio Số 111 - Tên truyện'.
+    """Tên file bản dọc ĐẦY ĐỦ: '[Full] Tên truyện' (từ 15/12/2026 không còn số tập).
 
     Cùng tên truyện với tiêu đề YouTube, chỉ thêm '[Full]' phía trước — mở thư mục
     là biết ngay đăng Page bằng tên nào, mà tên vẫn nói rõ đây là TRỌN TẬP chứ
@@ -259,17 +259,14 @@ def rename_doc(folder, name, stem, log):
 
 
 def short_title(blocks, max_title) -> str:
-    """Tiêu đề cho Short: kiểu TikTok ('Full Số 12 | …') + '#Shorts'.
-
-    Tiêu đề TikTok dài hơn bản YouTube đúng 'Full ở ' nên có tập vượt mốc 100 ký
-    tự dù bản YouTube vẫn lọt. Thử lần lượt từ bản đầy đủ nhất xuống, lấy cái đầu
-    tiên vừa — thà mất hashtag còn hơn mất tiêu đề (YouTube nhận Short theo khung
-    hình dọc + dưới 3 phút, hashtag chỉ là tín hiệu phụ).
+    """Tiêu đề cho Short: Y HỆT tiêu đề video dài (18/12/2026, user: kiểu TikTok
+    'Full <tên truyện> #Shorts' trông kì). '#Shorts' đã nằm trong mô tả, mà YouTube nhận
+    Short theo khung dọc + dưới 3 phút nên tiêu đề không cần hashtag. Thiếu tiêu đề chính
+    (SEO cũ) mới lùi về tiêu đề TikTok.
     """
     tiktok = (blocks.get("title_tiktok") or "").strip()
     chinh = (blocks.get("title") or "").strip()
-    for ung_vien in (f"{tiktok} {SHORT_HASHTAG}", tiktok,
-                     f"{chinh} {SHORT_HASHTAG}", chinh):
+    for ung_vien in (chinh, tiktok):
         ung_vien = ung_vien.strip()
         if ung_vien and len(ung_vien) <= max_title:
             return ung_vien
@@ -409,7 +406,7 @@ def upload_episode(folder, episode, blocks, log, progress_cb=None):
         dup = yt.duplicate_title_on_channel(title, ep)
         if dup:
             log(f"⛔ Tập {ep}: kênh ĐÃ CÓ video cùng tên truyện — “{dup.get('title')}”. "
-                f"Nhiều khả năng SEO của tập này lấy nhầm kết quả cũ → KHÔNG đăng. "
+                f"Hoặc tập này đã đăng tay rồi, hoặc SEO của tập này lấy nhầm kết quả cũ → KHÔNG đăng. "
                 f"Xoá seoYoutube.docx của tập rồi chạy lại bước SEO. "
                 f"(Đặt {ALLOW_DUP_TITLE_ENV}=1 nếu thật sự muốn đăng trùng tên.)", "err")
             return None
@@ -444,11 +441,11 @@ def upload_episode(folder, episode, blocks, log, progress_cb=None):
     # Đổi tên hai bản dọc — chỉ làm được SAU khi đăng, vì tới lúc đó mới biết khung
     # giờ nào được xếp. Không hẹn giờ (công khai ngay / unlisted) thì lấy chính thời
     # điểm đăng.
-    #   • TikTok  → ĐÚNG tiêu đề SEO TikTok ('Full ở Mimi audio Số 12 - Tên truyện'),
+    #   • TikTok  → ĐÚNG tiêu đề SEO TikTok ('Full Tên truyện'),
     #     đăng tay chỉ việc nhìn tên file mà điền. Chưa có tiêu đề thì lùi về tên
     #     theo giờ, hơn là để nguyên tiktok.mp4.
-    #   • Facebook → tiêu đề YouTube thêm '[Full]' phía trước ('[Full] Mimi audio Số
-    #     111 - Tên truyện') — xem full_stem. Trước 20/09/2026 đặt theo giờ bản
+    #   • Facebook → tiêu đề YouTube thêm '[Full]' phía trước ('[Full] Tên truyện')
+    #     — xem full_stem. Trước 20/09/2026 đặt theo giờ bản
     #     YouTube lên sóng; giờ đó vẫn còn trong youtube_upload.json.
     live_at = publish_local or datetime.now().astimezone()
     tiktok = rename_doc(folder, TIKTOK_NAME,
@@ -471,14 +468,17 @@ def upload_episode(folder, episode, blocks, log, progress_cb=None):
         log(f"✅ Short tập {ep}: {short['url']} — {short['publish_at_text']}", "ok")
 
     # 📚 Danh sách phát theo thể loại (10/12/2026): tên do AI chọn ở BƯỚC 4 của SEO
-    # (blocks['playlist']); không có trên kênh thì tạo mới rồi thêm. Video đã lên kênh nên
-    # mọi lỗi ở đây chỉ là cảnh báo (xep_vao_danh_sach không ném lỗi).
+    # (blocks['playlist']), chỉ nhận 1 trong 4 nhóm (danh_sach_phat.NHOM); ngoài 4 nhóm thì
+    # không xếp. Video đã lên kênh nên mọi lỗi ở đây chỉ là cảnh báo.
     pl = None
     ten_pl = (blocks.get("playlist") or "").strip()
     if ten_pl:
         try:
             import danh_sach_phat
-            pl = danh_sach_phat.xep_vao_danh_sach(video_id, ten_pl, lambda m: log(m, "info"))
+            if danh_sach_phat.ngoai_nhom_da_duyet(folder):
+                log(f"📚 Tập {ep}: truyện ngoài các nhóm của kênh → không xếp danh sách phát.", "info")
+            else:
+                pl = danh_sach_phat.xep_vao_danh_sach(video_id, ten_pl, lambda m: log(m, "info"))
         except Exception as e:
             log(f"⚠️ Tập {ep}: lỗi xếp danh sách phát “{ten_pl}” ({e}) — video vẫn đã đăng.", "warn")
     else:

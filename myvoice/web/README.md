@@ -53,7 +53,7 @@ như tắt): video ngang/dọc từ 08/11/2026 không còn khung trang trí và 
 giữa màn hình. Bật = cắt 8 % mép trên + 13 % mép dưới (phụ đề Trung + watermark bilibili),
 ngang lót dải đen mỏng trên/dưới với logo nằm trong dải dưới, bản dọc dải 1080×852. Trạng
 thái ghi vào `YOUTUBE_goc.json` (`che`) nên nút "Dựng lại video dọc" theo đúng bản ngang;
-ảnh xem trước khối ⑦ vẽ theo trạng thái đang lưu (cache `static/khungdoc/xt_<màu>[_che].jpg`).
+ảnh xem trước khối ⑦ vẽ theo trạng thái đang lưu (4 kiểu bìa đang dùng, cache `static/khungdoc/xt_bia<kiểu>[_che].jpg`).
 Xem `scripts/video_khung.py` (`loc_phu_kin`, `lop_logo`) và `scripts/video_doc_khung.py` (`bo_cuc`).
 
 **🎞 Lấy video tải xuống làm video nguồn** (khối ④ Video ngang, 24/10/2026; khoá
@@ -81,9 +81,19 @@ cho tập vào `myvoice/chinh_truoc.json` (`scripts/video_chinhtruoc.py`); 📌 
 (09/12/2026, `/chinhtruoc/macdinh` → khoá `_mac_dinh`, hình dán nhớ cỡ video `kw×kh` để dời theo tỷ lệ)
 ghi cài đặt đang hiện cho MỌI tập chưa 💾 riêng: mở khung lên là thấy sẵn, dựng video theo đây. Thứ tự áp:
 riêng tập > 📌 mặc định > ô chung (`vct.hieu_luc`); không còn nút ↺ về cài đặt chung.
+12/12/2026: (1) khung KHÔNG còn nhô rộng quá `<main>` (bản cũ rộng tới 1700px làm trang tràn ngang,
+khung mở lên là trang trượt sang phải, menu dọc bị đẩy ra ngoài) — chiếm đúng một hàng của lưới,
+video xem trước cao tối đa 56vh, chữ giải thích ẩn sau nút **ⓘ Hiện giải thích** (nhớ theo phiên),
+cuộn tới khung chỉ theo chiều dọc. (2) ô **✂ Che chữ Trung cháy sẵn** nằm ngay trong khung (khoá
+`che`, riêng tập > 📌 mặc định > ô ✂ chung ở khối 4): tick / bỏ là khung mô phỏng ngay phần cắt mép
+trên 8 % + dưới 13 % theo đúng `video_khung.loc_phu_kin` / `loc_nen_mo` / `loc_bia_doc`; lúc dựng
+`gui.run_tts` gọi `vct.che_cho_tap` một lần cho cả ngang, dọc, TikTok, Short của tập (chỉ khi 🎞 bật
+và tập có video nguồn). (3) ô tick nhanh **🎞 Lấy video tải xuống làm video nguồn** phía trên
+"Chọn tập trong kịch_bản/" (`_batch_bang.html`, `/chinhtruoc/tu-nguon`) — cùng một cài đặt
+`ngang_tu_nguon` với ô ở khối 4, tick bên nào bên kia đổi theo.
 Khung xem trước là ĐÚNG bản ngang 16:9 cuối (09/12/2026, user thấy bản dựng khác khung): video
-nguồn hẹp hơn 16:9 (4:3, 1:1, dọc) thì `video_khung.loc_nen_mo` giữ trọn chiều cao ở giữa, hai bên là
-chính video phóng kín + gblur + tối (thay cho fill cắt mép trên/dưới — làm mất hình dán đặt ở mép);
+nguồn hẹp hơn 16:9 (4:3, 1:1, dọc) thì `video_khung.loc_bia_doc` giữ trọn ở giữa, hai bên là một trong 5
+kiểu bìa kênh (`scripts/video_bia.py`, kiểu xáo theo số tập nên khung hiện đúng kiểu lúc dựng); kiểu "Nền mờ + mèo" thì
 khung vẽ thêm video nền mờ (#ctNen, câm, chạy theo) và vạch đứt "vùng bản dọc" = ô 1:1 video_doc_khung
 sẽ cắt giữa. Video 16:9 giữ bố cục cũ.
 Lúc dựng video ngang với 🎞 bật, `gui.run_tts` gọi `vct.ap_dung_cho_tap` → bản riêng đè số
@@ -253,9 +263,8 @@ lịch Page. Tick vài tập thì chỉ làm những tập đó, không tick ô 
 Video TikTok, có nhạc nền). Áp cho CẢ tự động lẫn nút 📘; script đọc lúc CHẠY
 (`core.facebook_ban()`, hoặc cờ `--ban`) nên việc đang nằm chờ cũng theo ô mới.
 Đăng YouTube xong thì **cả hai bản dọc bị đổi tên theo tiêu đề SEO**
-(`dang_tap_youtube.rename_doc`): bản TikTok thành `Full ở Mimi audio Số 111 -
-….mp4`, bản full thành `[Full] Mimi audio Số 111 - ….mp4` (từ 20/09/2026; trước
-đó là `facebook <ngày giờ>.mp4`). Nên cả hai hàm tìm video đều tra
+(`dang_tap_youtube.rename_doc`): bản TikTok thành `Full <tên truyện>.mp4`,
+bản full thành `[Full] <tên truyện>.mp4` (từ 15/12/2026 không còn số tập). Nên cả hai hàm tìm video đều tra
 `youtube_upload.json` trước (`facebook_file` / `tiktok_file`) rồi mới mò theo mẫu
 tên: `find_video_full` — `facebook.mp4` → bản ghi → `[Full] ….mp4` → `facebook
 *.mp4` → `*_doc.mp4`; `find_video_ngan` — `tiktok.mp4` → bản ghi → `tiktok *.mp4`
@@ -418,6 +427,59 @@ trên web cùng một con số. (🌙 từng bị bỏ 26/10/2026, user cho quay
 Không port sang web: ô “⬆️ hiện cửa sổ khi tạo giọng” (web không có cửa sổ). Ô ⏻/🌙
 của GUI ghi ra `taogiong_pipeline.json`, còn ô ⏻/🌙 của web chỉ nhớ trong bộ nhớ
 server — trang web không ghi đè khoá `shutdown`/`sleep` của GUI.
+
+## Bốn nhóm truyện, bỏ số tập (15–16/12/2026)
+
+Kênh chỉ làm và chỉ xếp 4 danh sách phát (`YOUTUBE/danh_sach_phat.py`, hằng `NHOM`; Ngôn Tình Hiện
+Đại – Vườn Trường bỏ 16/12/2026).
+
+**🚦 Lọc từ đoạn 1** (`scripts/loc_the_loai.py`, ô "AI duyệt truyện" cạnh ô tải Bilibili,
+khoá `loc_the_loai`, mặc định bật): tải xong → nhận diện khúc đầu (~5 phút audio) → gửi tiêu đề
+tiếng Trung + đoạn đó hỏi AI. Thuộc nhóm → nhận diện nốt từ khúc 2 (MOSS dùng lại sổ khúc) rồi
+dịch. Ngoài nhóm → runner thoát mã **73**, hàng đợi sang tập sau, bảng hiện nhãn 🚫 (bấm nhãn =
+vẫn làm, rồi ⏩). AI không trả lời → mã 77, không ghi gì, ⏩ hỏi lại. Kết quả nằm ở
+`loc_the_loai.json` trong thư mục tập.
+
+**🚦 Trang Duyệt truyện** (`/duyettruyen`, 16/12/2026; `scripts/duyet_truyen.py` + `static/duyettruyen.js`):
+cùng câu hỏi lọc, AI còn tóm tắt truyện (ai bị hại, kẻ xấu, lật ngược, kết cục) và chấm 0–10 theo
+**phong cách kênh**. Duyệt = thuộc nhóm VÀ đủ điểm tối thiểu (mặc định 6);
+ngoài nhóm thì phải từ 8 điểm (`DIEM_NGOAI_NHOM`, 17/12/2026) và không xếp vào danh sách phát nào. Trang hiện cả truyện được
+duyệt lẫn bị bỏ kèm lý do; ▶ Vẫn làm / 🚫 Bỏ chỉ đánh dấu cho ⏩, hơn ý AI. 👍/👎 + ghi chú và ô "Muốn
+chỉnh gì?" → 💡 AI gợi ý viết lại phong cách; 🧪 Chấm thử chấm lại N truyện mới nhất theo nội dung
+đang ghi (chưa lưu); 💾 Lưu mới áp cho truyện hỏi AI sau đó, bản cũ giữ 20 bản. File (gitignore):
+`duyet_truyen.json`, `duyet_truyen_danhgia.json`, `duyet_truyen_thu.json`.
+
+**Số tập chỉ là mã nội bộ** (thư mục, manifest, hàng đợi, tên file thumbnail), luôn cấp số kế
+tiếp, không lấy lại số thiếu. Tiêu đề, mô tả, tag, thumbnail, Short, TikTok, Facebook không ghi số
+— một cờ duy nhất `HIEN_SO_TAP` ở `YOUTUBE/dien_tieu_de_thumbnail.py`.
+
+**Nhãn trạng thái ở bảng tập** (17/12/2026, `JobRunner.viec_tap`): hiện ở cột bước đầu tiên còn
+thiếu: ▶ đang chạy (kèm % nếu có); đã xếp hàng = ⏳ chờ; bạn bấm Vẫn làm mà chưa xếp hàng = ✋ duyệt. Hàng đợi chỉ
+nằm trong RAM: đóng web là mất, mở lại phải bấm ▶ Chạy các tập đã nạp.
+
+**Đủ tốc độ** (17/12/2026, `scripts/du_toc.py`): Windows hay hạ tốc việc chạy ngầm làm nhận diện chậm
+gấp đôi; hàng đợi nay khoá đủ tốc cho bước đang chạy và mọi tiến trình con của nó.
+
+**Nghe tiếp chỗ dở** (17/12/2026): MOSS ghi từng khúc xong vào `nhan_dien_do.json` trong thư mục tập; tắt web
+giữa chừng rồi ▶ lại thì nghe tiếp từ khúc dở, xong cả bài thì file tự xoá. Truyện bị lọc cũng giữ file
+này nên bấm Vẫn làm là nghe tiếp từ khúc 2.
+
+## 🧹 Xoá rác / 🗑 Xoá hết ở bảng tập (17/12/2026)
+
+- **🧹 Xoá rác** (`/tap/xoa-rac`, `scripts/xoa_rac_tap.py`): tập đã dựng xong chỉ giữ video thành phẩm (video
+  dài ngang + dọc, Short, TikTok) và vài sổ `.json` nhỏ (biên nhận đăng, duyệt truyện); còn lại vào
+  Thùng rác. Tập chưa đăng xong giữ thêm SEO + thumbnail. Tập chưa dựng xong video: không đụng.
+- `da_xoa_rac.json` trong thư mục tập = đã dọn: bảng tập và ⏩ coi mọi bước dựng là xong, không làm lại từ
+  đầu. Khôi phục `tiengTrung.docx` thì đánh dấu hết hiệu lực.
+- **🗑 Xoá hết**: cả thư mục tập, gồm thành phẩm lẫn rác.
+
+## 🧹 Dọn video ít view (16/12/2026)
+
+Trang `/donvideo` (`YOUTUBE/video_it_view.py`): quét kênh tìm video dài công khai đăng ≥ 30 ngày,
+dưới 20 view (xóa luôn Short cùng tên truyện, Short bao nhiêu view cũng vậy) và Short dưới 500
+view (chỉ xóa Short, giữ video dài). Ba số chỉnh được. Chỉ xóa dòng đã tick, có hỏi lại;
+trước khi xóa kiểm lại số view. Short trùng tên mà không rõ của video nào thì giữ. Xóa trên
+YouTube không khôi phục được; chữ của video đã xóa lưu ở `YOUTUBE/video_da_xoa.jsonl`.
 
 ## Cấu trúc
 

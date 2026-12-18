@@ -21,3 +21,10 @@
   <input type="number" name="toi_da_phut" min="0" max="2000" step="5" style="width:5.5em"
          value="{{ pipe.get('toi_da_phut', 120) }}"> phút
 </label>
+{# 15/12/2026 (user: chỉ làm các nhóm truyện của kênh; 16/12 còn 4 nhóm): ô ẩn co_loc_the_loai để server phân biệt "bỏ tick"
+   với "form không có ô này" (_nho_bili_quality). Khoá loc_the_loai, mặc định bật. #}
+<label class="chk"
+       title="Nghe đoạn đầu mỗi video (~5 phút) rồi hỏi AI: truyện có thuộc 4 nhóm của kênh không và hợp phong cách mấy điểm. Đạt thì làm tiếp (ngoài 4 nhóm thì phải từ 8 điểm), không đạt thì dừng tập đó, sang kịch bản sau (bảng hiện 🚫). Xem lý do và chỉnh phong cách ở trang 🚦 Duyệt truyện. Bỏ tick = làm mọi truyện.">
+  <input type="hidden" name="co_loc_the_loai" value="1">
+  <input type="checkbox" name="loc_the_loai" value="1" {{ 'checked' if pipe.get('loc_the_loai', True) }}>
+  🚦 AI duyệt truyện</label>

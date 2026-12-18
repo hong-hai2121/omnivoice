@@ -204,7 +204,7 @@ class FileVaNoiDungTest(unittest.TestCase):
         self.assertEqual(plan["short_at"], datetime(2026, 10, 30, 19, 0))
         self.assertEqual(plan["visibility"], "SCHEDULE")
         self.assertEqual(plan["thumbnail"].name, "thumbnail156.png")
-        self.assertEqual(plan["short_title"], BLOCKS["title_tiktok"] + " #Shorts")
+        self.assertEqual(plan["short_title"], BLOCKS["title"])   # 18/12/2026: trùng video dài
         self.assertEqual(plan["tags"], ["mimi audio số 156", "truyện audio", "truyện đêm khuya"])
         self.assertIn("[youtube] YOUTUBE.mp4 → 30/10/2026 18:00", dt.mo_ta_ke_hoach(plan, "youtube"))
         # tiêu đề quá dài → bỏ qua

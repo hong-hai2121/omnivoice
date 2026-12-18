@@ -71,7 +71,7 @@ for _p in (str(_HERE), str(_MYVOICE_SCRIPTS)):
 
 import hieuung_giong as hu            # noqa: E402
 
-OUTPUT_DIR = _HERE / "output"
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 MAU_DIR = _HERE / "voice" / "_nghe_thu" / "caidat"
 MAU_WAV = "mau_goc.wav"
 MAU_JSON = "mau_goc.json"

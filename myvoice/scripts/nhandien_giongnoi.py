@@ -67,6 +67,20 @@ def _find_local_model(model_name):
     return None
 
 # Phần mở rộng được coi là audio sẵn (không cần trích xuất lại)
+# 14/12/2026 (user: "đổi mặc định moss thay thế nhận diện giọng nói ở myvoice nữa"):
+# MOSS-Transcribe-Diarize 0.9B là model nhận diện tiếng Trung MẶC ĐỊNH, như bước ① myvideo
+# từ 13/12/2026. Mã + model chỉ có MỘT bản ở myvideo/moss0.9b/ (dùng lại, không tải thêm
+# 1,8 GB) — chạy thành TIẾN TRÌNH RIÊNG (moss_words.py) nên xong là trả VRAM. Bản thử 3
+# phút: chấm câu đủ cả bài, sai 1 chữ so với 8–9 của Whisper large-v3 (moss0.9b/SO_SANH.md).
+# Tên model Whisper (tiny…large-v3) vẫn chọn được ở mọi ô Model.
+MOSS = "moss"
+MOSS_SCRIPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__)))), "myvideo", "moss0.9b", "moss_words.py")
+MODEL_MAC_DINH = MOSS
+# Thứ tự hiện trong các ô chọn Model (web + GUI): MOSS trước, rồi Whisper lớn → nhỏ.
+MODELS = [MOSS, "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"]
+_HET_CAU_MOSS = "。！？!?…"
+
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
 
 # Tham số cố định cho faster-whisper khi nhận diện TIẾNG TRUNG.
@@ -308,9 +322,114 @@ def _repair_looped_segments(model, audio_path, records, suspects):
     return n_fixed
 
 
-def transcribe_chinese(media_path, model_name="medium", batch_size=8,
+def _moss_van_ban(segs):
+    """Đoạn MOSS → văn bản liền. MOSS không chấm cuối lượt nói → thêm 。 cho split_sentences /
+    split_into_chunks còn cắt được câu (thiếu nó cả bài thành một câu dài)."""
+    out = []
+    for s in segs:
+        t = str(s.get("text", "")).strip()
+        if not t:
+            continue
+        if t[-1] not in _HET_CAU_MOSS:
+            t = t.rstrip("，,；;：:") + "。"
+        out.append(t)
+    return out
+
+
+class DungSauDoanDau(Exception):
+    """kiem_doan_dau (transcribe_chinese) trả False: chỉ nhận diện đoạn đầu rồi thôi."""
+
+
+# Whisper: nghe chừng này giây audio (bằng một KHÚC của MOSS) thì hỏi kiem_doan_dau.
+DOAN_DAU_GIAY = 300
+
+
+def transcribe_moss(audio_path, on_segment=None, on_progress=None, partial_path=None,
+                    so_khuc=None, chi_khuc=0):
+    """Nhận diện bằng MOSS 0.9B qua myvideo/moss0.9b/moss_words.py (tiến trình riêng).
+    Tiến độ báo theo KHÚC (~5 phút audio một khúc); câu chỉ có sau khi xong cả bài.
+    Có partial_path thì sổ khúc nằm cạnh nó (<…>.moss_khuc.json): dừng giữa chừng, lần sau
+    nghe tiếp từ khúc dở; không có thì sổ nằm trong thư mục tạm (không chạy tiếp được).
+    so_khuc: chỉ định thẳng file sổ. chi_khuc=N: chỉ nghe N khúc đầu, giữ sổ để lượt gọi sau
+    (cùng so_khuc) nối tiếp — chữ trả về có thể rỗng (khúc đầu toàn nhạc)."""
+    import json
+    import re
+    import tempfile
+    if not os.path.isfile(MOSS_SCRIPT):
+        print(f"❌ Không thấy MOSS: {MOSS_SCRIPT} — chọn model Whisper hoặc chép lại myvideo/moss0.9b.")
+        return None
+    tam = tempfile.mkdtemp(prefix="moss_myvoice_")
+    out = os.path.join(tam, "w.json")
+    print("📝 Đang nhận diện giọng nói tiếng Trung bằng MOSS-Transcribe-Diarize 0.9B...")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    lenh = [sys.executable, "-u", MOSS_SCRIPT, audio_path, out, "--lang", "zh"]
+    so_khuc = so_khuc or _so_khuc_moss(partial_path)
+    if so_khuc:
+        lenh += ["--so-khuc", so_khuc]
+    if chi_khuc:
+        lenh += ["--chi-khuc", str(int(chi_khuc))]
+    p = subprocess.Popen(lenh,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                         encoding="utf-8", errors="replace")
+    for line in p.stdout:
+        line = line.rstrip()
+        if not line or "warn" in line.lower() or "Loading weights" in line:
+            continue
+        print(line, flush=True)
+        m = re.search(r"khúc (\d+)/(\d+)|Sổ khúc MOSS: (\d+)/(\d+)", line)
+        if m and on_progress:
+            k, n = (int(x) for x in m.groups() if x)
+            on_progress(min(k / n, 0.99))
+    p.wait()
+    seg_path = os.path.join(tam, "w_moss_segments.json")
+    if p.returncode != 0 or not os.path.isfile(seg_path):
+        print(f"❌ MOSS nhận diện lỗi (mã {p.returncode}).")
+        shutil.rmtree(tam, ignore_errors=True)
+        return None
+    with open(seg_path, encoding="utf-8") as f:
+        cau = _moss_van_ban(json.load(f))
+    shutil.rmtree(tam, ignore_errors=True)
+    if chi_khuc:
+        return "".join(cau).strip()
+    if partial_path:
+        with open(partial_path, "w", encoding="utf-8") as pf:
+            pf.write("".join(cau))
+    for i, c in enumerate(cau, 1):
+        if on_segment:
+            on_segment(c, i / max(len(cau), 1))
+    return "".join(cau).strip()
+
+
+# Sổ khúc MOSS đặt trong thư mục tập (17/12/2026): tắt web / dừng giữa chừng thì lượt sau nghe tiếp từ
+# khúc dở. Nhận diện xong cả bài thì moss_words.py tự xoá. Truyện bị lọc sau đoạn 1 cũng giữ sổ: bấm
+# "Vẫn làm" là nghe tiếp từ khúc 2.
+TEN_SO_DO = "nhan_dien_do.json"
+
+
+def _so_khuc_moss(partial_path):
+    return os.path.splitext(partial_path)[0] + ".moss_khuc.json" if partial_path else None
+
+
+def _moss_hai_chang(audio_path, kiem_doan_dau, partial_path=None, so_khuc=None, **kw):
+    """MOSS: nghe khúc 1 → hỏi kiem_doan_dau → nghe nốt từ khúc 2 (nhờ sổ khúc)."""
+    import tempfile
+    tam = tempfile.mkdtemp(prefix="moss_doandau_")
+    so = so_khuc or _so_khuc_moss(partial_path) or os.path.join(tam, "khuc.json")
+    try:
+        print("✂ Nhận diện ĐOẠN 1 trước để lọc thể loại...")
+        dau = transcribe_moss(audio_path, so_khuc=so, chi_khuc=1)
+        if dau is None:
+            return None
+        if not kiem_doan_dau(dau):
+            raise DungSauDoanDau
+        return transcribe_moss(audio_path, partial_path=partial_path, so_khuc=so, **kw)
+    finally:
+        shutil.rmtree(tam, ignore_errors=True)
+
+
+def transcribe_chinese(media_path, model_name=MODEL_MAC_DINH, batch_size=8,
                        use_batched=True, on_segment=None, on_progress=None,
-                       partial_path=None, speed=0.7):
+                       partial_path=None, speed=0.7, kiem_doan_dau=None, so_khuc=None):
     """Nhận diện 1 file audio/video thành văn bản tiếng Trung.
 
     Cải tiến: chạy MỘT lần cho cả file rồi đọc từng câu (segment) theo kiểu stream —
@@ -322,6 +441,10 @@ def transcribe_chinese(media_path, model_name="medium", batch_size=8,
     speed:                      tốc độ phát audio khi nhận diện (1.0 = gốc, 0.7 = chậm lại
                                 để bắt chữ tốt hơn với giọng đọc nhanh). Văn bản không đổi,
                                 chỉ thay đổi tốc độ → độ chính xác.
+    kiem_doan_dau(text) -> bool: gọi MỘT lần khi xong đoạn đầu (~5 phút audio); False → ném
+                                DungSauDoanDau, không nhận diện phần còn lại (lọc thể loại).
+    so_khuc:                    file sổ khúc MOSS để lượt sau nghe tiếp chỗ dở (TEN_SO_DO trong thư
+                                mục tập). Whisper không dùng.
     """
     if not os.path.isfile(media_path):
         print(f"❌ Không tìm thấy file: {media_path}")
@@ -342,6 +465,30 @@ def transcribe_chinese(media_path, model_name="medium", batch_size=8,
         if not extract_audio(media_path, temp_wav, tempo=speed):
             return None
         audio_path = temp_wav
+
+    if model_name == MOSS:
+        try:
+            kw = dict(on_segment=on_segment, on_progress=on_progress, partial_path=partial_path)
+            if so_khuc:
+                kw["so_khuc"] = str(so_khuc)
+            transcript = (_moss_hai_chang(audio_path, kiem_doan_dau, **kw) if kiem_doan_dau
+                          else transcribe_moss(audio_path, **kw))
+        finally:
+            if temp_wav and os.path.exists(temp_wav):
+                try:
+                    os.remove(temp_wav)
+                except Exception:
+                    pass
+        if transcript is None:
+            return None
+        if on_progress:
+            on_progress(1.0)
+        if partial_path and os.path.exists(partial_path):
+            try:
+                os.remove(partial_path)
+            except Exception:
+                pass
+        return transcript
 
     model, batched, device = get_model(model_name, use_batched=use_batched)
 
@@ -375,6 +522,13 @@ def transcribe_chinese(media_path, model_name="medium", batch_size=8,
                 on_segment(piece, frac)
             if on_progress and frac is not None:
                 on_progress(frac)
+            if kiem_doan_dau and seg.end >= DOAN_DAU_GIAY:
+                hoi, kiem_doan_dau = kiem_doan_dau, None
+                if not hoi("".join(r[2] for r in records)):
+                    raise DungSauDoanDau
+        if kiem_doan_dau and records:          # audio ngắn hơn một đoạn
+            if not kiem_doan_dau("".join(r[2] for r in records)):
+                raise DungSauDoanDau
 
         # Batched không có temperature fallback -> vá lại ở đây (xem _TRANSCRIBE_OPTS).
         # Bản thường đã tự lùi nhiệt độ rồi, chạy lại y hệt cũng vô ích nên bỏ qua.
@@ -529,12 +683,13 @@ def main():
         return
 
     parser = argparse.ArgumentParser(
-        description="Nhận diện audio tiếng Trung bằng faster-whisper."
+        description="Nhận diện audio tiếng Trung bằng MOSS 0.9B (mặc định) hoặc faster-whisper."
     )
     parser.add_argument("media", help="Đường dẫn file audio hoặc video cần nhận diện.")
     parser.add_argument(
-        "--model", default="medium",
-        help="Tên model whisper: tiny/base/small/medium/large-v3-turbo/large-v3 (mặc định: medium).",
+        "--model", default=MODEL_MAC_DINH,
+        help="moss = MOSS-Transcribe-Diarize 0.9B (mặc định từ 14/12/2026) hoặc model whisper: "
+             "tiny/base/small/medium/large-v3-turbo/large-v3.",
     )
     parser.add_argument(
         "--out", default=None,

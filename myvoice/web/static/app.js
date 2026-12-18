@@ -37,7 +37,7 @@
   const sourceForm = document.querySelector('form[action="/kichban/chay"]');
   if (!batch || !sourceForm) return;
   batch.addEventListener('formdata', (e) => {
-    for (const name of ['sources', 'episode', 'epsrc', 'model', 'speed', 'bili_quality']) {
+    for (const name of ['sources', 'model', 'speed', 'bili_quality']) {
       const field = sourceForm.elements.namedItem(name);
       if (field) e.formData.set(name, field.value);
     }
@@ -1103,6 +1103,34 @@ window.xemTruocThumb = function () {
     }
   }
 
+  // 🧹 Xoá rác: hỏi server trước xem dọn được tập nào, bao nhiêu GB, rồi mới xác nhận.
+  async function xoaRac(nut) {
+    let d;
+    nut.disabled = true;
+    try {
+      const r = await fetch('/api/tap/xoa-rac', { credentials: 'same-origin' });
+      if (!r.ok) throw new Error(r.status);
+      d = await r.json();
+    } catch (_) {
+      window.mvToast(['⛔ Không xem được rác — server còn chạy không?']);
+      return;
+    } finally {
+      nut.disabled = false;
+    }
+    const bo = d.bo.length ? `\nKhông đụng ${d.bo.length} tập chưa dựng xong video.` : '';
+    if (d.ly_do || !d.tap.length) {
+      window.mvToast([d.ly_do ? '⚠️ ' + d.ly_do : '🧹 Không có rác để xoá.' + bo]);
+      return;
+    }
+    const cho = d.con_dang.length
+      ? `\nTập ${d.con_dang.join(', ')} chưa đăng xong: giữ thêm SEO + thumbnail để còn đăng.` : '';
+    if (!confirm(`Xoá rác ${d.tap.length} tập (${d.gb} GB) vào Thùng rác?\n`
+                 + `Giữ lại ${d.giu} video: video dài, Short, TikTok.\n`
+                 + 'Kịch bản, bản dịch, giọng, file tạm sẽ xoá, không dựng lại video được nữa '
+                 + '(trừ khi khôi phục từ Thùng rác).' + cho + bo)) return;
+    goiXoa('/tap/xoa-rac', new FormData(), nut);
+  }
+
   document.addEventListener('click', (e) => {
     const mot = e.target.closest('.nut-xoa-tap');
     if (mot) {
@@ -1121,9 +1149,19 @@ window.xemTruocThumb = function () {
       goiXoa('/tap/xoa', fd, mot);
       return;
     }
+    const van = e.target.closest('.nut-vanlam');     // nhãn 🚫: vẫn làm tập AI xếp ngoài nhóm
+    if (van) {
+      const fd = new FormData();
+      fd.append('tap', van.dataset.tap || '');
+      goiXoa('/tap/vanlam', fd, van);
+      return;
+    }
+    const rac = e.target.closest('#nut-xoa-rac');
+    if (rac) { xoaRac(rac); return; }
     const het = e.target.closest('#nut-xoa-tatca');
     if (het) {
       if (!confirm('Đưa TẤT CẢ thư mục tập trong kịch_bản/ vào Thùng rác?\n'
+                   + 'Xoá cả video thành phẩm lẫn rác. Muốn giữ video thì dùng 🧹 Xoá rác.\n'
                    + '(khôi phục được từ Thùng rác Windows — file rời trong kịch_bản/ '
                    + 'và output/ không bị đụng)')) return;
       goiXoa('/tap/xoa-tatca', new FormData(), het);

@@ -1048,7 +1048,7 @@ def main():
                              "178 = dải vuông 1080×1080 (như bản dọc myvoice).")
     parser.add_argument("--cta", default="", metavar="CHỮ",
                         help="chữ DƯỚI dải video (chỉ khung dọc): 'dòng đậm / dòng nhỏ' ngăn bằng "
-                             "' / ', vd 'YTB @HaiCauVietSubx / Link full ở bình luận' (rỗng = không vẽ).")
+                             "' / ', vd 'YTB @HaiSubx / Link full ở bình luận' (rỗng = không vẽ).")
     # --kenh: cờ của bản steps.py trung gian chiều 05/12/2026 (server chưa khởi động lại
     # vẫn gửi) — nhận rồi bỏ qua, kẻo bước dựng bản dọc đổ vì "unrecognized arguments".
     parser.add_argument("--kenh", default="", help=argparse.SUPPRESS)

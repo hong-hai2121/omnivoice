@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Màu NHẤN MẠNH trong tiêu đề thumbnail (09/12/2026 — user: "tiêu đề chữ tôi muốn sửa lại
 là nó đổi màu chữ kiểu nhấn mạnh"). Kiểm parse dấu tay *từ* / [cụm], luật tự chọn (từ có
-chữ số + dòng cuối), và vẽ thật ra ảnh nhỏ: có pixel màu cam đỏ lẫn đỏ rượu. Không mạng."""
+chữ số + dòng cuối), và vẽ thật ra ảnh nhỏ: có pixel màu nhấn lẫn màu lõi. Không mạng."""
 import sys
 import unittest
 from pathlib import Path

@@ -28,6 +28,12 @@ trong taogiong_pipeline.json); server mở lại thì khoi_phuc() bật y như l
 tự bỏ tick trong RAM nhưng KHÔNG đổi lựa chọn đã nhớ — mẻ đêm sau vẫn tắt/ngủ như đã
 chọn. Vẫn phải THẤY BẬN rồi mới đếm, nên mở server mà không chạy gì thì không tắt/ngủ.
 Đêm 08/11/2026: mẻ 2 chạy lúc 01:21 quên tick ⏻, card chết lúc 02:17 mà máy nằm cả đêm.
+
+⏬ CHỈ TẢI KHÔNG TẮT MÁY (13/12/2026 — đêm 13/12 bấm ⏬ Nạp link & tải hết, 13 tập tải xong lúc
+02:12 rồi máy tắt): việc enqueue(tat_may=False) vẫn tính là BẬN (không đếm ngược giữa đợt) nhưng
+không làm "từng thấy bận". Khi việc còn lại CHỈ là loại đó thì xoá luôn dấu "từng thấy bận" của
+mẻ trước — lượt bấm sau cùng quyết định: ▶ xong rồi bấm ⏬ thì không tắt; ⏬ rồi bấm ▶ thì ▶
+xong mới tắt. Chỉ ▶ Chạy các tập đã nạp / ⏩ Nạp file máy & chạy ngay (và việc đăng) mới tắt.
 """
 
 from __future__ import annotations
@@ -79,6 +85,7 @@ class PowerWhenDone:
         self._due = 0.0            # 0 = chưa đếm ngược (mốc time.monotonic)
         self._warn_due = False     # vừa bắt đầu đếm → soát tập chưa đăng (ngoài lock)
         self._giu_vi_loi = False   # đã báo "hàng đợi dừng vì lỗi → không tắt" chưa
+        self._bao_chi_tai = False  # đã báo "đợt ⏬ chỉ tải → không tắt" chưa
         self._lock = threading.Lock()
         threading.Thread(target=self._watch, daemon=True).start()
 
@@ -207,7 +214,17 @@ class PowerWhenDone:
             # Facebook phải có mặt: đang tải video lên Page mà tắt máy là hỏng.
             if (runner.heavy_busy() or upload_runner.heavy_busy()
                     or fb_runner.heavy_busy()):
-                self._saw_busy = True
+                if (runner.heavy_busy(chi_tat_may=True) or upload_runner.heavy_busy()
+                        or fb_runner.heavy_busy()):
+                    self._saw_busy = True
+                    self._bao_chi_tai = False
+                else:
+                    # Chỉ còn việc ⏬ chỉ tải (tat_may=False): xong đợt này KHÔNG tắt/ngủ.
+                    self._saw_busy = False
+                    if not self._bao_chi_tai:
+                        self._bao_chi_tai = True
+                        log(f"{ICON[mode]} Đang ⏬ chỉ tải — tải xong máy KHÔNG {LABEL[mode]}. Chỉ "
+                            f"▶ Chạy các tập đã nạp / ⏩ Nạp file máy & chạy ngay xong mới {LABEL[mode]}.")
                 if self._due:               # việc mới chen vào giữa lúc đếm ngược
                     self._due = 0.0
                     self._warn_due = False

@@ -31,9 +31,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]              # …/OmniVoice
 VENV_PY = ROOT / "venv" / "Scripts" / "python.exe"
-OUTPUT_DIR = ROOT / "myvideo" / "output"
 if str(ROOT / "myvideo") not in sys.path:
     sys.path.insert(0, str(ROOT / "myvideo"))
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 import doan  # noqa: E402  (video_xong: thành phẩm nằm DONE/, 05/12/2026)
 FONT_TITLE = ROOT / "myvoice" / "YOUTUBE" / "fonts" / "Merriweather.ttf"
 

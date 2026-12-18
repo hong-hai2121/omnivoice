@@ -83,8 +83,7 @@ class HomeTests(unittest.TestCase):
                        'value="doc"'],
             "gn-tiktok": ['name="make_tiktok"', 'name="make_short"', 'name="tiktok_no_effect"', 'name="tiktok_caption"',
                           'name="tiktok_percent"', 'name="tiktok_speed"', 'name="tiktok_caption_pos"', 'value="tiktok"'],
-            "thumb": ['name="episode"', 'name="photo"', 'name="tiktok_episode"', 'name="epsrc"',
-                      'name="title"', 'name="doc"', 'formaction="/thumbnail/luu"'],
+            "thumb": ['name="episode"', 'name="photo"', 'name="title"', 'name="doc"', 'formaction="/thumbnail/luu"'],
             "youtube": ['name="upload"', 'name="upload_backend"', 'name="category_id"', 'name="privacy"',
                         'name="made_for_kids"', 'name="contains_ai"', 'formaction="/dangyoutube/chay"',
                         'formaction="/dangyoutube/dangnhap"'],
@@ -97,6 +96,11 @@ class HomeTests(unittest.TestCase):
             for o in ds:
                 self.assertIn(o, khoi, f"{k}: thiếu {o}")
         self.assertNotIn('name="ngang_source"', _khoi(self.html, "gn-caidat"))
+        # 15/12/2026: bỏ làm bù tập thiếu + số tập trên video.
+        for bo in ('name="epsrc"', 'name="tiktok_episode"', 'name="episode_manual"', "làm bù"):
+            self.assertNotIn(bo, self.html)
+        self.assertIn('name="loc_the_loai"', self.html)
+        self.assertIn('name="co_loc_the_loai"', self.html)
 
     def test_hang_giong_noi_nam_trong_voiceform(self):
         i = self.html.index('<form id="voiceform"')

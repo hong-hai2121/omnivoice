@@ -25,8 +25,6 @@ class TranslateSourcesTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.rows = self.mock(core, "episode_rows", return_value=[])
-        self.plan = self.mock(core, "plan_episodes", side_effect=lambda lines, *a, **k:
-                              [""] * len(lines))
         self.remember = self.mock(core, "remember_sources")
         self.drop = self.mock(core, "drop_from_src_draft")
         self.mock(core, "load_pipeline", return_value={"model": "small", "speed": "0.8"})
@@ -89,7 +87,6 @@ class TranslateSourcesTests(unittest.TestCase):
         self.run_button(sources="new-source.mp3", selected=[127])
         self.assertEqual(self.queue.call_count, 1)
         self.assert_chain(["translate", "input", "seo"], source="source-127")
-        self.plan.assert_not_called()
         self.drop.assert_not_called()
 
     def test_unknown_selection_does_not_run_sources_or_other_episodes(self):
@@ -118,14 +115,12 @@ class TranslateSourcesTests(unittest.TestCase):
         for step in steps:
             self.assertNotIn("--episode", step.argv)
 
-    def test_source_episode_numbering_is_shared_with_script_route(self):
-        self.plan.side_effect = None
-        self.plan.return_value = ["150", "151"]
-        self.run_button(sources="one.mp3\ntwo.mp3", episode="150", epsrc="manual")
-        self.plan.assert_called_once_with(["one.mp3", "two.mp3"], "150", mode="manual")
-        for i, number in enumerate(("150", "151")):
+    def test_old_gap_filling_fields_are_ignored(self):
+        """15/12/2026: no gap filling — a stale page still posting epsrc/episode changes nothing."""
+        self.run_button(sources="one.mp3\ntwo.mp3", episode="150", epsrc="auto")
+        for i in range(2):
             for step in self.queued_steps(i):
-                self.assertEqual(step.argv[step.argv.index("--episode") + 1], number)
+                self.assertNotIn("--episode", step.argv)
 
     def test_failed_build_keeps_sources_that_were_not_queued(self):
         original = server.steps_mod.build_steps
@@ -145,7 +140,6 @@ class TranslateSourcesTests(unittest.TestCase):
         self.rows.return_value = [episode(127, thumbnail=False)]
         self.run_button(sources="new-source.mp3", action="thumbnail")
         self.assert_chain(["thumbnail"], source="source-127")
-        self.plan.assert_not_called()
         self.drop.assert_not_called()
 
 

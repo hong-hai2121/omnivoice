@@ -241,6 +241,18 @@ def giong_clone(voice_path: Path) -> Giong:
 # riêng); đây là script dòng lệnh nên đẩy thẳng ra stdout để trang web myvideo
 # thấy đủ (nạp prompt, cân mức, chuẩn độ to…).
 import logging  # noqa: E402
+
+
+def ghi_wav(path, data, sr, **kw):
+    """Ghi wav qua file tạm (<tên>.tmp.wav) rồi đổi tên. 14/12/2026: ghi thẳng mà bị dừng/
+    tắt máy đúng lúc ghi thì còn lại 0001.wav cụt — lần ⏩ sau thấy "đã có" nên dùng luôn
+    (câu câm/rè). Đọc lại câu lỗi mà hỏng giữa chừng thì bản cũ vẫn nguyên.
+    Tên tạm không khớp mẫu [0-9][0-9][0-9][0-9].wav nên không bị đếm là câu đã đọc."""
+    import soundfile as _sf
+    path = Path(path)
+    tmp = path.with_name(path.stem + ".tmp.wav")
+    _sf.write(str(tmp), data, sr, **kw)
+    os.replace(tmp, path)
 if __name__ == "__main__":
     # Chỉ khi chạy lệnh: web myvideo import module này (🎧 nghe thử dùng hau_ky_audio) thì
     # không được giành lại cấu hình log của tiến trình server.
@@ -348,7 +360,7 @@ def generate_all(cues, giong, tts_dir, redo=False, sang=0):
         # 06/12/2026: in % để bảng web (cột ⏱ / ô ③) thấy bước ③ đã tới câu nào.
         print(f"  ⏳ {n / len(todo) * 100:5.1f}%  [{n}/{len(todo)}] câu {i + 1}: {text[:50]!r}")
         try:
-            sf.write(str(f), giong.doc(model, text, sang), sr)
+            ghi_wav(f, giong.doc(model, text, sang), sr)
         except Exception as e:
             print(f"  ⚠️ Câu {i + 1} lỗi TTS: {e} — bỏ qua.")
             files[i] = None
@@ -401,7 +413,7 @@ def kiemtra_spike(cues, files, model, sr, giong, sang=0):
     for i, spikes in bad:
         print(f"  câu {i + 1}: spike tại {spikes[:3]}s → đọc lại")
         try:
-            sf.write(str(files[i]), giong.doc(model, texts[i], sang), sr)
+            ghi_wav(files[i], giong.doc(model, texts[i], sang), sr)
         except Exception as e:
             print(f"  ⚠️ Câu {i + 1} lỗi khi đọc lại: {e}")
     # Không quét lại vòng nữa — như myvoice: bản re-roll hiếm khi dính tiếp,
@@ -462,7 +474,7 @@ def kiemtra_va_docla(cues, files, tts_dir, giong, sang=0):
             giong.prompt(model, sang)
             for i in sorted(bad):
                 try:
-                    sf.write(str(files[i]), giong.doc(model, texts[i], sang, dur_scale=scale), sr)
+                    ghi_wav(files[i], giong.doc(model, texts[i], sang, dur_scale=scale), sr)
                     # Như myvoice: bản đọc lại dính spike thì chỉ CẢNH BÁO để
                     # nghe tay — lượt quét ASR kế tiếp vẫn soi lại câu này.
                     spikes = detect_spike(Path(files[i]), sr_spike or sr)
@@ -731,7 +743,7 @@ def mix_audio(segments, out_wav, timeline_end):
         end = min(o + len(data), len(canvas))
         canvas[o:end] += data[:end - o]
     np.clip(canvas, -1.0, 1.0, out=canvas)
-    sf.write(str(out_wav), canvas, sr, subtype="PCM_16")
+    ghi_wav(out_wav, canvas, sr, subtype="PCM_16")
     return out_wav
 
 

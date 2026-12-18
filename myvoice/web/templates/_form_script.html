@@ -60,10 +60,10 @@
     {% endif %}
     <div class="grid">
       <label class="field">
-        <span>Model nhận diện</span>
+        <span title="MOSS 0.9B mặc định từ 14/12/2026 (chấm câu chuẩn, ít sai chữ hơn Whisper); Whisper vẫn chọn được">Model nhận diện</span>
         <select name="model">
-          {% for m in ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"] %}
-            <option value="{{ m }}" {{ 'selected' if pipe.model == m }}>{{ m }}</option>
+          {% for m in ["moss", "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"] %}
+            <option value="{{ m }}" {{ 'selected' if pipe.model == m }}>{{ "🆕 MOSS 0.9B" if m == "moss" else "Whisper " ~ m }}</option>
           {% endfor %}
         </select>
       </label>
@@ -77,18 +77,6 @@
       </label>
       {% include "_bili_quality.html" %}
     </div>
-    <label class="field">
-      <span>Số tập bắt đầu (làm bù)</span>
-      <input id="firstepisode" name="episode" value="" inputmode="numeric" data-khongluu
-             placeholder="để trống = tự cấp số kế tiếp">
-    </label>
-    {# Chế độ đánh số do radio ở khối Thumbnail quyết định; JS chép giá trị sang đây
-       vì đó là form khác. Thiếu ô này thì chọn "tự lấy tập còn thiếu" sẽ không có
-       tác dụng lúc bấm chạy. #}
-    <input type="hidden" name="epsrc" id="epmode" value="{{ epsrc | default('manual') }}">
-    <p class="hint" id="planhint">Link đầu mang số này, các link sau lấy tiếp những
-       số kênh còn thiếu; hết danh sách thì tự cấp số mới. Chọn chế độ đánh số ở
-       khối Thumbnail bên dưới.</p>
     <div class="chks">
       <label class="chk"><input type="checkbox" name="force"> Làm lại cả bước đã có kết quả</label>
     </div>

@@ -33,6 +33,8 @@ for _p in (str(REPO_ROOT), str(SCRIPTS_DIR), str(YOUTUBE_DIR), str(TRINHDUYET_DI
         sys.path.insert(0, _p)
 
 import amain_taogiong_gui as gui   # noqa: E402  (phải sau khi vá sys.path)
+import xoa_rac_tap  # noqa: E402
+import loc_the_loai               # noqa: E402  🚦 lọc 4 nhóm thể loại từ đoạn 1 (15/12/2026)
 import video_chinhtruoc as vct     # noqa: E402  🎛 chỉnh trước video nguồn theo tập (08/12/2026)
 
 # ── Re-export các hằng dùng nhiều, để phần web không phải gọi gui.X khắp nơi ─
@@ -58,10 +60,9 @@ WEB_SETTINGS_FILE = WEB_DIR / "web_settings.json"
 # 11/11/2026: "vieneu" = phương án tạo giọng thứ 2 (VieNeu-TTS giọng dựng sẵn, chạy CPU trong
 # phần mềm — scripts/taogiong_vieneu.py); vieneu_voice = 1 trong gui.vn.GIONG_DUNG_SAN.
 WEB_DEFAULTS = dict(mode="clone", vieneu_voice="Ngọc Huyền", voice="", instruct="", input="", output="",
-                    # Tuỳ chọn khối Thumbnail: chế độ đánh số tập cho cả lần chạy
-                    # (auto = tự lấy tập kênh còn thiếu | manual = theo số tự nhập),
-                    # ảnh nền mặc định, và có làm thêm bản dọc không.
-                    epsrc="manual", thumb_photo="", thumb_doc=True,
+                    # Tuỳ chọn khối Thumbnail: ảnh nền mặc định, có làm thêm bản dọc không.
+                    # (Khoá "epsrc" cũ — chế độ làm bù số kênh thiếu — bỏ 15/12/2026.)
+                    thumb_photo="", thumb_doc=True,
                     # Link/đường dẫn đã chạy, mới nhất đứng đầu — ô Nguồn hiện
                     # thành nút bấm lại, khỏi phải đi tìm hay gõ lại.
                     src_history=[],
@@ -135,6 +136,12 @@ def save_options(data: dict) -> None:
 def load_pipeline() -> dict:
     """Cài đặt quy trình (model nhận diện, tốc độ, auto…) — CHUNG với GUI."""
     return gui.load_pipe_settings()
+
+
+def loc_the_loai_bat(pipe: dict | None = None) -> bool:
+    """Ô "Chỉ làm 4 nhóm truyện" (lọc thể loại từ đoạn 1 — scripts/loc_the_loai.py)."""
+    pipe = load_pipeline() if pipe is None else pipe
+    return bool(pipe.get("loc_the_loai", gui.PIPE_DEFAULTS["loc_the_loai"]))
 
 
 def save_pipeline(data: dict) -> None:
@@ -286,8 +293,10 @@ def drop_from_src_draft(done: list[str]) -> None:
 #     mọi bước và xếp chạy y như tập đang dở — không cần nhánh riêng cho link mới;
 #   • hàng đợi chỉ nằm trong RAM: tắt server/máy giữa chừng thì link đã nạp vẫn
 #     còn trong manifest, mở lại bấm ⏩ là chạy tiếp — không mất link;
-#   • số tập giữ nguyên qua các lần bấm (plan_episodes/_allocate_episode đều tra
+#   • số tập giữ nguyên qua các lần bấm (_allocate_episode của runner cũng tra
 #     manifest), dán lại link cũ cũng về đúng tập đó.
+# Số tập CHỈ là mã nội bộ, luôn cấp số kế tiếp sau số lớn nhất đã dùng (15/12/2026: bỏ cơ
+# chế lấy lại số kênh còn thiếu).
 # Runner ghi manifest sau mỗi bước (App._manifest_update) và XOÁ cờ pending khi đó;
 # thư mục tập có rồi thì dòng thật thay dòng ⏳. Tập 🗑 xoá thư mục (manifest giữ
 # để không cấp lại số) KHÔNG mang cờ này nên không bị ⏩ làm lại từ đầu.
@@ -305,23 +314,18 @@ def pending_entries() -> dict[str, dict]:
             if is_pending_entry(e) and str(e["episode"]).strip().zfill(2) not in have}
 
 
-def register_sources(lines: list[str], plan: list[str] | None = None
-                     ) -> list[tuple[str, str, bool]]:
+def register_sources(lines: list[str]) -> list[tuple[str, str, bool]]:
     """Nạp các nguồn vào manifest → [(nguồn, số tập, mới nạp?)].
 
-    plan: số tập định sẵn cho từng nguồn (plan_episodes — cùng độ dài lines, "" =
-    tự cấp). Nguồn đã có trong manifest thì giữ nguyên tập cũ — bấm lại không cấp
+    Nguồn mới nhận số kế tiếp. Nguồn đã có trong manifest thì giữ nguyên tập cũ — bấm lại không cấp
     số mới, không tạo tập trùng: còn thư mục tập → (mới nạp? = False, chạy tiếp tập
     đó); thư mục đã 🗑 xoá → nạp LẠI dưới đúng số cũ (mới nạp? = True) — y như 🎙
     vốn dựng lại tập cũ theo manifest; dán lại link là người dùng muốn làm lại."""
     import datetime as _dt
-    plan = list(plan or [])
     m = gui.load_manifest()
     skip = gui.load_skip_episodes()
     live = {gui.episode_of(p.name) for p in gui.episode_dirs()}
-    # Số đang giữ chỗ: thư mục tập có thật + mục đã nạp chờ chạy (cùng quy tắc với
-    # plan_episodes). Mục cũ không pending, không thư mục (tập đã 🗑) KHÔNG chặn —
-    # làm bù vẫn cấp lại được số kênh còn thiếu cho truyện khác, như runner xưa nay.
+    # Số đang giữ chỗ: thư mục tập có thật + mục đã nạp chờ chạy.
     taken = {str(v.get("episode", "")).strip().zfill(2) for v in m.values()
              if is_pending_entry(v)} | live
     cursor = gui.next_episode_number(last_used_episode(), skip)
@@ -360,15 +364,13 @@ def register_sources(lines: list[str], plan: list[str] | None = None
             out[i] = (src, ep, True)
             continue
         moi.append((i, src, key))
-    # LƯỢT 2 — nguồn mới: số theo plan nếu chưa ai giữ, không thì cấp số kế tiếp.
+    # LƯỢT 2 — nguồn mới: cấp số kế tiếp.
     da_cap: dict[str, str] = {}
     for i, src, key in moi:
         if key in da_cap:          # cùng một link dán hai kiểu ("1. link" và "link") → một tập
             out[i] = (src, da_cap[key], True)
             continue
-        ep = str(plan[i]).strip().zfill(2) if i < len(plan) and str(plan[i]).strip() else ""
-        if ep in taken:
-            ep = ""
+        ep = ""
         while not ep:
             cand = str(cursor).zfill(2)
             cursor = gui.next_episode_number(cursor, skip)
@@ -948,7 +950,9 @@ def folder_steps(folder, episode: str, pairs: tuple[list, list] | None = None,
         except Exception:
             translate_done = True
 
-    return {
+    # 🧹 Đã xoá rác (17/12/2026): kịch bản, giọng… không còn nhưng tập đã dựng xong.
+    da_don = xoa_rac_tap.da_don(folder)
+    st = {
         "recognize": bool(zh),
         "translate": translate_done,
         "input": inp is not None,
@@ -983,7 +987,42 @@ def folder_steps(folder, episode: str, pairs: tuple[list, list] | None = None,
         # Không phải một bước (nằm trong DONE_EXCLUDE): True = video dọc/TikTok/Short
         # còn chờ SEO (xem DOC_CHO_SEO) → missing_steps thêm "tts".
         "doc_cho_seo": (folder / DOC_CHO_SEO).exists(),
+        "da_don": da_don,
     }
+    if da_don:
+        st.update(dict.fromkeys(("recognize", "translate", "input", "seo", "thumbnail", "audio"), True))
+    return st
+
+
+def xet_don_rac(steps: dict, options: dict | None = None, fb_auto: bool = False) -> tuple[str, bool]:
+    """🧹 Tập này dọn rác được chưa → (lý do KHÔNG dọn, "" = dọn được; còn phải đăng?).
+    Chưa dựng xong thì kịch bản + giọng không phải rác; chưa đăng xong thì giữ SEO + thumbnail."""
+    dang = bool(steps.get("upload"))
+    if not steps.get("video_ngang"):
+        return "chưa có video dài", True
+    if steps.get("doc_cho_seo") or (not dang and not steps.get("da_don")
+                                    and any(not steps.get(k) for k in tts_output_steps(options))):
+        return "chưa dựng đủ video", True
+    return "", (not dang or bool(steps.get("video_short") and not steps.get("short"))
+                or (fb_auto and not steps.get("facebook")))
+
+
+def tap_don_rac() -> tuple[list[dict], list[tuple[str, str]]]:
+    """(tập có rác để dọn: {tap, folder, con_dang, giu, rac}, tập bỏ qua: (số tập, lý do))."""
+    options, fb_auto = load_options(), facebook_auto()
+    lam, bo = [], []
+    for r in episode_rows():
+        if not r["folder"]:
+            continue
+        ly_do, con_dang = xet_don_rac(r["steps"], options, fb_auto)
+        if ly_do:
+            bo.append((r["episode"], ly_do))
+            continue
+        giu, rac = xoa_rac_tap.phan_loai(r["folder"], con_dang)
+        if giu and rac:
+            lam.append({"tap": r["episode"], "folder": r["folder"], "con_dang": con_dang,
+                        "giu": giu, "rac": rac})
+    return lam, bo
 
 
 def video_hop_le(path) -> bool:
@@ -1100,8 +1139,8 @@ def tts_output_steps(options: dict | None = None) -> list[str]:
                         ("make_tiktok", "video_tiktok")):
         if opts.get(option):
             keys.append(key)
-    # run_tts chỉ cắt Short bên trong bước dựng TikTok.
-    if opts.get("make_tiktok") and opts.get("make_short"):
+    # Short cắt từ TikTok, hoặc (18/12/2026) từ video dọc full khi tắt TikTok.
+    if opts.get("make_short") and (opts.get("make_tiktok") or opts.get("make_video_doc")):
         keys.append("video_short")
     return keys
 
@@ -1120,6 +1159,8 @@ def missing_steps(steps: dict, fb_ban: str | None = None, *,
     # nốt video dọc/TikTok/Short (phần đã có được dùng lại) rồi mới tự đăng.
     if any(not steps.get(k) for k in tts_output_steps(options)) or steps.get("doc_cho_seo"):
         out.append("tts")
+    if steps.get("da_don"):             # 🧹 đã xoá rác: không còn gì để dựng, chỉ còn việc đăng
+        out = []
     # Chỉ khi KHÔNG còn bước dựng nào: việc đăng lẻ còn thiếu. Còn bước dựng thì
     # chuỗi dựng tự nối việc đăng (queue_after_build) nên không liệt vào đây.
     #   short    — video chính đã lên YouTube mà bản ghi chưa có Short (lượt đăng
@@ -1162,6 +1203,9 @@ def episode_rows() -> list[dict]:
         core_steps = {k: bool(steps.get(k)) for k in build_keys}
         if steps.get("doc_cho_seo"):
             core_steps["doc_cho_seo"] = False
+        if steps.get("da_don"):
+            core_steps = dict.fromkeys(core_steps, True)
+        bo_tay = loc_the_loai.bo_tay_tap(folder)
         rows.append({
             "episode": ep,
             "name": folder.name,
@@ -1183,6 +1227,12 @@ def episode_rows() -> list[dict]:
             # Đã có gemini_result.docx → dấu ✅ / — ở cột Dịch là nút xem đầy đủ các
             # đoạn Trung/Việt (popup dùng chung với "n đỏ", app.js .badge-xem).
             "co_dich": (folder / "gemini_result.docx").exists(),
+            # 🚫 AI loại truyện ở đoạn 1 (ngoài nhóm / thiếu điểm phong cách) → ⏩ bỏ qua; nhãn ở cột Nhận diện, bấm
+            # nhãn = vẫn làm (POST /tap/vanlam). Đã có bản nhận diện thì không tính.
+            "ngoai_nhom": (loc_the_loai.ly_do_bi_loai(folder) if bo_tay or not steps.get("recognize")
+                           else ""),
+            "giu_tay": loc_the_loai.giu_tay_tap(folder),     # người dùng bấm ▶ Vẫn làm
+            "bo_tay": bo_tay,         # người dùng bấm Bỏ ở trang Duyệt truyện
             "done_count": sum(1 for v in core_steps.values() if v),
             "total_steps": len(core_steps),
             "cho": False,
@@ -1209,6 +1259,7 @@ def episode_rows() -> list[dict]:
             "nguon_video": nguon_video_str(entry.get("source", key)),
             "ct_rieng": ep in ct_rieng,
             "steps": dict(no_steps), "trong": [], "do": [], "co_dich": False,
+            "ngoai_nhom": "", "bo_tay": False, "giu_tay": False,
             "done_count": 0, "total_steps": len(build_keys), "cho": True,
         })
     rows.sort(key=lambda r: int(r["episode"]), reverse=True)
@@ -1249,6 +1300,21 @@ def nguon_video_cua_so_tap(episode: str) -> tuple[Path | None, str]:
     return None, ly_do
 
 
+def ds_tap_duyet() -> list[dict]:
+    """Mọi tập cho trang 🚦 Duyệt truyện: thư mục, link gốc, đã nhận diện chưa, hàm đọc đoạn 1."""
+    nguon = {str(v.get("episode", "")).zfill(2): v.get("source", "") for v in gui.load_manifest().values()}
+
+    def doan_1(folder):
+        zh = gui.find_zh_docx(folder)
+        return (gui.read_zh_docx_chunks(zh) or [""])[0] if zh else ""
+    ds = []
+    for folder in gui.episode_dirs():
+        tap = gui.episode_of(folder.name).zfill(2)
+        ds.append({"tap": tap, "folder": folder, "nguon": nguon.get(tap, ""),
+                   "da_nghe": bool(gui.find_zh_docx(folder)), "doan_1": doan_1})
+    return ds
+
+
 def episode_folder(episode: str) -> Path | None:
     return gui.find_episode_dir(episode)
 
@@ -1266,89 +1332,6 @@ def last_used_episode() -> int:
 def next_episode() -> str:
     """Số tập sẽ cấp cho nguồn MỚI (dùng đúng quy tắc của GUI, kể cả tập bỏ qua)."""
     return str(gui.next_episode_number(last_used_episode())).zfill(2)
-
-
-def latest_channel_episode() -> int:
-    """Số tập LỚN NHẤT đang có trên kênh (theo cache). Không đọc được → 0."""
-    try:
-        import dang_video_youtube as yt
-        data = yt.load_video_cache()
-        entry = data["channels"].get(data.get("current"))
-        nums = yt.episode_numbers(entry["videos"]) if entry else set()
-        return max(nums) if nums else 0
-    except Exception:
-        return 0
-
-
-def plan_episodes(sources: list[str], start_ep: str = "",
-                  mode: str = "manual") -> list[str]:
-    """Số tập cấp cho từng nguồn khi chạy hàng loạt (danh sách CÙNG ĐỘ DÀI sources).
-
-    Ô rỗng ở một vị trí = không chỉ định, để runner tự cấp như thường lệ.
-
-    mode="auto"  — TỰ LÀM BÙ: không cần chọn gì, link 1 lấy số kênh còn thiếu BÉ
-                   NHẤT, các link sau tăng dần theo danh sách; hết danh sách thì
-                   tiếp tục từ (tập mới nhất kênh đã có + 1).
-    mode="manual" — theo số tự nhập: link 1 mang `start_ep`, các link sau vét tiếp
-                   danh sách còn thiếu kể từ đó rồi mới cấp số mới. start_ep rỗng
-                   → không chỉ định gì (giữ nguyên nếp cũ).
-
-    Hai chỗ luôn nhảy qua: số đã có thư mục trong kịch_bản (tập dựng rồi mà chưa đăng
-    — cấp lại sẽ đụng thư mục cũ) và số nằm trong danh sách "tập bỏ qua".
-
-    Nguồn ĐÃ có trong manifest thì để rỗng: runner nhận lại đúng tập cũ (chạy tiếp),
-    và nó KHÔNG được tiêu mất một số làm bù vốn dành cho tập mới.
-    """
-    n = len(sources)
-    todo = missing_episodes()["todo"]
-    skip = gui.load_skip_episodes()
-
-    if mode == "auto":
-        pool = list(todo)                       # bé nhất trước
-        # Hết tập còn thiếu → nối tiếp sau tập MỚI NHẤT KÊNH ĐÃ CÓ (không dùng bộ
-        # đếm thumbnail ở máy — số đó có thể vống lên vì vài lần tạo ảnh thử).
-        cursor = gui.next_episode_number(latest_channel_episode(), skip)
-    else:
-        start = str(start_ep or "").strip()
-        if not start.isdecimal():
-            return [""] * n
-        start = start.zfill(2)
-        # Gõ/bấm số nào thì bắt đầu từ ĐÚNG chỗ đó trong danh sách; số không nằm
-        # trong danh sách thì chỉ dùng riêng nó rồi chuyển sang cấp số mới.
-        pool = todo[todo.index(start):] if start in todo else [start]
-        cursor = gui.next_episode_number(last_used_episode(), skip)
-
-    manifest = gui.load_manifest()
-    known = {gui.norm_source(k): e for k, e in manifest.items()}
-    taken = {gui.episode_of(p.name) for p in gui.episode_dirs()}
-    # Số đang GIỮ CHỖ trong manifest cũng không cấp cho link mới (17/10/2026):
-    # mục đã nạp chờ chạy (pending), và mục của chính các nguồn trong mẻ này —
-    # nguồn đã có tập thì chạy lại ĐÚNG số cũ, cấp số đó cho link khác là hai link
-    # trùng số, một link bị che mất (BV12VJr6VEzU giữ 119, link 1 cũng được 119).
-    trong_me = {gui.norm_source(s) for s in sources}
-    for k, e in manifest.items():
-        ep_cu = str(e.get("episode", "")).strip()
-        if ep_cu.isdecimal() and (is_pending_entry(e) or gui.norm_source(k) in trong_me):
-            taken.add(ep_cu.zfill(2))
-
-    out: list[str] = []
-    for src in sources:
-        if gui.norm_source(src) in known:
-            out.append("")
-            continue
-        ep = ""
-        while pool and not ep:              # ưu tiên vét danh sách làm bù
-            cand = pool.pop(0)
-            if cand not in taken:
-                ep = cand
-        while not ep:                       # hết danh sách → cấp số mới
-            cand = str(cursor).zfill(2)
-            cursor = gui.next_episode_number(cursor, skip)
-            if cand not in taken:
-                ep = cand
-        taken.add(ep)                       # tránh 2 link trong cùng mẻ trùng số
-        out.append(ep)
-    return out
 
 
 # ── Đăng Facebook (Page MimiAudio) ──────────────────────────────────────────
@@ -1627,8 +1610,10 @@ def tts_settings() -> tuple[dict | None, str]:
         ngang_tu_nguon=bool(opts.get("ngang_tu_nguon")),
         ngang_nguon_zoom=_i(opts.get("ngang_nguon_zoom"), 120, 100, 200),
         ngang_nguon_lat=bool(opts.get("ngang_nguon_lat")),   # ↔ lật ngang video nguồn (07/12/2026)
-        # 🎬 Intro kênh ghép đầu video ngang (09/12/2026, myvoice/intro/*.mp4 mới nhất); mặc định bật.
-        ngang_intro=bool(opts.get("ngang_intro", True)),
+        # 🎬 Intro kênh ghép đầu video ngang (09/12/2026, myvoice/intro/*.mp4 mới nhất) — 12/12/2026
+        # mặc định TẮT; outro ghép cuối (myvoice/outro/*.mp4 mới nhất) mặc định BẬT. Bật/tắt độc lập.
+        ngang_intro=bool(opts.get("ngang_intro", False)),
+        ngang_outro=bool(opts.get("ngang_outro", True)),
         # ✂ Che chữ Trung cháy sẵn (08/11/2026): bật = cắt mép + dải đen / dải dọc 852;
         # mặc định TẮT = giữ nguyên khung hình gốc 1:1.
         che_chu_trung=bool(opts.get("che_chu_trung", False)),
@@ -1881,32 +1866,6 @@ def episodes_pending_upload() -> list[str]:
                 and seo_docx_valid(folder / "seoYoutube.docx")):
             out.append(ep)
     return out
-
-
-def missing_episodes() -> dict:
-    """Các số tập KÊNH CÒN THIẾU (đọc kenh_video_cache.json), chia làm hai nhóm:
-
-      todo  — chưa có thư mục ở máy → cấp được cho link mới (làm bù thật sự).
-      built — ĐÃ có thư mục (dựng xong rồi, chỉ chưa đăng) → không cấp cho link mới
-              vì sẽ đụng thư mục đã có; việc cần làm với chúng là bấm ⑤ Đăng YouTube.
-
-    Số tập lấy bằng cách đọc 'Số N' trong tiêu đề video trên kênh, nên chỉ mới tới
-    lần đọc kênh gần nhất. Đọc kênh mặc định chỉ lấy 50 video mới nhất, và chỉ soát
-    20 số gần nhất tính từ số tập lớn nhất — số cũ hơn nằm ngoài tầm nhìn nên không
-    bị coi là thiếu — xem yt.find_missing_episodes / MISSING_CHECK_SPAN.
-    """
-    try:
-        import dang_video_youtube as yt
-        missing, lo, hi = yt.cached_missing_episodes()
-    except Exception:
-        return {"todo": [], "built": [], "lo": None, "hi": None}
-    # Liệt kê thư mục tập MỘT lần rồi tra, thay vì dò lại cho từng số.
-    have = {gui.episode_of(p.name) for p in gui.episode_dirs()}
-    todo, built = [], []
-    for n in missing:
-        ep = str(n).zfill(2)
-        (built if ep in have else todo).append(ep)
-    return {"todo": todo, "built": built, "lo": lo, "hi": hi}
 
 
 def next_publish_slot_text() -> str:

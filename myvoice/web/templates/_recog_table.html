@@ -1,6 +1,12 @@
 {% if not rows %}
   <p class="empty">Chưa có tập nào trong <code>kịch_bản/</code>.</p>
 {% else %}
+{# Trạng thái theo hàng đợi (17/12/2026), hiện ở cột bước đầu tiên còn thiếu: ▶ đang chạy,
+   ⏳ đã xếp hàng, ✋ bạn bấm Vẫn làm mà chưa xếp hàng. #}
+{% set viec = viec_tap() %}
+{% macro nhan(tt) %}{% if tt == 'dang' %}<span class="badge run" title="{{ viec.buoc }}">▶ {{ viec.tien_do or 'đang làm' }}</span>
+{%- elif tt == 'cho' %}<span class="badge" title="Đã nằm trong hàng đợi, tới lượt là chạy">⏳ chờ</span>
+{%- else %}<span class="badge stopped" title="Bạn đã bấm Vẫn làm nhưng tập chưa nằm trong hàng đợi — bấm ▶ Chạy các tập đã nạp">✋ duyệt</span>{% endif %}{% endmacro %}
 <div class="tablewrap">
   <table class="grid">
     <thead>
@@ -13,14 +19,21 @@
     </thead>
     <tbody>
       {% for r in rows %}
+        {% set tt = 'dang' if r.episode in viec.dang else 'cho' if r.episode in viec.cho else
+                    'duyet' if r.giu_tay and r.done_count < r.total_steps else '' %}
+        {% set thieu = namespace(key='') %}
+        {% if tt %}{% for key, label in step_labels %}{% if not thieu.key and not r.steps[key] and key not in ('upload', 'short', 'facebook') %}{% set thieu.key = key %}{% endif %}{% endfor %}{% endif %}
         <tr class="{{ 'done' if r.done_count == r.total_steps else 'need' }}">
           <td><input type="checkbox" name="tap" value="{{ r.episode }}"{% if bform %} form="{{ bform }}"{% endif %}></td>
           {# Dòng ⏳: link đã nạp (⏩) mà runner chưa chạy bước nào — chưa có thư mục,
              nguồn ghi ở manifest (core.register_sources). #}
           <td class="epcell" title="{{ ('Đã nạp, chưa chạy — ' ~ r.source) if r.cho else (r.title or r.name) }}">{{ r.episode }}{% if r.cho %}
-            <span class="badge stopped" title="Link đã nạp vào bảng (chưa tải / nhận diện) — ⏩ sẽ chạy, 🗑 để bỏ: {{ r.source }}">⏳ đã nạp</span>{% endif %}</td>
+            <span class="badge stopped" title="Link đã nạp vào bảng (chưa tải / nhận diện) — ⏩ sẽ chạy, 🗑 để bỏ: {{ r.source }}">⏳ đã nạp</span>{% endif %}{% if tt and not thieu.key %}
+            {{ nhan(tt) }}{% endif %}</td>
           {% for key, label in step_labels %}
-            {% if key == 'translate' and (r.trong or r.do) %}
+            {% if tt and key == thieu.key and not (key == 'translate' and (r.trong or r.do)) %}
+              <td class="no">{{ nhan(tt) }}</td>
+            {% elif key == 'translate' and (r.trong or r.do) %}
               {# Nhãn "n trống" là NÚT: bấm mở popup ✍️ dịch tay (app.js) — trái là
                  nguồn tiếng Trung (📋 Copy), phải là ô dán bản dịch (📥 Dán · 💾 Lưu).
                  Nhãn "n đỏ" cũng là NÚT: đoạn TÔ ĐỎ (dịch được nhờ câu nhắc / chat mới)
@@ -40,6 +53,10 @@
                  đoạn hỏng kiểu khác) là NÚT xem đầy đủ các đoạn Trung/Việt của tập. #}
               <td class="{{ 'yes' if r.steps[key] else 'no' }}"><button type="button" class="badge-xem" data-tap="{{ r.episode }}"
                         title="Bấm để xem đầy đủ các đoạn tiếng Trung / tiếng Việt của tập {{ r.episode }}">{{ '✅' if r.steps[key] else '—' }}</button></td>
+            {% elif key == 'recognize' and r.ngoai_nhom %}
+              {# 🚫 AI đọc đoạn 1 rồi loại, hoặc bạn bấm Bỏ (loc_the_loai.py): ⏩ bỏ qua tập. Bấm = vẫn làm. #}
+              <td class="no"><button type="button" class="badge stopped nut-vanlam" data-tap="{{ r.episode }}"
+                        title="{{ r.ngoai_nhom }} — ⏩ bỏ qua tập này. Bấm để đánh dấu VẪN LÀM rồi ⏩ chạy tiếp.">🚫 bỏ qua</button></td>
             {% else %}
               <td class="{{ 'yes' if r.steps[key] else 'no' }}">{{ '✅' if r.steps[key] else '—' }}</td>
             {% endif %}
@@ -63,7 +80,7 @@
   </table>
 </div>
 {% set ns = namespace(pending=0) %}
-{% for r in rows %}{% if r.done_count < r.total_steps %}{% set ns.pending = ns.pending + 1 %}{% endif %}{% endfor %}
+{% for r in rows %}{% if r.done_count < r.total_steps and not r.ngoai_nhom %}{% set ns.pending = ns.pending + 1 %}{% endif %}{% endfor %}
 <p class="hint">{{ rows|length }} tập · {{ ns.pending }} tập còn việc chưa xong.
    Nút 🗑 xoá nguyên thư mục tập khỏi kịch_bản/ (chỉ đưa vào Thùng rác Windows,
    khôi phục được).</p>

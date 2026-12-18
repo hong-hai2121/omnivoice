@@ -192,12 +192,13 @@ class VeTests(unittest.TestCase):
         xau = ["Người Chồng Giàu Có Và Món Nợ", "5 Tỷ", "Giấu Kín"]
         *_, theo_ai = r.chon_bo_cuc(tieu_de, uv, xau, 2, 4, 5)
         self.assertFalse(theo_ai)
-        # Dòng AI cân đối → theo AI, dòng to đúng chỗ.
-        tot = ["Người Chồng Giàu", "Có Và Món Nợ", "5 Tỷ Giấu Kín"]
-        fonts, lines, _sp, _c, theo_ai = r.chon_bo_cuc(tieu_de, uv, tot, 2, 4, 5)
+        # Dòng AI cân đối → theo AI, dòng to đúng chỗ. (15/12/2026 bỏ thẻ số → hộp cao hơn,
+        # vừa 4 dòng chữ to; trước đó 3 dòng là cân.)
+        tot = ["Người Chồng", "Giàu Có Và", "Món Nợ 5 Tỷ", "Giấu Kín"]
+        fonts, lines, _sp, _c, theo_ai = r.chon_bo_cuc(tieu_de, uv, tot, 3, 4, 5)
         self.assertTrue(theo_ai)
         self.assertEqual(lines, tot)
-        self.assertGreater(fonts[2].size, fonts[0].size)
+        self.assertGreater(fonts[3].size, fonts[0].size)
         # Ngưỡng 0 → luôn theo AI dù xấu.
         with patch.object(r, "BOCUC_AI_TOI_THIEU", 0):
             self.assertTrue(r.chon_bo_cuc(tieu_de, uv, xau, 2, 4, 5)[-1])
@@ -289,13 +290,24 @@ class MauChuTests(unittest.TestCase):
         sach["mau"] = None
         self.assertFalse(b.danh_dau(sach).startswith("{"))
 
+    def test_khong_con_chu_do(self):
+        """16/12/2026 user: viền đen nên chữ đỏ không hợp → không bộ nào có lõi/nhấn đỏ."""
+        for ten, bo in r.KIEU_CHU_BANG.items():
+            for c in (bo["loi"], bo["nhan"]):
+                self.assertFalse(c[0] > 100 and c[1] < 100 and c[2] < 100, (ten, c))
+        self.assertEqual(set(b.mau_ai()), set(r.KIEU_CHU_BANG))
+        self.assertEqual(set(b.mau_ai()), set(b._MAU_AI_DU_PHONG))
+        self.assertIn(r.KIEU_CHU, r.KIEU_CHU_BANG)
+        self.assertEqual(r.tach_mau("{mau:do_tuoi}A B"), ("A B", None))              # thẻ cũ → màu mặc định
+
     def test_chong_lap(self):
         bang = list(b.mau_ai())
-        self.assertEqual(b.chong_lap("cam", ["do_tuoi", "vang"])[0], "cam")          # không trùng → giữ
-        m, ghi = b.chong_lap("vang", ["do_tuoi", "vang"])                            # trùng → màu kế
-        self.assertNotIn(m, ["do_tuoi", "vang"]); self.assertEqual(m, bang[bang.index("vang") + 1]); self.assertTrue(ghi)
-        m, _ = b.chong_lap("do_tuoi", ["vang", "do_tuoi", "trang"])                  # chỉ xét 2 màu gần nhất
-        self.assertNotIn(m, ["do_tuoi", "trang"])
+        self.assertEqual(b.chong_lap("cam", ["trang", "vang"])[0], "cam")          # không trùng → giữ
+        m, ghi = b.chong_lap("vang", ["trang", "vang"])                            # trùng → màu kế
+        self.assertNotIn(m, ["trang", "vang"]); self.assertEqual(m, bang[bang.index("vang") + 1]); self.assertTrue(ghi)
+        m, _ = b.chong_lap("cam", ["vang", "cam", "trang"])                  # chỉ xét 2 màu gần nhất
+        self.assertNotIn(m, ["cam", "trang"])
+        self.assertEqual(b.chong_lap("cam", ["do_tuoi", "do_tuoi"])[0], "cam")       # sổ còn khoá cũ đã bỏ → lờ đi
         m, _ = b.chong_lap(None, ["trang"])                                          # AI không chọn → kế màu gần nhất
         self.assertEqual(m, bang[(bang.index("trang") + 1) % len(bang)])
         self.assertIn(b.chong_lap(None, [])[0], bang)

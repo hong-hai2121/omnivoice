@@ -30,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import doan  # noqa: E402
 
-OUTPUT_DIR = Path(__file__).resolve().parent / "output"
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 _TAG = r"(_x\d+(?:\.\d+)?)"
 
 

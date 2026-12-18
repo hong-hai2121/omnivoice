@@ -37,13 +37,13 @@ Gemini (02/11/2026); đường Firefox không giữ màn hình.
 ⚠️ Dùng đường Firefox thì Firefox đang mở phải ĐÓNG trước (Selenium khoá profile).
 
 05/12/2026 — user: "tiêu đề ngắn gọn súc tích, viết hoa chữ cái đầu, không dùng dấu ':',
-ở cuối thêm tên kênh Hải Cẩu VietSub nhưng chữ đó KHÔNG làm tiêu đề; Hải Cẩu VietSub phải
+ở cuối thêm tên kênh (nay là HaiSubx) nhưng chữ đó KHÔNG làm tiêu đề; tên kênh phải
 có trong hashtag và từ khoá; tiêu đề không quá dài để làm thumbnail". Tên kênh đặt ở khoá
 `seo_kenh` (myvideo/web/web_settings.json, ô "Tên kênh" khối ⑤). Kết quả JSON:
-  "title_ngan" — tiêu đề NGẮN (30–55 ký tự, Viết Hoa Chữ Cái Đầu, không ':' '&' '|',
+  "title_ngan" — tiêu đề NGẮN (25–45 ký tự, một câu một vế — LUAT_TIEU_DE, Viết Hoa Chữ Cái Đầu, không ':' '&' '|',
                  không tên kênh) → thumbnail_video.py đè lên ảnh;
   "title"      — "<title_ngan> | <tên kênh>" → đăng YouTube / Facebook.
-chuan_tieu_de() ép các luật này kể cả khi Gemini quên; hashtag_kenh() ra "#HaiCauVietSub",
+chuan_tieu_de() ép các luật này kể cả khi Gemini quên; hashtag_kenh() ra "#HaiSubx",
 hashtags/tags luôn được chèn tên kênh nếu thiếu. Tên kênh để trống thì chỉ áp luật tiêu đề.
 """
 
@@ -60,11 +60,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]              # …/OmniVoice
 VENV_PY = ROOT / "venv" / "Scripts" / "python.exe"
-OUTPUT_DIR = ROOT / "myvideo" / "output"
 SETTINGS_FILE = ROOT / "myvideo" / "web" / "web_settings.json"
 
 sys.path.insert(0, str(ROOT / "myvoice" / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from noi_luu import OUTPUT_DIR  # noqa: E402  (E:\Myvideo, khai báo một chỗ)
 import dich_gemini as dg  # noqa: E402  (bộ lái Gemini dùng chung — extension/Firefox/CLI)
 import doan  # noqa: E402  (video dài chia đoạn — gộp _vi.srt các đoạn khi thiếu bản cả bài)
 
@@ -175,7 +175,7 @@ def tags_gioihan(tags: list, max_chars: int = MAX_TAG_CHARS) -> str:
 
 
 NOI_KENH = " | "          # tiêu đề đăng = tiêu đề ngắn + NOI_KENH + tên kênh
-TIEU_DE_NGAN_MAX = 60     # dài hơn thì nhắc (không cắt — cắt giữa chừng còn tệ hơn)
+TIEU_DE_NGAN_MAX = 50     # dài hơn thì nhắc (không cắt — cắt giữa chừng còn tệ hơn)
 _CACH_KENH = re.compile(r"\s*[|\-–—:·]*\s*$")
 
 
@@ -220,7 +220,7 @@ def chuan_tieu_de(title: str, kenh: str = "") -> tuple[str, str]:
 #   {tom_tat}       3 đoạn tóm tắt, mỗi đoạn mở đầu bằng một emoji
 #   {nhan_vat}      4 dòng 🔹 *Nam/Nữ chính:* · *Thân phận:* · *Năng lực:* · *Cảnh giới:*
 #   {hashtag_phim}  8-10 hashtag ViếtHoaChữĐầu theo phim (= khoá "hashtags", có tên kênh)
-#   {kenh}          tên kênh (seo_kenh)      {hashtag_kenh}  #HaiCauVietSub
+#   {kenh}          tên kênh (seo_kenh)      {hashtag_kenh}  #HaiSubx
 MOTA_TEN = "mota.txt"
 MOTA_MAU = """{hashtag_dau}
 Nhớ tăng tốc video 1,25 - 1,5 coi cho đã nhé !
@@ -237,11 +237,11 @@ Cảnh giới : {canh_gioi}
 -----------------------------------------------------------------------------------------------
 
 ____________
-Phim được dịch bởi: HaiCauVietSubx
+Phim được dịch bởi: HaiSubx
 --------------
 All content on this channel is authorized, enjoy them now
 本频道所有内容均已授权,请立即观看
-Copyright by HaiCauVietSubx - Do not reup !
+Copyright by HaiSubx - Do not reup !
 All Music, Pictures, Videos and Sounds That Appear In This Video Are Owned By Their Respective Owners
 Copyright Disclaimer, Under Section 107 of the Copyright Act 1976, allowance is made for 'fair use' for purposes such as criticism, comment, news reporting, teaching, scholarship, and research. Fair use is a use permitted by copyright statute that might otherwise be infringing. Non profit, educational or personal use tips the balance in favor of fair use.
 _________________
@@ -334,6 +334,35 @@ def _la_cli(driver) -> bool:
     return getattr(driver, "is_gpt_cli", False) is True
 
 
+# 16/12/2026 — user: "tiêu đề đặt khó hiểu quá … đọc hiểu cho người Việt là quan trọng nhất,
+# không ghép các chữ lại cho đủ yêu cầu". Luật cũ (30-55 ký tự + từ khoá chính ở đầu + bám
+# sát tên gốc) đẻ ra "Siêu Thị Thông Tới Đại Đường Đổi Mì Gói Lấy Ngọc Bội". Nay dễ hiểu
+# đứng trên mọi luật khác. Cùng ngày user chê tiếp bản 67 ký tự có vế "Nhưng Lại…": muốn
+# đơn giản, ngắn gọn để dễ làm thumbnail → một câu MỘT VẾ, 25-45 ký tự.
+LUAT_TIEU_DE = (
+    "CÁCH ĐẶT TIÊU ĐỀ — QUAN TRỌNG NHẤT là NGƯỜI VIỆT ĐỌC MỘT LẦN LÀ HIỂU: người chưa xem "
+    "phim, đọc lướt một lần phải hiểu ngay AI gặp CHUYỆN GÌ. Yêu cầu nào khác mà làm câu khó "
+    "hiểu thì bỏ yêu cầu đó, giữ câu dễ hiểu.\n"
+    "- NGẮN GỌN, ĐƠN GIẢN để in lên thumbnail: MỘT câu MỘT vế theo kiểu [AI] + [GẶP CHUYỆN GÌ], "
+    "25-45 ký tự, không quá 50. Chọn đúng một tình huống lạ nhất của phim rồi DỪNG: không nối "
+    "thêm vế sau (nhưng…, rồi…, để…, khi…, nhờ…), phần đó để cho tóm tắt.\n"
+    "- Câu đúng ngữ pháp, như lời một người kể phim cho bạn mình: có người (cô gái, ông chủ "
+    "tiệm…), có việc xảy ra với họ, không bỏ chữ làm câu cụt nghĩa.\n"
+    "- KHÔNG ghép các cụm từ khoá cạnh nhau cho đủ ý.\n"
+    "- Dùng từ người Việt nói hằng ngày, đổi từ kiểu truyện dịch ra lời thường (vả mặt → trả "
+    "đũa, mạt thế → tận thế, tang thi → xác sống, dị năng → siêu năng lực, xuyên sách → xuyên "
+    "vào truyện). Được giữ: trùng sinh, xuyên không, hệ thống, tu tiên. Tên riêng ít người "
+    "biết thì thay bằng vai.\n"
+    "- Gợi tò mò bằng chính tình huống lạ của phim, không bịa.\n"
+    "- Nghĩ thầm 5 câu theo các cách kể khác nhau, đọc lại từng câu, loại câu phải đọc hai "
+    "lần mới hiểu hoặc người Việt không ai nói như vậy, rồi CHỈ ghi ra câu ngắn và dễ hiểu nhất.\n"
+    "- Ví dụ để hiểu cách viết (không chép lại): khó hiểu \"Siêu Thị Thông Tới Đại Đường Đổi "
+    "Mì Gói Lấy Ngọc Bội\" → dễ hiểu \"Ông Chủ Siêu Thị Bán Mì Gói Cho Vua Đường\". Dài dòng "
+    "\"Cô Gái Xuyên Vào Truyện Làm Vợ Gian Thần Nhưng Lại Thương Nhà Chồng\" → gọn \"Cô Gái "
+    "Xuyên Vào Truyện Làm Vợ Gian Thần\".\n"
+)
+
+
 def _prompt(noi_dung: str, kenh: str, goc: str = "") -> str:
     """Lời dặn TỰ CHỨA — gửi vào chat mới trống vẫn ra đúng định dạng. `goc` = tên gốc
     tiếng Trung (ten_goc) — có thì tiêu đề phải bám sát nó và trả thêm TÊN GỐC DỊCH."""
@@ -343,10 +372,9 @@ def _prompt(noi_dung: str, kenh: str, goc: str = "") -> str:
                  f"TAG phải có \"{kenh}\".\n" if kenh else "")
     dong_goc = (
         f"TÊN GỐC của video (tiếng Trung, lấy từ tên thư mục / tên file nguồn): «{goc}»\n"
-        "TIÊU ĐỀ tiếng Việt phải BÁM SÁT tên gốc: giữ 1-2 từ khoá chính của tên gốc (tên "
-        "bộ phim/truyện, chủ đề), nhưng viết thành câu tiếng Việt TỰ NHIÊN, không dịch máy "
-        "móc từng chữ, không cần nhồi hết mọi ý của tên gốc; phụ đề chỉ dùng để làm rõ "
-        "chi tiết và viết mô tả. KHÔNG đặt tiêu đề khác xa tên gốc. Mã tập trong tên file "
+        "TIÊU ĐỀ tiếng Việt phải cùng CHỦ ĐỀ với tên gốc, KHÔNG đặt tiêu đề khác xa tên gốc, "
+        "nhưng không dịch từng chữ và không gom hết các ý của tên gốc: chọn MỘT ý chính rồi "
+        "viết thành câu tiếng Việt TỰ NHIÊN; đọc phụ đề để hiểu đúng chuyện. Mã tập trong tên file "
         "(P1-1, EP03…) chỉ là số tập, không đưa nguyên vào tiêu đề.\n"
         if goc else "")
     muc_goc = ("TÊN GỐC DỊCH: <một dòng: dịch sát nghĩa tên gốc sang tiếng Việt, để đối "
@@ -357,14 +385,13 @@ def _prompt(noi_dung: str, kenh: str, goc: str = "") -> str:
         "Bạn là chuyên gia SEO YouTube cho video tiếng Việt (phim hoạt hình / donghua "
         "thuyết minh). Dưới đây là phụ đề tiếng Việt của một video. Hãy viết bộ SEO đúng "
         "nội dung video, hấp dẫn nhưng không giật tít sai sự thật.\n"
-        + dong_kenh + dong_goc +
+        + dong_kenh + dong_goc + LUAT_TIEU_DE +
         f"TRẢ VỀ ĐÚNG ĐỊNH DẠNG SAU ({so_muc} mục, đúng tên mục, mỗi tên mục đứng đầu một "
         "dòng), không thêm lời dẫn nào khác:\n"
         + muc_goc +
-        "TIÊU ĐỀ: <một dòng duy nhất, NGẮN GỌN SÚC TÍCH 30-55 ký tự (sẽ in lên thumbnail), "
-        "tiếng Việt có dấu, Viết Hoa Chữ Cái Đầu Mỗi Từ, KHÔNG dùng dấu hai chấm ':' , "
-        "không '&' '|', không tên kênh, không dấu câu ở cuối; từ khoá chính nằm ở đầu, "
-        "gợi tò mò nhưng đúng nội dung>\n"
+        "TIÊU ĐỀ: <một dòng duy nhất: MỘT CÂU MỘT VẾ, 25-45 ký tự, theo CÁCH ĐẶT TIÊU ĐỀ ở trên, tiếng "
+        "Việt có dấu, Viết Hoa Chữ Cái Đầu Mỗi Từ, KHÔNG dùng dấu hai chấm ':' , không '&' "
+        "'|', không tên kênh, không dấu câu ở cuối>\n"
         "HASHTAG ĐẦU: <5-6 hashtag THỂ LOẠI trên một dòng, chữ thường không dấu viết liền, "
         "kiểu #tutien #hethong #hoathinh3d #xuyenkhong #2ksub — chọn đúng thể loại của phim>\n"
         "CẢNH GIỚI: <MỘT dòng: hệ thống cảnh giới / cấp bậc sức mạnh xuất hiện trong phim "

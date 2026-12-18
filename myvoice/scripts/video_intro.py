@@ -9,7 +9,9 @@ Ghép ở ĐÂU: ngay trong lượt ffmpeg dựng video ngang (video_khung.build
 bộ lọc concat — không mã hoá lại video đã dựng, không thêm lượt ffmpeg; intro được scale/pad về
 đúng khung 1920×1080 và đổi mẫu tiếng về cùng sample rate / số kênh với giọng đọc. Video gốc cho
 bản dọc (YOUTUBE_goc.mp4) tách ra TRƯỚC chỗ ghép nên KHÔNG có intro (bản dọc tự có khung riêng).
-Ô bật/tắt: "🎬 Ghép intro" (ngang_intro, mặc định BẬT) ở Cài đặt video ngang web + GUI.
+Ô bật/tắt: "🎬 Ghép intro" (ngang_intro) ở Cài đặt video ngang web + GUI — 12/12/2026 mặc định
+TẮT (user chốt: intro tắt, outro bật). Outro ghép CUỐI: scripts/video_outro.py (kho myvoice/outro/),
+cùng một bộ lọc concat (loc_ghep_dau_cuoi) nên bật cả hai cũng chỉ một lượt ffmpeg.
 """
 from __future__ import annotations
 
@@ -74,25 +76,50 @@ def chon_am_thanh(giong: dict, intro: dict) -> tuple[int, str]:
     return sr, ("mono" if ch <= 1 else "stereo")
 
 
-def loc_ghep(vi_intro: int, nhan_video: str, nhan_audio: str, cw: int, ch: int,
-             audio_dur: float, sr: int, layout: str, fps: float = 0.0) -> str:
-    """Đoạn filter_complex nối intro (input vi_intro) vào TRƯỚC video chính.
+def _loc_clip(vi: int, nhan: str, cw: int, ch: int, aud: str, fps_loc: str) -> str:
+    """Chuẩn hoá một clip ghép (intro / outro, input vi) về khung cw×ch + mẫu tiếng chung →
+    [<nhan>v] + [<nhan>a]."""
+    return (
+        f"[{vi}:v]scale={cw}:{ch}:force_original_aspect_ratio=decrease,"
+        f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p{fps_loc},"
+        f"setpts=PTS-STARTPTS[{nhan}v];"
+        f"[{vi}:a]{aud},asetpts=PTS-STARTPTS[{nhan}a];"
+    )
+
+
+def loc_ghep_dau_cuoi(vi_intro: int | None, vi_outro: int | None, nhan_video: str,
+                      nhan_audio: str, cw: int, ch: int, audio_dur: float, sr: int,
+                      layout: str, fps: float = 0.0) -> str:
+    """Đoạn filter_complex nối intro (input vi_intro) vào TRƯỚC và/hoặc outro (input vi_outro,
+    scripts/video_outro.py — 12/12/2026) vào SAU video chính, một bộ lọc concat duy nhất.
 
     nhan_video / nhan_audio: nhãn [..] của video + audio chính đã dựng xong (video chính
     có thể lặp vô hạn nên cắt đúng audio_dur bằng trim). Ra [out] (video) + [outa] (audio).
-    fps > 0 → ép intro về cùng fps với video chính (tránh mp4 lẫn hai nhịp khung hình).
+    fps > 0 → ép intro/outro về cùng fps với video chính (tránh mp4 lẫn hai nhịp khung hình).
+    Cả hai None → ValueError (bên gọi map thẳng, không cần concat).
     """
+    if vi_intro is None and vi_outro is None:
+        raise ValueError("loc_ghep_dau_cuoi: cần ít nhất intro hoặc outro")
     fps_loc = f",fps={fps:g}" if fps and fps > 0 else ""
     aud = f"aresample={sr},aformat=sample_fmts=fltp:sample_rates={sr}:channel_layouts={layout}"
-    return (
-        f"[{vi_intro}:v]scale={cw}:{ch}:force_original_aspect_ratio=decrease,"
-        f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p{fps_loc},"
-        f"setpts=PTS-STARTPTS[iv];"
-        f"[{vi_intro}:a]{aud},asetpts=PTS-STARTPTS[ia];"
-        f"{nhan_video}trim=duration={audio_dur:.6f},setpts=PTS-STARTPTS[mv];"
-        f"{nhan_audio}{aud},atrim=duration={audio_dur:.6f},asetpts=PTS-STARTPTS[ma];"
-        f"[iv][ia][mv][ma]concat=n=2:v=1:a=1[out][outa]"
-    )
+    filt, thu_tu = "", []
+    if vi_intro is not None:
+        filt += _loc_clip(vi_intro, "i", cw, ch, aud, fps_loc)
+        thu_tu.append("[iv][ia]")
+    filt += (f"{nhan_video}trim=duration={audio_dur:.6f},setpts=PTS-STARTPTS[mv];"
+             f"{nhan_audio}{aud},atrim=duration={audio_dur:.6f},asetpts=PTS-STARTPTS[ma];")
+    thu_tu.append("[mv][ma]")
+    if vi_outro is not None:
+        filt += _loc_clip(vi_outro, "o", cw, ch, aud, fps_loc)
+        thu_tu.append("[ov][oa]")
+    return filt + "".join(thu_tu) + f"concat=n={len(thu_tu)}:v=1:a=1[out][outa]"
+
+
+def loc_ghep(vi_intro: int, nhan_video: str, nhan_audio: str, cw: int, ch: int,
+             audio_dur: float, sr: int, layout: str, fps: float = 0.0) -> str:
+    """Chỉ intro ghép đầu (bản cũ 09/12/2026) — gọi loc_ghep_dau_cuoi không outro."""
+    return loc_ghep_dau_cuoi(vi_intro, None, nhan_video, nhan_audio, cw, ch, audio_dur,
+                             sr, layout, fps)
 
 
 if __name__ == "__main__":

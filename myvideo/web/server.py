@@ -91,10 +91,11 @@ SRC_HISTORY_MAX = 15        # nhớ bấy nhiêu nguồn gần nhất
 # nhau, dùng chung một ô thì đổi ngôn ngữ lần nào cũng phải gõ lại. "0" = KHÔNG
 # giới hạn, mỗi dòng SRT một câu trọn — mặc định của tiếng Trung từ 18/11/2026
 # (trần 16 chữ cũ bẻ câu thành mẩu; user bảo bỏ).
-# model: large-v3 từ 25/11/2026 (trước là medium) — đo trên phim Trung có nhạc nền,
+# model: "moss" (MOSS-Transcribe-Diarize 0.9B, myvideo/moss0.9b/) từ 13/12/2026 — chấm câu
+# đủ cả bài, ít chữ sai hơn (moss0.9b/SO_SANH.md). Trước đó large-v3 từ 25/11/2026 (trước là medium) — đo trên phim Trung có nhạc nền,
 # đối chiếu 43 câu phụ đề đốt sẵn: large-v3 đủ 43 câu, large-v3-turbo đủ 41 nhưng
 # nhanh hơn ~2,5 lần; xem ghi chú vad_filter trong video_chamlai_srt.NGON_NGU.
-DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
+DEFAULTS = dict(lang="zh", speed="0.7", model="moss", maxchars="0",
                 maxchars_en="42", ngucanh=True, gopcau=True,
                 batchchars="1200", offline=False,
                 voice="", voice_stars=[], subchars="50",
@@ -124,6 +125,9 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # khung thành phẩm cho video chưa có bản riêng; None = góc phải trên rộng 12%.
                 logo_vitri=None,
                 chesub=True, vesub=True,
+                # 🔒 Che mờ SUỐT video (13/12/2026): True = bước ④ gửi --che-khe 0 (không tắt che ở
+                # khe im tiếng gốc); False = cách cũ, chỉ che lúc có tiếng gốc.
+                che_luon=True,
                 # ✂ Video dài: chia đoạn ~N phút tại chỗ hết câu rồi chạy ②③④ từng
                 # đoạn và ghép (bước ① quyết định theo thời lượng; xem doan.py).
                 chiadoan=True, chiadoan_phut="30",
@@ -156,8 +160,8 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # phim, cùng với bản ngang YouTube) — bỏ tick ở khối ④ nếu không cần.
                 # doc_tocdo = tăng tốc bản dọc (user 05/12/2026: 1,15×; "1" = không đổi).
                 xuat_short=True, xuat_1h=True, docphong="115", doc_tocdo="1.15",
-                cta_short="YTB @HaiCauVietSubx / Link full ở bình luận",
-                cta_1h="Full tại YTB: @HaiCauVietSubx",
+                cta_short="YTB @HaiSubx / Link full ở bình luận",
+                cta_1h="Full tại YTB: @HaiSubx",
                 # 🎵 Nhạc nền nhỏ dưới tiếng chính: tên file trong myvideo/nhac
                 # (rỗng = không nhạc — mặc định tắt) + âm lượng dB (âm).
                 nhacnen="", nhacnen_db="-18",
@@ -215,7 +219,7 @@ DEFAULTS = dict(lang="zh", speed="0.7", model="large-v3", maxchars="0",
                 # cả; cấu hình xong người dùng tự bật.
                 kenh="",
                 yt_category="22", yt_privacy="schedule", yt_kids=False, yt_ai=True,
-                seo_kenh="Hải Cẩu VietSub", auto_dang=False, fb_auto=False,
+                seo_kenh="HaiSubx", auto_dang=False, fb_auto=False,
                 # Nguồn đã chạy, mới nhất đứng đầu — hiện thành hàng chip
                 # "Gần đây" dưới ô Nguồn, bấm là điền lại, khỏi đi tìm.
                 src_history=[])
@@ -657,7 +661,8 @@ def _ban_thu_xong(ten: str) -> Path | None:
     try:
         ds = [p for d in (OUTPUT_DIR / ten / st.doan.THU_TEN, OUTPUT_DIR / f"{ten}{ct.THU_DUOI}")
               if d.is_dir() for mau in (f"{st.doan.THU_XONG}*.mp4", "*_sub.mp4")
-              for p in d.glob(mau) if p.is_file()]
+              for p in d.glob(mau) if p.is_file()
+              and not st.doan._BAN_CU_RE.search(p.name)]   # bỏ bản cũ _v1, _v2… (14/12/2026)
         return max(ds, key=lambda p: p.stat().st_mtime, default=None)
     except OSError:
         return None
@@ -2128,6 +2133,11 @@ def partial_chinhtruoc(request: Request, id: str = "", xem: str = "", toc: str =
         # riêng (không có → chung → None = góc phải trên 12%). logo_url rỗng = hồ sơ chưa có logo.
         **_logo_ct(m, s),
         "chesub": bool(s.get("chesub", True)),
+        "che_luon": bool(s.get("che_luon", True)),
+        # 🔍 Cỡ chữ riêng video (None = theo cỡ chung subcochu) + cỡ gốc của kiểu (px khung 1080).
+        "cochu_rieng": ct.cochu(m["khoa"]) if m else None,
+        "cochu_chung": _cochu_chung(s),
+        "sub_size_goc": _sub_size_goc(s),
         # Thanh tiếng gốc: -21 = nấc tận trái = "như cũ" (khoá gocdb rỗng).
         "gocdb": ct.doc_db(s.get("gocdb"), -20, 20, -21) if str(s.get("gocdb") or "").strip() else -21,
         "ttsdb": ct.doc_db(s.get("ttsdb"), -20, 20, 0),
@@ -2160,6 +2170,22 @@ def _logo_ct(m, s: dict) -> dict:
     return {"logo_url": url, "logo_ten": lg.name if lg else "", "logo_bat": bool(s.get("logo_kenh")),
             "logo_tile": ti_le, "lg": rieng or chung, "lg_rieng": bool(rieng), "lg_chung": chung,
             "lg_kenh": kenh}
+
+
+def _cochu_chung(s: dict) -> int:
+    """% cỡ chữ chung của khối ④ (subcochu), kẹp 50–200; lỗi → 100."""
+    try:
+        return max(50, min(200, int(round(float(str(s.get("subcochu") or "100").strip())))))
+    except (TypeError, ValueError):
+        return 100
+
+
+def _sub_size_goc(s: dict) -> float:
+    """Fontsize GỐC (chưa nhân % cỡ chữ) của kiểu phụ đề đang chọn, px trên khung 1080."""
+    try:
+        return float(kieusub.lay(s.get("kieusub") or "hopbo").get("size") or 67)
+    except Exception:
+        return 67.0
 
 
 def _sub_dong_pct(s: dict) -> float:
@@ -2325,7 +2351,8 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
                    hd_mau: str = Form(None), hd_x: str = Form("0"), hd_y: str = Form("0"),
                    hd_w: str = Form("0"), hd_chung: str = Form(""),
                    lg_x: str = Form(None), lg_y: str = Form("0"), lg_w: str = Form("0"),
-                   lg_chung: str = Form(""), lg_bat: str = Form(None)):
+                   lg_chung: str = Form(""), lg_bat: str = Form(None),
+                   che_luon: str = Form(None), cochu: str = Form(None)):
     """💾 Áp dụng: phóng to / bật che mờ / hai mức âm lượng ghi vào cài đặt CHUNG
     lg_x/lg_y/lg_w (07/12/2026) = vị trí + cỡ LOGO KÊNH kéo thả (% khung thành phẩm): số →
     ghi riêng video (lg_chung = "1" → ghi luôn làm bản chung); lg_x = "mac" → về mặc định
@@ -2352,6 +2379,8 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
         cai["speed"] = toc
     if lat is not None:                      # ↔ lật ngang (06/12/2026); khung bản cũ không gửi → không đụng
         cai["lat"] = lat in ("1", "true", "on")
+    if che_luon is not None:                 # 🔒 che suốt video (13/12/2026); khung cũ không gửi → không đụng
+        cai["che_luon"] = che_luon in ("1", "true", "on")
     if lg_bat is not None:                   # 🏷 ô Đóng logo kênh (07/12/2026) — cùng khoá với khối ④
         cai["logo_kenh"] = lg_bat in ("1", "true", "on")
     save_settings(cai)
@@ -2379,6 +2408,10 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
     vt = ct.vitri(m["khoa"])
     if vitri is not None:
         vt = ct.luu_vitri(m["khoa"], vitri)
+    # 🔍 Cỡ chữ riêng (13/12/2026): số 50–200 → ghi theo video; "chung" → về cỡ chung khối ④.
+    cc = ct.cochu(m["khoa"])
+    if cochu is not None:
+        cc = ct.luu_cochu(m["khoa"], cochu)
     # 🏷 Hình dán (06/12/2026): hd_mau "khong" (ô rỗng FastAPI coi là không gửi) = bỏ dán; hd_chung = "1" → ghi luôn làm bản CHUNG
     # cho mọi video chưa có bản riêng (bỏ dán + hd_chung → xoá bản chung). Khung cũ không gửi
     # hd_mau → không đụng.
@@ -2422,9 +2455,36 @@ def chinhtruoc_luu(id: str = Form(...), zoom: str = Form("0"), chesub: str = For
                 + (f", ngang {vung['x0']}–{vung['x1']}/{vung['w']}px" if "x0" in vung else "") + ")"
                 if vung else "")
              + f" · chữ cách đáy {f'{vt}% (riêng video này)' if vt is not None else 'tự đặt'}"
+             + (f" · cỡ chữ {cc}% (riêng video này)" if cc is not None else "")
+             + (" · che suốt video" if cai.get("che_luon") else "")
              + f" · tiếng gốc {cai['gocdb'] or 'như cũ'}{' dB' if cai['gocdb'] else ''}"
              f" · giọng đọc {int(cai['ttsdb']):+d} dB.")
-    return JSONResponse({"ok": True, **cai, "vung": vung, "vitri": vt})
+    return JSONResponse({"ok": True, **cai, "vung": vung, "vitri": vt, "cochu": cc})
+
+
+@app.post("/chinhtruoc/logo_macdinh")
+def chinhtruoc_logo_macdinh(id: str = Form(...), lg_x: str = Form("mac"), lg_y: str = Form("0"),
+                            lg_w: str = Form("0"), lg_bat: str = Form(None)):
+    """📌 Lưu logo làm MẶC ĐỊNH (14/12/2026, user: "nút lưu mặc định — tập sau mở lên vẫn áp
+    dụng như vậy, rồi tôi sửa lại ấn áp dụng riêng cho video riêng"). Ghi vị trí + cỡ logo
+    đang thấy làm bản CHUNG (logo_vitri) cho mọi video chưa có bản riêng; lg_x = "mac" (logo
+    đang ở góc phải trên) → xoá bản chung = về góc phải trên. Video đang mở bỏ bản riêng để
+    đi theo mặc định vừa lưu. lg_bat "1"/"0" → ô 🏷 Đóng logo kênh của khối ④."""
+    m = _ct_muc(id)
+    if m is None:
+        return JSONResponse({"error": "không nhận ra video"}, status_code=404)
+    lg = None if (lg_x or "").strip().lower() == "mac" else ct.doc_logo({"x": lg_x, "y": lg_y, "w": lg_w})
+    if lg is None and (lg_x or "").strip().lower() != "mac":
+        return JSONResponse({"error": "vị trí logo không hợp lệ"}, status_code=400)
+    cai = {"logo_vitri": lg}
+    if lg_bat is not None:
+        cai["logo_kenh"] = lg_bat in ("1", "true", "on")
+    save_settings(cai)
+    ct.luu_logo(m["khoa"], None)
+    tail.add(f"🎛 {m['ten']}: 📌 logo kênh mặc định cho mọi video chưa chỉnh riêng — "
+             + (f"tại {lg['x']:g}%:{lg['y']:g}% rộng {lg['w']:g}%" if lg else "góc phải trên")
+             + (f" · logo {'bật' if cai['logo_kenh'] else 'tắt'}" if "logo_kenh" in cai else "") + ".")
+    return JSONResponse({"ok": True, **cai})
 
 
 @app.post("/chinhtruoc/thu")
@@ -2522,6 +2582,7 @@ def _settings_from_form(form) -> dict:
         zoom=_pct(g("zoom"), 0, 100),
         lat=bool(g("lat")),
         chesub=bool(g("chesub")),
+        che_luon=bool(g("che_luon")),
         # ✂ Video dài (06/12/2026): ô chọn chia_kieu "goc" (cắt gốc trước ~60') · "sau" (nhận
         # diện cả bài rồi chia ~30', cách cũ) · "khong". "goc" vẫn giữ chiadoan=True làm dự
         # phòng cho video 45–89 phút (chưa đủ dài để cắt gốc). Trang cũ còn mở (không có ô
@@ -3417,7 +3478,7 @@ async def mo_thumuc(request: Request, base: str = Form("")):
     của TỪNG video, 15/11/2026): mở thư mục riêng của video đó và BÔI CHỌN sẵn
     video thành phẩm — bấm đúp là xem, khỏi dò giữa chục file srt/wav/json."""
     if not base:
-        OUTPUT_DIR.mkdir(exist_ok=True)
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
         try:
             os.startfile(str(OUTPUT_DIR))      # noqa: S606 — máy cục bộ, cố ý
         except Exception as e:
@@ -3568,7 +3629,8 @@ def main() -> None:
     if port != uu_tien:
         print(_bao_doi_cong(uu_tien, port), flush=True)
 
-    OUTPUT_DIR.mkdir(exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    print(f"📁 Các tập lưu ở: {OUTPUT_DIR}", flush=True)
     # Chép nhật ký hàng đợi ra tệp myvideo/web/nhatky/hangdoi_<ngày>.log (05/11/2026, cùng
     # cơ chế với myvoice — JobRunner dùng chung): server này thường chạy ẩn (pythonw), xong
     # mẻ còn tự ngủ/tắt máy, nên tệp là chỗ duy nhất đọc lại được vì sao một việc dừng.

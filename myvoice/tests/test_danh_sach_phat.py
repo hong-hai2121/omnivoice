@@ -88,12 +88,17 @@ class KhopTenTests(unittest.TestCase):
         self.assertIsNone(d.tim_khop("Hào Môn", []))
 
     def test_ten_the_loai_cho_de_bai(self):
-        self.assertEqual(d.ten_the_loai(DS)[:2], ["Truyện Kỳ Ảo – Linh Dị, Mạt Thế", "Ngôn Tình Hiện Đại – Vườn Trường"])
-        with patch.object(d, "lay_danh_sach", return_value=DS[:2]):
-            self.assertEqual(d.ten_the_loai_cho_de_bai(),
-                             '"Truyện Kỳ Ảo – Linh Dị, Mạt Thế"; "Ngôn Tình Hiện Đại – Vườn Trường"')
-        with patch.object(d, "lay_danh_sach", return_value=[]):
-            self.assertEqual(d.ten_the_loai_cho_de_bai(), "")
+        """15/12/2026: đúng các nhóm cố định (16/12: thêm Tâm Lý Xã Hội, bỏ Vườn Trường), không phụ thuộc kênh đang có danh sách nào."""
+        self.assertEqual(d.ten_the_loai(), [d.bo_hau_to(KENH[i]) for i in (6, 3, 4, 2)])
+        with patch.object(d, "lay_danh_sach", side_effect=AssertionError("không được đọc kênh")):
+            self.assertEqual(d.ten_the_loai_cho_de_bai(), "; ".join(f'"{t}"' for t in d.ten_the_loai()))
+
+    def test_tim_nhom(self):
+        self.assertEqual(d.tim_nhom("Hào Môn"), d.bo_hau_to(KENH[4]))
+        self.assertEqual(d.tim_nhom(KENH[6]), d.bo_hau_to(KENH[6]))
+        self.assertEqual(d.tim_nhom(KENH[2]), d.bo_hau_to(KENH[2]))
+        for ngoai in (KENH[0], KENH[5], KENH[1], "Ngôn Tình Hiện Đại", "Truyện Trinh Thám – Phá Án", "", None):
+            self.assertEqual(d.tim_nhom(ngoai), "", ngoai)
 
 
 class XepVaoDanhSachTests(unittest.TestCase):
@@ -115,21 +120,30 @@ class XepVaoDanhSachTests(unittest.TestCase):
         self.assertTrue(d.CACHE_FILE.is_file())                      # doc_api ghi cache
         self.assertEqual(len(d.doc_cache()), 7)
 
-    def test_thieu_thi_tao_moi_cong_khai_co_hau_to_roi_them(self):
-        yt = FakeYouTube()
-        r = d.xep_vao_danh_sach("vid2", "Truyện Trinh Thám – Phá Án, Kỳ Án", self.logs.append, youtube=yt)
+    def test_ngoai_nhom_thi_khong_xep_khong_tao(self):
+        """Kể cả danh sách cũ CÒN trên kênh (Kỳ Ảo, Tiên Hiệp, Vườn Trường) cũng không xếp."""
+        for ten in ("Truyện Trinh Thám – Phá Án, Kỳ Án", KENH[0], KENH[5], KENH[1]):
+            yt = FakeYouTube()
+            self.assertIsNone(d.xep_vao_danh_sach("vid", ten, self.logs.append, youtube=yt))
+            self.assertEqual(yt.calls, [], ten)
+        self.assertTrue(any("không thuộc 4 nhóm" in m for m in self.logs))
+
+    def test_nhom_bi_xoa_tren_kenh_thi_tao_lai_cong_khai_co_hau_to(self):
+        con = [x for x in DS if x["title"] != KENH[4]]
+        yt = FakeYouTube(items=con)
+        r = d.xep_vao_danh_sach("vid2", "Hào Môn", self.logs.append, youtube=yt)
         self.assertEqual(r["created"], True)
-        self.assertEqual(r["playlist_title"], "Truyện Trinh Thám – Phá Án, Kỳ Án | Mimi Audio")
+        self.assertEqual(r["playlist_title"], KENH[4])
         self.assertEqual([c[0] for c in yt.calls], ["playlists.insert", "items.insert"])
         body = yt.calls[0][1]
         self.assertEqual(body["status"], {"privacyStatus": "public"})
-        self.assertEqual(body["snippet"]["title"], "Truyện Trinh Thám – Phá Án, Kỳ Án | Mimi Audio")
+        self.assertEqual(body["snippet"]["title"], KENH[4])
         self.assertEqual(yt.calls[1][1]["snippet"]["playlistId"], "PLnew")
         self.assertTrue(any("ĐÃ TẠO" in m for m in self.logs))
         self.assertIn("PLnew", [x["id"] for x in d.doc_cache()])    # cache có mục mới
         # Không cho tạo mới → bỏ qua, không gọi gì thêm
-        yt2 = FakeYouTube()
-        self.assertIsNone(d.xep_vao_danh_sach("vid3", "Truyện Trinh Thám", self.logs.append, youtube=yt2,
+        yt2 = FakeYouTube(items=con)
+        self.assertIsNone(d.xep_vao_danh_sach("vid3", "Hào Môn", self.logs.append, youtube=yt2,
                                               tao_moi_neu_thieu=False))
         self.assertEqual(yt2.calls, [])
 

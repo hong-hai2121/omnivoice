@@ -149,8 +149,8 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
       <button type="button" class="ghost danger"
               hx-post="/xoa-het" hx-target="#queue" hx-swap="innerHTML"
               hx-disabled-elt="this"
-              hx-confirm="Đưa TẤT CẢ file trong thư mục output vào Thùng rác? (khôi phục được từ Thùng rác Windows)"
-              title="Dọn sạch myvideo/output để làm mẻ mới — chỉ đưa vào Thùng rác Windows, khôi phục được">🗑 Xoá cả output</button>
+              hx-confirm="Đưa TẤT CẢ file trong {{ output_dir }} vào Thùng rác? (khôi phục được từ Thùng rác Windows)"
+              title="Dọn sạch {{ output_dir }} để làm mẻ mới — chỉ đưa vào Thùng rác Windows, khôi phục được">🗑 Xoá cả output</button>
     </div>
   </div>
   </div>{# /bc-nguon #}
@@ -229,11 +229,13 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
         </span>
       </label>
       <label class="field">
-        <span>Model nhận diện (large-v3: đủ câu nhất · large-v3-turbo: nhanh ~2,5 lần)</span>
+        <span>Model nhận diện (MOSS 0.9B: mặc định, chấm câu chuẩn · Whisper large-v3: dự phòng)</span>
+        {# 13/12/2026: MOSS-Transcribe-Diarize 0.9B mặc định (myvideo/moss0.9b/, xem SO_SANH.md);
+           đổi qua lại MOSS ↔ Whisper thoải mái — mốc giờ lưu tệp riêng (_words_moss.json). #}
         <select name="model"
-                title="Đo 25/11/2026 trên phim Trung có nhạc nền, đối chiếu 43 câu phụ đề đốt sẵn: large-v3 nhận đủ 43 câu, large-v3-turbo đủ 41 câu nhưng nhanh hơn khoảng 2,5 lần">
-          {% for m in ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"] %}
-            <option value="{{ m }}" {{ 'selected' if settings.model == m }}>{{ m }}</option>
+                title="MOSS 0.9B (13/12/2026, bản thử 3 phút): chấm câu đủ cả bài, sai 1 chữ so với 8–9 chữ của Whisper large-v3, nhưng chỉ có mốc giờ theo câu. Whisper đo 25/11/2026 trên phim Trung có nhạc nền: large-v3 đủ 43/43 câu, large-v3-turbo 41 câu nhưng nhanh ~2,5 lần. Đổi model rồi chạy lại ① là nhận diện lại; đổi về model cũ thì dùng lại mốc giờ đã lưu.">
+          {% for m, ten in [("moss", "🆕 MOSS 0.9B"), ("large-v3", "Whisper large-v3"), ("large-v3-turbo", "Whisper large-v3-turbo"), ("medium", "Whisper medium"), ("small", "Whisper small"), ("base", "Whisper base"), ("tiny", "Whisper tiny")] %}
+            <option value="{{ m }}" {{ 'selected' if settings.model == m }}>{{ ten }}</option>
           {% endfor %}
         </select>
       </label>
@@ -568,12 +570,12 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
       <label class="field">
         <span>📣 Chữ DƯỚI dải video ở Short — «dòng đậm / dòng nhỏ», ngăn bằng " / " (trống = không vẽ)</span>
         <input name="cta_short" maxlength="120" value="{{ settings.cta_short }}"
-               title="Tiêu đề SEO tự in TO phía TRÊN dải video; chữ này nằm ngay DƯỚI dải: phần trước ' / ' in đậm, phần sau nhỏ hơn. Vd: YTB @HaiCauVietSubx / Link full ở bình luận">
+               title="Tiêu đề SEO tự in TO phía TRÊN dải video; chữ này nằm ngay DƯỚI dải: phần trước ' / ' in đậm, phần sau nhỏ hơn. Vd: YTB @HaiSubx / Link full ở bình luận">
       </label>
       <label class="field">
         <span>📣 Chữ DƯỚI dải video ở bản dưới 1 giờ (trống = không vẽ)</span>
         <input name="cta_1h" maxlength="120" value="{{ settings.cta_1h }}"
-               title="Như ô trên, cho bản <1h TikTok/Facebook. Vd: Full tại YTB: @HaiCauVietSubx">
+               title="Như ô trên, cho bản <1h TikTok/Facebook. Vd: Full tại YTB: @HaiSubx">
       </label>
     </div>
     {# ── Kho KIỂU PHỤ ĐỀ — cùng một khối với myvoice ────────────────────────
@@ -863,6 +865,9 @@ cao nhất qua app Bili23), lần lượt từng link, KHÔNG chạy ①→④">
         lúc có tiếng gốc (khe không thoại hơn 1 giây để nguyên hình — cảnh võ thuật),
         sub Việt đè lên trên dải mờ (bỏ tick = để nguyên sub gốc;
         dò lệch: bấm nút 🫥 ở bảng Kết quả để KÉO dải trên khung hình thật)</label>
+      <label class="chk" style="margin-left:1.6em" title="Bật (mặc định) = dải mờ giữ nguyên suốt video, không tắt ở đoạn im tiếng gốc. Tắt = cách cũ: chỉ che lúc có tiếng gốc, khe im hơn 1 giây để nguyên hình">
+        <input type="checkbox" name="che_luon" {{ 'checked' if settings.che_luon }}>
+        🔒 Che mờ SUỐT video — giữ nguyên, không lúc mở lúc tắt (bỏ tick = chỉ che lúc có tiếng gốc)</label>
       {# 🏷 Nhận diện KÊNH — ba ô mặc định TẮT; file lấy theo HỒ SƠ KÊNH đang
          chọn ở khối 📤 Đăng bài (kenh/<tên>/logo.png · khung.png · outro.mp4).
          Thiếu file thì lượt dựng tự bỏ qua phần đó, không lỗi. #}

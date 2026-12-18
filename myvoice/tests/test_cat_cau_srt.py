@@ -206,8 +206,10 @@ class KhongGioiHanTests(unittest.TestCase):
             media.write_bytes(b"")
             (Path(tmp) / "bai_x0.7_words.json").write_text(
                 json.dumps(chu(*ve, co=1), ensure_ascii=False), encoding="utf-8")
+            # --model large-v3: mốc giờ ghi sẵn ở tên tệp của Whisper (_words.json); từ
+            # 13/12/2026 mặc định là MOSS, đọc tệp riêng _words_moss.json.
             argv = ["video_chamlai_srt.py", str(media), "--no-video", "--no-dich",
-                    "--out-dir", tmp, *them]
+                    "--model", "large-v3", "--out-dir", tmp, *them]
             with patch.object(sys, "argv", argv):
                 v.main()
             return [c[1] for c in dich_srt.parse_srt(str(Path(tmp) / "bai_x0.7.srt"))]

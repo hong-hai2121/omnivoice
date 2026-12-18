@@ -108,13 +108,16 @@ Tôi là kênh "Mimi audio" (truyện audio, truyện full, audio dài kỳ, n�
 ---
 
 ### 🎯 BƯỚC 1: CHỌN TIÊU ĐỀ VIDEO
-Viết 5 tiêu đề hay, mỗi tiêu đề dài 60 – 75 ký tự (tính cả phần "| Mimi audio" ở cuối), rồi chọn ra 1 tiêu đề tốt nhất làm quán quân.
-*Yêu cầu nghiêm ngặt:*
-- Tiêu đề số 1: Luôn bắt đầu bằng cụm từ "Sự Thật Đằng Sau...".
-- Tiêu đề số 2: Luôn bắt đầu bằng cụm từ "Màn...".
-- Tiêu đề số 3: Luôn viết theo mẫu "Câu Chuyện Đời [Tên Nhân Vật Chính] Và Sự Thật Đau Đớn Sau Nhiều Năm...".
-- Tiêu đề số 4: Luôn bắt đầu bằng cụm từ "Truyện Tâm Lý Xã Hội Về Luật Nhân Quả...".
-- Tiêu đề số 5: Luôn bắt đầu bằng cụm từ "Bí Mật Sau Cuộc Đời...".
+Viết 5 tiêu đề, rồi chọn ra 1 tiêu đề NGẮN VÀ DỄ HIỂU NHẤT làm quán quân (không chọn câu kêu nhất).
+*QUAN TRỌNG NHẤT — NGƯỜI VIỆT ĐỌC MỘT LẦN LÀ HIỂU:* người chưa biết gì về truyện, đọc lướt một lần phải hiểu ngay AI gặp CHUYỆN GÌ. Yêu cầu nào khác mà làm câu khó hiểu thì bỏ yêu cầu đó, giữ câu dễ hiểu.
+- NGẮN GỌN, ĐƠN GIẢN để in lên thumbnail: mỗi tiêu đề là MỘT câu MỘT vế theo kiểu [AI] + [GẶP CHUYỆN GÌ], 25 – 45 ký tự, không quá 50 (chưa tính đuôi " | Mimi audio"). Chọn đúng một tình huống lạ nhất của truyện rồi DỪNG: không nối thêm vế trước hay vế sau (nhưng..., rồi..., để..., khi..., nhờ...), phần đó để dành cho mô tả.
+- Câu đúng ngữ pháp, như lời một người kể lại câu chuyện cho bạn mình: có người (cô gái, người vợ, nam sinh...), có việc xảy ra với họ, không bỏ chữ làm câu cụt nghĩa.
+- KHÔNG ghép các cụm từ khóa cạnh nhau cho đủ ý hay đủ chữ, không thêm từ rỗng để giật gân ("Gây Sốc", "Nghẹt Thở", "Rợn Người"). Không mở đầu bằng công thức có sẵn như "Màn...", "Sự Thật Đằng Sau...", "Bí Mật Sau Cuộc Đời...".
+- Dùng từ người Việt nói hằng ngày. Từ kiểu truyện dịch phải đổi ra lời thường: "vả mặt" → "trả đũa", "tra nam" → "gã bạn trai tệ bạc", "mạt thế" → "tận thế", "tang thi" → "xác sống", "dị năng" → "siêu năng lực". Được giữ "trùng sinh", "xuyên không", "hệ thống". Tên riêng ít người biết thì thay bằng vai (cô vợ, anh rể, bạn cùng phòng).
+- Gợi tò mò bằng chính tình huống lạ của truyện, đúng với đoạn trích, không bịa.
+- Viết Hoa Chữ Cái Đầu Mỗi Từ, không dấu câu ở cuối, rồi thêm đuôi " | Mimi audio".
+- Năm tiêu đề kể theo năm cách khác nhau. Trước khi chọn, đọc lại từng câu: câu nào phải đọc hai lần mới hiểu, hoặc người Việt không ai nói như vậy, thì viết lại.
+- Ví dụ để hiểu cách viết (không chép lại): khó hiểu "Màn Từ Chối Thẳng Thừng Của Cô Gái Trùng Sinh Tại Tiệc Lớp" → dễ hiểu "Cô Gái Trùng Sinh Từ Chối Đi Họp Lớp". Khó hiểu "Màn Tự Bịa Dị Năng Bằng Toán Học Gây Sốc" → dễ hiểu "Thầy Giáo Toán Tự Tạo Ra Siêu Năng Lực". Dài dòng "Cô Gái Xuyên Vào Truyện Làm Vợ Gian Thần Nhưng Lại Thương Nhà Chồng" → gọn "Cô Gái Xuyên Vào Truyện Làm Vợ Gian Thần".
 - TUYỆT ĐỐI KHÔNG dùng các từ liên quan đến tiền bạc như: tiền, nghèo, giàu, gia tài, phú hộ, triệu phú, tỷ phú, vàng, bạc... (Cốt truyện có tiền bạc thì dùng từ né tránh như "phú quý", "hào môn", "sự nghiệp".)
 
 ---
@@ -145,8 +148,8 @@ Viết mô tả ĐẦY ĐỦ chuẩn SEO YouTube, dài 900 – 1.400 ký tự, d
 ---
 
 ### 📚 BƯỚC 4: XẾP DANH SÁCH PHÁT (THỂ LOẠI)
-Kênh đang có các danh sách phát theo thể loại: <<DANH_SACH_PHAT>>.
-Dựa vào đoạn trích, chọn ĐÚNG MỘT danh sách phát khớp nhất với thể loại truyện và chép NGUYÊN tên đó. Chỉ khi truyện thật sự không thuộc danh sách nào thì đề xuất MỘT tên thể loại mới, ngắn gọn (3 – 8 từ), cùng phong cách các tên trên (ví dụ: "Truyện Trinh Thám – Phá Án, Kỳ Án"), không ghi đuôi "| Mimi Audio".
+Kênh chỉ có đúng các danh sách phát theo thể loại sau: <<DANH_SACH_PHAT>>.
+Dựa vào đoạn trích, chọn ĐÚNG MỘT danh sách phát khớp nhất với thể loại truyện và chép NGUYÊN tên đó. KHÔNG đặt tên mới, không ghép hai tên, không ghi đuôi "| Mimi Audio".
 In đúng một dòng, không giải thích: Danh sách phát: <tên danh sách phát>
 
 ---
@@ -160,23 +163,18 @@ In đúng một dòng, không giải thích: Danh sách phát: <tên danh sách 
 
 """ + EXCERPT_MARK
 
-# 📚 Danh sách thể loại (danh_sach_phat.py) được điền vào đề bài LÚC GỬI (seo_prompt): lấy từ
-# API kênh, lỗi thì cache; chưa có gì thì bảo AI tự đề xuất. Đề bài tuỳ chỉnh qua
+# 📚 Tên các thể loại (danh_sach_phat.NHOM) được điền vào đề bài LÚC GỬI
+# (seo_prompt); AI chỉ được chọn một trong số đó. Đề bài tuỳ chỉnh qua
 # OMNI_SEO_PROMPT không có mốc <<DANH_SACH_PHAT>> thì giữ nguyên (không có bước 4).
 MOC_DANH_SACH_PHAT = "<<DANH_SACH_PHAT>>"
 
 
 def seo_prompt(log=None) -> str:
-    """Đề bài SEO đầy đủ cho lần gửi này (tên thể loại trên kênh điền vào Bước 4)."""
+    """Đề bài SEO đầy đủ cho lần gửi này (tên các thể loại điền vào Bước 4)."""
     if MOC_DANH_SACH_PHAT not in SEO_PROMPT:
         return SEO_PROMPT
-    try:
-        import danh_sach_phat
-        ten = danh_sach_phat.ten_the_loai_cho_de_bai(log)
-    except Exception as e:
-        (log or print)(f"📚 Không lấy được danh sách phát cho đề bài SEO: {e}")
-        ten = ""
-    return SEO_PROMPT.replace(MOC_DANH_SACH_PHAT, ten or "(kênh chưa có danh sách phát nào — hãy đề xuất tên thể loại)")
+    import danh_sach_phat
+    return SEO_PROMPT.replace(MOC_DANH_SACH_PHAT, danh_sach_phat.ten_the_loai_cho_de_bai(log))
 
 
 def excerpt_body(text):
@@ -350,7 +348,7 @@ def run(input_path, output_path, max_chars=0, keep_open=True, log=print, driver=
 
     log(f"📤 Gửi đoạn đầu ({len(text)} ký tự) KÈM TRỌN ĐỀ BÀI SEO trong MỘT tin (đề bài "
         f"trước, đoạn trích sau mốc “{EXCERPT_MARK}”) qua {g.browser_label()}...")
-    de_bai = seo_prompt(log)        # 📚 kèm tên thể loại (danh sách phát) đang có trên kênh
+    de_bai = seo_prompt(log)        # 📚 kèm tên các thể loại (danh sách phát) của kênh
 
     own_driver = driver is None
     fallback = None     # Firefox dự phòng mở GIỮA CHỪNG — của riêng hàm này, luôn đóng

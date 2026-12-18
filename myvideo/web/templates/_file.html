@@ -22,8 +22,8 @@
       <button type="button" class="ghost small danger"
               hx-post="/xoa-het" hx-target="#queue" hx-swap="innerHTML"
               hx-disabled-elt="this"
-              hx-confirm="Đưa TẤT CẢ file trong thư mục output vào Thùng rác? (khôi phục được từ Thùng rác Windows)"
-              title="Xoá MỌI file trong myvideo/output (của tất cả video) — chỉ đưa vào Thùng rác Windows, khôi phục được">🗑 Clear — xoá hết file trong output</button>
+              hx-confirm="Đưa TẤT CẢ file trong {{ output_dir }} vào Thùng rác? (khôi phục được từ Thùng rác Windows)"
+              title="Xoá MỌI file trong {{ output_dir }} (của tất cả video) — chỉ đưa vào Thùng rác Windows, khôi phục được">🗑 Clear — xoá hết file trong output</button>
     {% endif %}
   </summary>
   <p class="hint">{{ output_dir }} — 🗑 Clear xoá MỌI file trong output (giống nút

@@ -339,11 +339,13 @@ def fetch_scheduled(session) -> tuple[list[dict], list[str], bool]:
             return False
         if when <= now:                    # đã đăng rồi thì không chiếm khung nào nữa
             return False
-        ep = _ep_of(item.get("message") or item.get("description") or "")
+        chu = item.get("message") or item.get("description") or ""
+        ep = _ep_of(chu)
         pid = str(item.get("id") or "")
         # Cùng một bài hiện ở cả hai edge với id khác nhau (id bài đăng vs id
-        # video) → gộp theo (tập, giờ) khi đọc được số tập.
-        key = (ep, when) if ep is not None else (pid, when)
+        # video) → gộp theo (tập, giờ) khi đọc được số tập; bài không ghi số tập (từ
+        # 15/12/2026) thì gộp theo chữ mở đầu + giờ.
+        key = (ep, when) if ep is not None else (" ".join(chu.split())[:80] or pid, when)
         found.setdefault(key, {"when": when, "ep": ep, "id": pid, "edge": edge})
         return True
 
@@ -506,8 +508,16 @@ def page_schedule(session, led: dict) -> dict:
             old = None
         if old and abs((when - old).total_seconds()) > 60:
             moved[ep] = when
-        if (int(ep), when.replace(second=0, microsecond=0)) not in have:
-            slots.append({"when": when, "ep": int(ep), "id": "", "edge": "sổ"})
+        phut = when.replace(second=0, microsecond=0)
+        if (int(ep), phut) not in have:
+            # Bài từ 15/12/2026 không còn số tập trong chữ: bài "không rõ tập" đúng giờ ấy
+            # chính là bài trong sổ → điền số tập vào, đừng tính thành hai bài.
+            cung = next((s for s in slots if s["ep"] is None
+                         and s["when"].replace(second=0, microsecond=0) == phut), None)
+            if cung:
+                cung["ep"] = int(ep)
+            else:
+                slots.append({"when": when, "ep": int(ep), "id": "", "edge": "sổ"})
 
     # Bài trong sổ KHÔNG có video_id (ghi từ đời cũ) thì không tra thẳng được →
     # cứ coi khung đó là bận. Thà bỏ trống một khung còn hơn đăng chồng lên bài
@@ -992,7 +1002,7 @@ def find_video_ngan(folder: Path) -> Path | None:
     """Video CẮT NGẮN giống TikTok của tập (tiktok.mp4), kể cả sau khi đã đổi tên.
 
     Đăng YouTube xong thì dang_tap_youtube.rename_doc đổi tiktok.mp4 thành đúng
-    tiêu đề SEO TikTok ('Full ở Mimi audio Số 12 - ….mp4'), hoặc 'tiktok <giờ>.mp4'
+    tiêu đề SEO TikTok ('Full Tên truyện.mp4'), hoặc 'tiktok <giờ>.mp4'
     khi chưa có tiêu đề. Tên mới ghi ở youtube_upload.json (`tiktok_file`) nên tra
     đó trước, hai mẫu tên chỉ là đường lui khi bản ghi mất. short.mp4 (≤2:50, cho
     YouTube Short) KHÔNG tính — nó ngắn hơn hẳn bản TikTok.
@@ -1053,12 +1063,13 @@ def caption_for(core, folder: Path, episode: str,
     rồi tới mô tả SEO.
     """
     seo = core.seo_blocks(folder, episode)
-    n = int(episode)
     head = title_for(seo, episode, ban)
     if head:
         desc = f"{head}\n\n{seo['desc']}" if seo.get("desc") else head
         return head, desc
-    head = f"Số {n} #MimiAudioSo{episode}"
+    # Tập chưa có SEO: lấy tên truyện ở tên thư mục, không ghi số tập (15/12/2026).
+    ten = folder.name.split(" - ", 1)[1].strip() if " - " in folder.name else ""
+    head = f"{ten} #MimiAudio".strip()
     if norm_ban(ban) == BAN_NGAN:
         head = f"{TIKTOK_TITLE_HEAD} {head}"
     return head, head

@@ -6,6 +6,7 @@ import os
 import re
 import struct
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -28,17 +29,35 @@ TIKTOK_MAX_SECONDS = 60 * 60
 VARIANTS = ("dai", "nua", "ngan")
 
 
-# 10/12/2026: video d\u1ecdc t\u1ea1m t\u1eaft (make_video_doc=false) n\u00ean t\u1eadp m\u1edbi KH\u00d4NG c\u00f2n "[Full] \u2026" /
-# facebook*.mp4; b\u1ea3n Full l\u1ea5y th\u00eam YOUTUBE.mp4 (video ngang \u0111\u00e3 \u0111\u0103ng YouTube, 16:9, c\u00f3 ti\u1ebfng).
-# KH\u00d4NG l\u1ea5y YOUTUBE_goc.mp4 (b\u1ea3n g\u1ed1c kh\u00f4ng ti\u1ebfng cho video d\u1ecdc). ffmpeg ghi th\u1eb3ng YOUTUBE.mp4
-# trong l\u00fac d\u1ef1ng (~40 ph\u00fat) n\u00ean file ch\u01b0a \u0111\u1ecdc \u0111\u01b0\u1ee3c th\u1eddi l\u01b0\u1ee3ng (moov ch\u01b0a ghi) = \u0111ang d\u1ef1ng \u2192 b\u1ecf.
+# 10/12/2026: video dọc tạm tắt (make_video_doc=false) nên tập mới KHÔNG còn "[Full] …" /
+# facebook*.mp4; bản Full lấy thêm YOUTUBE.mp4 (video ngang đã đăng YouTube, 16:9, có tiếng).
+# KHÔNG lấy YOUTUBE_goc.mp4 (bản gốc không tiếng cho video dọc). ffmpeg ghi thẳng YOUTUBE.mp4
+# trong lúc dựng (~40 phút) nên file chưa đọc được thời lượng (moov chưa ghi) = đang dựng → bỏ.
 HORIZONTAL_FULL = "YOUTUBE.mp4"
+# 18/12/2026: video dọc bật lại. myvoice dựng YOUTUBE.mp4 trước, ~4 phút sau mới có facebook.mp4
+# (đăng YouTube xong đổi tên thành "[Full] …"). Quét trong khoảng đó từng lấy nhầm bản ngang
+# (hoặc facebook.mp4 đang ghi dở) → bản dọc chưa xong thì CHỜ, chỉ lấy YOUTUBE.mp4 khi tập không có bản dọc:
+#   • myvoice đang tắt "make_video_doc" → không chờ;
+#   • bật, mà YOUTUBE.mp4 xong đã quá DOC_WAIT_SECONDS vẫn chưa có bản dọc → coi như không có (tập cũ làm lúc
+#     tắt video dọc, hoặc lượt dựng dọc hỏng) → lấy bản ngang.
+DOC_WAIT_SECONDS = 60 * 60
+OPTS_FILE = Path(__file__).resolve().parents[2] / "myvoice" / "taogiong_options.json"
+
+
+def video_doc_dang_bat(opts_file=None):
+    """myvoice có đang dựng video dọc không (make_video_doc; mặc định bật như myvoice)."""
+    try:
+        data = json.loads(Path(opts_file or OPTS_FILE).read_text(encoding="utf-8-sig"))
+        return bool(data.get("make_video_doc", True)) if isinstance(data, dict) else True
+    except (OSError, ValueError):
+        return True
 
 
 def pick_video(folder, kind):
     names = sorted(p for p in folder.iterdir() if p.is_file())
     patterns = {
-        "dai": (("[Full] ", ".mp4"), ("facebook", ".mp4"), (HORIZONTAL_FULL, "")),
+        # Bản dọc đầy đủ thôi; YOUTUBE.mp4 (ngang) do scan_episodes xét sau, chỉ khi không có bản dọc.
+        "dai": (("[Full] ", ".mp4"), ("facebook", ".mp4")),
         "nua": (("Full \u1edf ", ".mp4"), ("tiktok", ".mp4")),
         "ngan": (("short.mp4", ""),),
     }[kind]
@@ -53,8 +72,17 @@ def is_horizontal_full(path):
     return path is not None and path.name == HORIZONTAL_FULL
 
 
+def tuoi_file(path, now=None):
+    """Số giây từ lần ghi cuối (ffmpeg ghi tới khi xong, nên = thời gian từ lúc dựng xong)."""
+    return (time.time() if now is None else now) - path.stat().st_mtime
+
+
+def hhmm(path):
+    return time.strftime("%H:%M %d/%m", time.localtime(path.stat().st_mtime))
+
+
 def tiktok_title(title):
-    """"Truy\u1ec7n Full <ti\u00eau \u0111\u1ec1 YouTube>"; b\u1ecf ti\u1ec1n t\u1ed1 c\u0169 "Full \u1edf " n\u1ebfu c\u00f3, kh\u00f4ng l\u1eb7p ti\u1ec1n t\u1ed1 m\u1edbi."""
+    """"Truyện Full <tiêu đề YouTube>"; bỏ tiền tố cũ "Full ở " nếu có, không lặp tiền tố mới."""
     title = str(title or "").strip()
     if not title:
         return ""
@@ -124,10 +152,14 @@ def hms(seconds):
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
-def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
+def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS, doc_bat=None, now=None):
+    if doc_bat is None:
+        doc_bat = video_doc_dang_bat()
     if kind not in ("dai", "nua", "ngan"):
         raise ValueError("Loai video phai la dai, nua hoac ngan.")
-    root = root.resolve()
+    # kịch_bản là liên kết sang ổ E (16/12/2026): trả về đường D:\… như cũ để extension nhận ra
+    # tập đã có (đã đăng), chỉ dùng đường thật cho phép kiểm 'nằm trong'.
+    root, root_that = root.absolute(), root.resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"Khong thay thu muc: {root}")
     rows, notes, folders = [], [], []
@@ -138,18 +170,39 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                 continue
             # Inventory folders even when a video variant is absent or unfinished.
             folders.append(str(folder))
-            if not folder.resolve().is_relative_to(root):
+            if not folder.resolve().is_relative_to(root_that):
                 continue
             # Every variant once: its file, its length, and whether TikTok would accept it.
-            candidates, durations, variants, too_long = {}, {}, {}, {}
+            candidates, durations, variants, too_long, cho_doc = {}, {}, {}, {}, {}
             for variant in VARIANTS:
                 candidate = pick_video(folder, variant)
-                if candidate is None or not candidate.resolve().is_relative_to(root) or candidate.stat().st_size == 0:
-                    continue
-                seconds = video_duration(candidate)
-                if is_horizontal_full(candidate) and seconds is None:
-                    # YOUTUBE.mp4 đang được ffmpeg ghi (chưa có moov) → chưa phải video xong.
-                    notes.append(f"{folder.name}: {candidate.name} đang dựng dở (chưa đọc được thời lượng), chờ lần quét sau")
+                if candidate is not None and (not candidate.resolve().is_relative_to(root_that) or candidate.stat().st_size == 0):
+                    candidate = None
+                seconds = video_duration(candidate) if candidate is not None else None
+                if variant == "dai" and candidate is not None and seconds is None:
+                    if tuoi_file(candidate, now) < DOC_WAIT_SECONDS:
+                        # Bản dọc đang được ffmpeg ghi (chưa có moov): chờ, KHÔNG lùi về bản ngang.
+                        cho_doc[variant] = f"Video d\u1ecdc {candidate.name} \u0111ang d\u1ef1ng d\u1edf, ch\u1edd d\u1ef1ng xong (kh\u00f4ng l\u1ea5y b\u1ea3n ngang YOUTUBE.mp4)"
+                        notes.append(f"{folder.name}: {cho_doc[variant]}")
+                        continue
+                    # Để lâu vẫn không đọc được = file hỏng (lượt dựng bị ngắt) → coi như không có bản dọc.
+                    notes.append(f"{folder.name}: {candidate.name} kh\u00f4ng \u0111\u1ecdc \u0111\u01b0\u1ee3c th\u1eddi l\u01b0\u1ee3ng (file h\u1ecfng?), b\u1ecf qua b\u1ea3n d\u1ecdc n\u00e0y")
+                    candidate = None
+                if variant == "dai" and candidate is None:
+                    ngang = folder / HORIZONTAL_FULL
+                    if not ngang.is_file() or ngang.stat().st_size == 0 or not ngang.resolve().is_relative_to(root_that):
+                        continue
+                    seconds = video_duration(ngang)
+                    if seconds is None:
+                        # YOUTUBE.mp4 đang được ffmpeg ghi (chưa có moov) → chưa phải video xong.
+                        notes.append(f"{folder.name}: {ngang.name} \u0111ang d\u1ef1ng d\u1edf (ch\u01b0a \u0111\u1ecdc \u0111\u01b0\u1ee3c th\u1eddi l\u01b0\u1ee3ng), ch\u1edd l\u1ea7n qu\u00e9t sau")
+                        continue
+                    if doc_bat and tuoi_file(ngang, now) < DOC_WAIT_SECONDS:
+                        cho_doc[variant] = (f"\u0110ang ch\u1edd video d\u1ecdc: YOUTUBE.mp4 xong l\u00fac {hhmm(ngang)}, myvoice \u0111ang b\u1eadt video d\u1ecdc "
+                                            f"\u2192 ch\u01b0a l\u1ea5y b\u1ea3n ngang (qu\u00e1 {DOC_WAIT_SECONDS // 60} ph\u00fat v\u1eabn kh\u00f4ng c\u00f3 b\u1ea3n d\u1ecdc m\u1edbi l\u1ea5y)")
+                        continue
+                    candidate = ngang
+                if candidate is None:
                     continue
                 candidates[variant] = candidate
                 if seconds is not None:
@@ -167,7 +220,7 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                 continue
             title, episode = "", ""
             metadata = folder / "youtube_upload.json"
-            if metadata.is_file() and metadata.resolve().is_relative_to(root):
+            if metadata.is_file() and metadata.resolve().is_relative_to(root_that):
                 try:
                     data = json.loads(metadata.read_text(encoding="utf-8-sig"))
                     if not isinstance(data, dict):
@@ -184,7 +237,9 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                 status, note = "\u0111\u00e3 \u0111\u0103ng", "Da co bien nhan tiktok_upload.json"
             elif video is None:
                 status = NO_VIDEO
-                if kind in too_long:
+                if kind in cho_doc:
+                    note = cho_doc[kind]
+                elif kind in too_long:
                     note = f"B\u1ea3n {KIND_NAMES[kind]} d\u00e0i {hms(too_long[kind])}, qu\u00e1 60 ph\u00fat TikTok kh\u00f4ng nh\u1ead\u006e \u2192 b\u1ecf qua t\u1ead\u0070"
                 else:
                     note = f"Chua co ban {KIND_NAMES[kind]}"
@@ -197,6 +252,8 @@ def scan_episodes(root=ROOT, kind="dai", hashtags=DEFAULT_HASHTAGS):
                 "hashtag": ((f"#MimiAudioSo{episode} " if episode else "") + hashtags).strip(),
                 "gio_dang": "", "trang_thai": status, "ghi_chu": note,
                 "variants": variants, "thoi_luong": durations, "statusOrigin": "receipt" if uploaded else "",
+                # Bản dọc sắp có: extension bỏ bản ngang đã lỡ lấy ở lần quét trước (model.mergeScan).
+                "cho_doc": kind in cho_doc,
             })
         except OSError as error:
             folders_complete = False

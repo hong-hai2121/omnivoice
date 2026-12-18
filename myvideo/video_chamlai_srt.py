@@ -92,6 +92,7 @@ from nhandien_giongnoi import (  # noqa: E402
     get_model,
 )
 sys.path.insert(0, SCRIPT_DIR)
+import noi_luu  # noqa: E402  — nơi lưu các tập (E:\Myvideo)
 import doan  # noqa: E402  — chia / ghép đoạn video dài (xem doan.py)
 
 # ---------------- Quy tắc ngắt câu theo từng tiếng ----------------
@@ -219,6 +220,35 @@ NGON_NGU = {
     },
 }
 MAC_DINH = "zh"
+
+# 13/12/2026: MOSS-Transcribe-Diarize 0.9B là model nhận diện MẶC ĐỊNH (thay Whisper
+# large-v3 — bản thử 3 phút: chấm câu đủ cả bài, 1 chữ sai so với 8–9 của Whisper, xem
+# moss0.9b/SO_SANH.md). Mã + model MOSS nằm gọn trong myvideo/moss0.9b/ và chạy thành
+# TIẾN TRÌNH RIÊNG (moss_words.py) → xong là trả VRAM. Tên Whisper vẫn chọn được.
+MOSS = "moss"
+MOSS_SCRIPT = os.path.join(SCRIPT_DIR, "moss0.9b", "moss_words.py")
+MODEL_MAC_DINH = MOSS
+
+
+def words_json_path(out_dir, base, tag, lang, model):
+    """Mốc giờ lưu RIÊNG theo tiếng VÀ theo họ model: đổi --lang hay đổi MOSS ↔ Whisper
+    là nhận diện lại chứ không xài nhầm bản kia (tên cũ _words.json = Whisper tiếng Trung).
+    Các cỡ Whisper với nhau vẫn dùng chung một tệp như trước."""
+    hau_to = "" if lang == MAC_DINH else f"_{lang}"
+    if model == MOSS:
+        hau_to += "_moss"
+    return os.path.join(out_dir, f"{base}{tag}_words{hau_to}.json")
+
+
+def transcribe_moss(audio_path, words_json, lang=MAC_DINH):
+    """Gọi moss0.9b/moss_words.py (tiến trình riêng), đọc lại danh sách chữ nó ghi."""
+    ret = subprocess.run([sys.executable, "-u", MOSS_SCRIPT, audio_path, words_json,
+                          "--lang", lang])
+    if ret.returncode != 0 or not os.path.isfile(words_json):
+        print(f"❌ MOSS nhận diện lỗi (mã {ret.returncode}).")
+        return []
+    with open(words_json, encoding="utf-8") as f:
+        return [list(w) for w in json.load(f)]
 
 
 def _cfg(lang):
@@ -1348,9 +1378,10 @@ def main():
                         help="Tiếng GỐC của video: zh = Trung (mặc định), en = Anh.")
     parser.add_argument("--speed", type=float, default=0.7,
                         help="Tốc độ sau khi làm chậm (mặc định 0.7).")
-    parser.add_argument("--model", default="large-v3",
-                        help="Model whisper: tiny/base/small/medium/large-v3-turbo/large-v3 "
-                             "(mặc định large-v3 — đo 25/11/2026 trên phim Trung có nhạc nền, "
+    parser.add_argument("--model", default=MODEL_MAC_DINH,
+                        help="moss = MOSS-Transcribe-Diarize 0.9B (mặc định từ 13/12/2026, xem "
+                             "moss0.9b/SO_SANH.md) hoặc model whisper: tiny/base/small/medium/"
+                             "large-v3-turbo/large-v3 (đo 25/11/2026 trên phim Trung có nhạc nền, "
                              "43 câu: large-v3 đủ 43, large-v3-turbo đủ 41 nhưng nhanh hơn ~2,5 lần).")
     parser.add_argument("--max-chars", type=int, default=None,
                         help="Số chữ tối đa mỗi dòng SRT: đủ mức này thì ngắt tại dấu phụ. "
@@ -1392,8 +1423,8 @@ def main():
                              "SRT dời lên và video chậm render từ giây N của bản gốc — nhạc hiệu / "
                              "lời mở đầu không vào video nền. Câu nằm quá nửa trong quãng bỏ thì "
                              "bỏ. Video chậm có sẵn mà lệch thời lượng thì tự render lại. 0 = không bỏ.")
-    parser.add_argument("--out-dir", default=os.path.join(SCRIPT_DIR, "output"),
-                        help="Thư mục lưu kết quả (mặc định myvideo/output).")
+    parser.add_argument("--out-dir", default=str(noi_luu.OUTPUT_DIR),
+                        help="Thư mục lưu kết quả (mặc định: noi_luu.py — E:\\Myvideo).")
     parser.add_argument("--ten", default="",
                         help="Tên GỐC của file kết quả thay cho tên file nguồn: web gửi "
                              f"'{doan.TEN_PHIM}' → {doan.TEN_PHIM}_x0.8.mp4, đoạn {doan.TEN_DOAN}01_x0.8… "
@@ -1418,8 +1449,7 @@ def main():
     temp_wav = os.path.join(args.out_dir, f"{base}{tag}_temp_audio.wav")
     # Mốc giờ lưu RIÊNG theo tiếng: đổi --lang là nhận diện lại chứ không xài
     # nhầm mốc giờ của tiếng kia (tên cũ _words.json giữ nguyên cho tiếng Trung).
-    hau_to = "" if args.lang == MAC_DINH else f"_{args.lang}"
-    words_json = os.path.join(args.out_dir, f"{base}{tag}_words{hau_to}.json")
+    words_json = words_json_path(args.out_dir, base, tag, args.lang, args.model)
 
     try:
         # 1+2. Lấy mốc giờ từng chữ: đã lưu từ lần trước thì dùng lại (đổi ngưỡng
@@ -1448,15 +1478,20 @@ def main():
             # Audio 16kHz mono ĐÃ làm chậm → mốc giờ ASR khớp thẳng video chậm.
             if not extract_audio(args.media, temp_wav, tempo=args.speed):
                 sys.exit(1)
-            words = transcribe_words(temp_wav, model_name=args.model, lang=args.lang,
-                                     khong_ngu_canh=args.khong_ngu_canh)
-            # Nhận diện xong là Whisper hết việc: nhả ngay chứ đừng để nó ngồi
-            # trong VRAM suốt mấy phút render video bên dưới (libx264 chạy CPU
-            # nhưng card còn phải chia cho Chrome, và bước sau cần chỗ trống).
-            free_model()
-            with open(words_json, "w", encoding="utf-8") as f:
-                json.dump(words, f, ensure_ascii=False)
-            print(f"💾 Đã lưu mốc giờ từng chữ: {words_json}")
+            if args.model == MOSS:
+                # moss_words.py tự ghi words_json (+ _moss_segments.json, _moss_raw.txt).
+                print("🎙 Nhận diện bằng MOSS-Transcribe-Diarize 0.9B...", flush=True)
+                words = transcribe_moss(temp_wav, words_json, lang=args.lang)
+            else:
+                words = transcribe_words(temp_wav, model_name=args.model, lang=args.lang,
+                                         khong_ngu_canh=args.khong_ngu_canh)
+                # Nhận diện xong là Whisper hết việc: nhả ngay chứ đừng để nó ngồi
+                # trong VRAM suốt mấy phút render video bên dưới (libx264 chạy CPU
+                # nhưng card còn phải chia cho Chrome, và bước sau cần chỗ trống).
+                free_model()
+                with open(words_json, "w", encoding="utf-8") as f:
+                    json.dump(words, f, ensure_ascii=False)
+                print(f"💾 Đã lưu mốc giờ từng chữ: {words_json}")
         if not words:
             print("❌ Không nhận diện được chữ nào.")
             sys.exit(1)

@@ -46,8 +46,8 @@ DEFAULT_RESULT_DOCX = KICHBAN_DIR / "tiengTrung.docx"
 
 # turbo = encoder của large-v3 + decoder rút còn 4 lớp: nặng ngang medium (1.5GB)
 # nhưng nhanh hơn hẳn và nghe chuẩn hơn medium.
-MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
-DEFAULT_MODEL = "medium"
+MODELS = recog.MODELS          # moss (MOSS 0.9B, mặc định 14/12/2026) + Whisper
+DEFAULT_MODEL = recog.MODEL_MAC_DINH
 # Tốc độ phát audio khi nhận diện (0.7 = chậm lại cho dễ bắt chữ với giọng đọc nhanh)
 SPEEDS = ["0.6", "0.7", "0.8", "0.9", "1.0"]
 DEFAULT_SPEED = "0.7"

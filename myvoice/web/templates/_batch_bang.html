@@ -3,6 +3,50 @@
    bảng (/partials/recog-table?form=…) để ô tick tập vẫn thuộc đúng form.
    Ô tick tập đồng bộ giữa hai trang và mọi tab (app.js, khối "Ô tick tập"). #}
 <div class="panel">
+  {# 🎞 Ô tick NHANH "Lấy video tải xuống làm video nguồn" (12/12/2026 — user: "copy thêm 1 nút lên
+     trên Chọn tập trong kịch_bản/ để dễ tick"). Cùng MỘT cài đặt với ô ở khối 4 Video ngang
+     (ngang_tu_nguon): tick ở đây là ghi ngay qua /chinhtruoc/tu-nguon và ô bên kia đổi theo; tick
+     bên kia thì ô này đổi theo. KHÔNG có name + data-khongluu: khối nằm trong form của trang nên
+     không được gửi kèm / không kích tự lưu của form đó. Home không truyền tu_nguon → lấy từ opts. #}
+  {% set tn = tu_nguon if tu_nguon is defined else (opts.ngang_tu_nguon if opts is defined else false) %}
+  <label class="chk tunguon-nhanh" data-khongluu
+         title="Bật: video ngang lấy chính video tải xuống của tập làm hình (tắt tiếng gốc, kéo khớp giọng đọc) thay vì ghép clip kho. Cùng một ô với “🎞 Lấy video tải xuống làm video nguồn” ở khối 4 Video ngang — tick ở đâu cũng được, lưu ngay.">
+    <input type="checkbox" id="tuNguonNhanh" {{ 'checked' if tn }}>
+    <b>🎞 Lấy video tải xuống làm video nguồn (thay ghép clip)</b>
+    <span class="tunguon-ghi" id="tuNguonNhanhGhi">{{ 'đang BẬT' if tn else 'đang TẮT' }}</span>
+  </label>
+  <script>
+  (function () {
+    const o = document.getElementById("tuNguonNhanh"), ghi = document.getElementById("tuNguonNhanhGhi");
+    if (!o) return;
+    const goc = () => document.querySelector("input[name=ngang_tu_nguon]");
+    const ve = bat => { o.checked = bat; ghi.textContent = bat ? "đang BẬT" : "đang TẮT"; ghi.classList.toggle("bat", bat); };
+    const bao = t => { if (window.mvToast) window.mvToast([t]); };
+    ve(o.checked);
+    window.mvTuNguonNhanh = ve;                 // khung 🎛 gọi khi 💾 bật luôn 🎞
+    o.addEventListener("change", async () => {
+      const bat = o.checked;
+      o.disabled = true;
+      try {
+        const fd = new FormData();
+        fd.append("bat", bat ? "1" : "0");
+        const r = await fetch("/chinhtruoc/tu-nguon", { method: "POST", body: fd, credentials: "same-origin" });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.error) throw new Error(d.error || ("HTTP " + r.status));
+        ve(!!d.tu_nguon);
+        const g = goc(); if (g) g.checked = !!d.tu_nguon;
+        const canh = document.getElementById("ctCanhTuNguon"); if (canh && d.tu_nguon) canh.remove();
+        bao(d.tu_nguon ? "🎞 Đã BẬT lấy video tải xuống làm video nguồn" : "🎞 Đã TẮT lấy video tải xuống làm video nguồn — video ngang ghép clip kho");
+      } catch (e) {
+        ve(!bat);
+        bao("⛔ Không lưu được ô 🎞 — " + e.message);
+      }
+      o.disabled = false;
+    });
+    // Tick ở ô gốc (khối 4 Video ngang, tự lưu theo form) → ô nhanh đổi theo.
+    document.addEventListener("change", e => { if (e.target && e.target.name === "ngang_tu_nguon") ve(e.target.checked); });
+  })();
+  </script>
   <div class="phead">
     <h2>Chọn tập trong kịch_bản/</h2>
     <span class="spacer"></span>
@@ -12,8 +56,10 @@
             onclick="htmx.trigger('#recogtable', 'refresh')">🔄 Làm mới</button>
     {# Xoá TỔNG: mọi thư mục tập vào Thùng rác — app.js hỏi xác nhận rồi POST
        /tap/xoa-tatca. type="button" vì khối này nằm trong form của trang. #}
+    <button class="ghost" type="button" id="nut-xoa-rac"
+            title="Tập đã dựng xong: giữ video dài, Short, TikTok; kịch bản, giọng và file tạm vào Thùng rác. Tập đang làm dở không đụng.">🧹 Xoá rác</button>
     <button class="ghost danger" type="button" id="nut-xoa-tatca"
-            title="Đưa TẤT CẢ thư mục tập trong kịch_bản/ vào Thùng rác Windows (khôi phục được)">🗑 Xoá hết</button>
+            title="Đưa TẤT CẢ thư mục tập vào Thùng rác Windows: cả video thành phẩm lẫn rác">🗑 Xoá hết</button>
   </div>
   <div id="recogtable" hx-get="/partials/recog-table{{ '?form=' ~ bform if bform }}"
        hx-trigger="refresh, every 15s" hx-swap="innerHTML">

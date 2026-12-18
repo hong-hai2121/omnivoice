@@ -27,10 +27,10 @@
       </label>
       <div class="grid">
         <label class="field">
-          <span>Model nhận diện</span>
+          <span title="MOSS 0.9B mặc định từ 14/12/2026 (chấm câu chuẩn, ít sai chữ hơn Whisper); Whisper vẫn chọn được">Model nhận diện</span>
           <select name="model">
-            {% for m in ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"] %}
-              <option value="{{ m }}" {{ 'selected' if pipe.model == m }}>{{ m }}</option>
+            {% for m in ["moss", "large-v3", "large-v3-turbo", "medium", "small", "base", "tiny"] %}
+              <option value="{{ m }}" {{ 'selected' if pipe.model == m }}>{{ "🆕 MOSS 0.9B" if m == "moss" else "Whisper " ~ m }}</option>
             {% endfor %}
           </select>
         </label>

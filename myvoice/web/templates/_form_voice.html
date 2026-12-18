@@ -1,6 +1,6 @@
 {# Khối tạo giọng + video — dùng chung cho trang Giọng nói và trang Home.
    Cần: opts, web, voices, effects, ngang_sources, ngang_chon, sub_modes, effect_none,
-   current_voice, voice_dir, input_txt, output_wav, has_audio, tiktok_episode. #}
+   current_voice, voice_dir, input_txt, output_wav, has_audio. #}
 {# Hidden "_bools" khai ô này CÓ trên trang → server chỉ sửa đúng những ô hiển thị
    (checkbox bỏ tick thì trình duyệt không gửi gì — xem chú thích ở server.py). #}
 {% macro chk(name, label, opts, title='') %}
@@ -61,8 +61,6 @@
 <datalist id="nguon_zooms">{% for z in ["100","110","120","130","150"] %}<option value="{{ z }}">{% endfor %}</datalist>
 <datalist id="pitches">{% for p in ["-3","-2","-1","0","1","1.5","2","2.5","3","4"] %}<option value="{{ p }}">{% endfor %}</datalist>
 
-{# id để ô "Số tập" đặt bên khối Thumbnail vẫn gửi kèm được (xem
-   _field_tiktok_episode.html). #}
 <form id="voiceform" class="form-grid" method="post" action="/giongnoi" data-tuluu="/giongnoi/luu">
 
   {# 06/11/2026: mỗi khối là MỘT HÀNG thu gọn được (details.fold — xem app.css và cuối
@@ -267,7 +265,11 @@
       {# 🎬 Intro kênh (09/12/2026): file .mp4 mới nhất trong myvoice/intro/ nối vào đầu video
          ngang ngay trong lượt ffmpeg dựng (scripts/video_intro.py) — không mã hoá lại. #}
       {{ chk('ngang_intro', '🎬 Ghép intro kênh vào đầu video ngang', opts,
-             'Lấy file .mp4 mới nhất trong thư mục myvoice/intro/ (đổi intro = bỏ file mới vào) nối vào đầu YOUTUBE.mp4 ngay trong lượt dựng, scale về 1920×1080, tiếng đổi mẫu cho khớp giọng. Video gốc cho bản dọc không có intro. Thiếu file thì dựng không intro.') }}
+             'Lấy file .mp4 mới nhất trong thư mục myvoice/intro/ (đổi intro = bỏ file mới vào) nối vào đầu YOUTUBE.mp4 ngay trong lượt dựng, scale về 1920×1080, tiếng đổi mẫu cho khớp giọng. Video gốc cho bản dọc không có intro. Thiếu file thì dựng không intro. Mặc định TẮT (12/12/2026).') }}
+      {# 🎬 Outro kênh (12/12/2026): bản sao của intro nhưng nối vào CUỐI video ngang, kho
+         myvoice/outro/ (scripts/video_outro.py), cùng lượt ffmpeg; bật/tắt độc lập với intro. #}
+      {{ chk('ngang_outro', '🎬 Ghép outro kênh vào cuối video ngang', opts,
+             'Lấy file .mp4 mới nhất trong thư mục myvoice/outro/ (đổi outro = bỏ file mới vào) nối vào cuối YOUTUBE.mp4 ngay trong lượt dựng, scale về 1920×1080, tiếng đổi mẫu cho khớp giọng. Video gốc cho bản dọc không có outro. Thiếu file thì dựng không outro. Mặc định BẬT.') }}
       {# 🎞 Lấy VIDEO TẢI XUỐNG của tập làm video nguồn (24/10/2026) thay ghép clip
          videongang/: file tải về giữ nguyên tiếng cho bước nhận diện + dịch; tới lúc
          dựng video mới tắt tiếng gốc, phóng to N% cắt giữa, kéo thời lượng khớp giọng. #}
@@ -791,7 +793,7 @@
   <details class="panel fold" data-fold="gn-doc" open>
     <summary class="phead"><span class="num">7</span><h2>Video dọc (1080×1920)</h2></summary>
     <div class="foldbody foldsplit">
-      {# Trái: ô chỉnh. Phải: xem trước bố cục dọc theo 3 màu logo. #}
+      {# Trái: ô chỉnh. Phải: xem trước bố cục dọc theo 4 kiểu bìa đang dùng. #}
       <div class="foldmain">
         <div class="chks">
           {{ chk('make_video_doc', 'Dựng video dọc', opts) }}
@@ -815,8 +817,8 @@
         </div>
         <div class="chks">
           <span class="lbl">Nguồn hình:</span>
-          {{ chk('doc_khung', '🖼 Video gốc bản ngang + bố cục dọc thoáng', opts,
-                 'Nhanh, không ghép clip dọc: bản dọc = vùng giữa của video gốc bản ngang đặt NGUYÊN cỡ (1:1, không phóng) vào dải giữa 1080×852, nền là chính video làm mờ, phía trên logo nhỏ + tiêu đề tập chữ trắng, phía dưới dòng "Nghe trọn tập tại kênh Mimi audio" (bố cục 08/11/2026, bỏ khung hoa / thẻ giấy / ảnh mèo). Logo cùng màu logo bản ngang. Phụ đề dọc nằm trong dải video. Tắt 🖼 thì dùng ♻ / 📁.') }}
+          {{ chk('doc_khung', '🖼 Video gốc bản ngang + bìa kênh', opts,
+                 'Nhanh, không ghép clip dọc: lấy video gốc của bản ngang đặt vào ô giữa, quanh là bìa kênh cùng kiểu với video ngang của tập (5 kiểu, mỗi tập một kiểu, xáo ngẫu nhiên), trên là tiêu đề tập, dưới là hai mèo và dòng Nghe trọn tập tại Mimi Audio. Video gốc dọc thì giữ trọn hình.') }}
           {{ chk('doc_from_ngang', '♻ Dùng lại video ngang', opts,
                  'Phóng to video ngang cho khớp chiều cao rồi cắt giữa. Chỉ dùng khi tắt 🖼; bật cả ♻ lẫn 📁 thì 📁 thắng.') }}
           {{ chk('doc_from_subfolder', '📁 Ghép từ thư mục con videodoc', opts,
@@ -824,16 +826,16 @@
         </div>
         <div class="actions"><button name="action" value="doc">▶ Dựng lại video dọc</button></div>
       </div>
-      {# Xem trước bố cục dọc (3 màu logo, cùng màu logo bản ngang).
+      {# Xem trước bố cục dọc, các kiểu bìa đang dùng (video_bia.kieu_bat) — mỗi tập một kiểu, xáo ngẫu nhiên.
          Ảnh do scripts/video_doc_khung.xem_truoc vẽ, cache ở static/khungdoc. #}
       <div class="foldside khungdoc-xt" style="display:flex;flex-wrap:wrap;gap:10px">
-        {% for mau in ['tím', 'xanh', 'đỏ'] %}
+        {% for kieu, ten in [(1, 'Hồng mèo'), (2, 'Đêm trăng sao'), (3, 'Kem ca rô'), (4, 'Xanh mây')] %}
           <figure style="margin:0;text-align:center">
-            <a href="/giongnoi/khungdoc-xemtruoc?mau={{ mau }}&lam_moi=1" target="_blank"
-               title="Bố cục dọc, logo màu {{ mau }} — bấm mở ảnh to (vẽ lại)">
-              <img src="/giongnoi/khungdoc-xemtruoc?mau={{ mau }}" alt="Bố cục dọc, logo màu {{ mau }}"
+            <a href="/giongnoi/khungdoc-xemtruoc?kieu={{ kieu }}&lam_moi=1" target="_blank"
+               title="Bìa kiểu {{ ten }} — bấm mở ảnh to (vẽ lại). Mỗi tập tự lấy một kiểu">
+              <img src="/giongnoi/khungdoc-xemtruoc?kieu={{ kieu }}" alt="Bố cục dọc, bìa {{ ten }}"
                    loading="lazy" style="height:210px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.18)"></a>
-            <figcaption class="hint" style="margin-top:2px">{{ mau }}</figcaption>
+            <figcaption class="hint" style="margin-top:2px">{{ ten }}</figcaption>
           </figure>
         {% endfor %}
       </div>
@@ -845,18 +847,15 @@
     <div class="foldbody">
     <div class="chks">
       {{ chk('make_tiktok', 'Tạo video TikTok', opts) }}
-      {# Short cắt TỪ video TikTok nên chỉ có tác dụng khi ô trên bật. Đăng tự động
-         cùng lượt đăng YouTube, hẹn sau bản chính 1 giờ — xem upload_short. #}
+      {# Short cắt từ video TikTok; tắt TikTok thì cắt từ video dọc full (18/12/2026).
+         Đăng tự động cùng lượt đăng YouTube, hẹn sau bản chính 1 giờ — xem upload_short. #}
       {{ chk('make_short', '📱 Tạo + đăng YouTube Short', opts,
-             'Short = ≤2:50 đầu của video TikTok (cần bật “Tạo video TikTok”), không nhạc nền; dòng “Tập Số N” ghi ở trên tiêu đề và ở dưới video (thay cho “Nghe trọn tập tại kênh Mimi audio”). Đăng tự động sau bản chính 1 giờ.') }}
+             'Short = ≤2:50 đầu của video TikTok, tắt TikTok thì lấy ≤2:50 đầu video dọc full. Không nhạc nền. Đăng tự động sau bản chính 1 giờ.') }}
       {{ chk('tiktok_no_effect', '🚫 Không áp hiệu ứng', opts) }}
     </div>
     <div class="grid">
       {{ percent('tiktok_percent', opts.tiktok_percent) }}
       {{ speed('tiktok_speed', opts.tiktok_speed) }}
-      {# Trên Home, ô "Số tập" nằm ở khối Thumbnail; ở trang Giọng nói riêng thì
-         hiện tại đây, vì trang đó không có khối Thumbnail. #}
-      {% if not on_home %}{% include "_field_tiktok_episode.html" %}{% endif %}
       <label class="field">
         <span>Vị trí chữ 🔤 (% chiều cao)</span>
         <input name="tiktok_caption_pos" value="{{ opts.tiktok_caption_pos }}" inputmode="numeric"
@@ -867,7 +866,7 @@
       <span class="hint">🎼 Nhạc nền: theo ô “Nhạc full video dọc” ở khối 7 — cùng một bài với bản dọc full.</span>
       {# Mặc định TẮT từ 08/09/2026: bản dọc khung đã vẽ sẵn thẻ "Mimi audio" + hashtag,
          TikTok lấy hình từ đó nên chữ nung thêm bị chồng. Tick vào mới ghi như trước. #}
-      {{ chk('tiktok_caption', '🔤 Ghi chữ "Mimi audio Số N"', opts,
+      {{ chk('tiktok_caption', '🔤 Ghi chữ "Mimi audio"', opts,
              'Bản dọc khung đã vẽ sẵn thẻ Mimi audio + hashtag, TikTok lấy hình từ đó → thường không cần.') }}
     </div>
     <div class="actions"><button name="action" value="tiktok">▶ Dựng lại video TikTok</button></div>

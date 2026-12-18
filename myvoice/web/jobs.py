@@ -239,6 +239,10 @@ class LogTail:
         return self._percent
 
 
+# Dòng tiến độ của bước đang chạy (tải, nhận diện) → nhãn % ở bảng tập (viec_tap).
+_PCT_BUOC = re.compile(r"\s*(?:⏳ Nhận diện|đang tải)\s+(\d{1,3})%")
+
+
 # Mã thoát "app Bili23 lỗi" của runner (run_episode.APP_LOI, 09/12/2026) — khai ở đây vì
 # steps.py import jobs (không ngược lại); steps.APP_LOI_CODE lấy lại từ đây.
 APP_LOI_CODE = 75
@@ -288,6 +292,10 @@ class Job:
     # KHÔNG tính vào heavy_busy() — bấm một nút xem kế hoạch mà bị coi là "đã
     # chạy xong mẻ" rồi 1 phút sau ⏻ tắt máy / 🌙 ngủ thì vô lý.
     light: bool = False
+    # 13/12/2026 (user: "⏬ Nạp link & tải hết mà máy tắt — nút này không được tắt máy; chỉ ▶ Chạy
+    # các tập đã nạp / ⏩ Nạp file máy & chạy ngay xong hoặc lỗi mới tắt"): tat_may=False = việc
+    # NẶNG nhưng KHÔNG được kích hoạt ô ⏻/🌙 (power.py); xong đợt thì hàng đợi tự báo tổng kết.
+    tat_may: bool = True
     # Các số tập việc này làm (nếu biết lúc xếp) — để ⏩ Chạy tiếp không xếp thêm
     # việc cho tập ĐÃ nằm trong hàng đợi (bấm ⏩ hai lần, hay nút ⏩ ở ô Nguồn rồi ⏩
     # ở khối tập). Rỗng = không rõ (nguồn là link mới, số do runner cấp lúc chạy).
@@ -334,6 +342,7 @@ class JobRunner:
         self._step_tail: deque[str] = deque(maxlen=20)   # vài dòng cuối của bước đang chạy
         self._skip_current = False
         self._ids = itertools.count(1)
+        self._dot_khong_tat: list[Job] = []   # việc tat_may=False đã xong của đợt đang chạy
         # Vòng đệm nhật ký RIÊNG của hàng đợi này (có thể không có). Mọi dòng của
         # hàng đợi phải đi qua self.note() thì vòng đệm mới đủ, đừng gọi log() thẳng.
         self._tail = tail
@@ -351,9 +360,10 @@ class JobRunner:
                 pass
 
     def enqueue(self, title: str, steps: list[Step], light: bool = False,
-                episodes: list[str] | tuple[str, ...] | None = None) -> Job:
+                episodes: list[str] | tuple[str, ...] | None = None, tat_may: bool = True) -> Job:
         eps = tuple(str(e).strip().zfill(2) for e in (episodes or ()) if str(e).strip())
-        job = Job(id=next(self._ids), title=title, steps=steps, light=light, episodes=eps)
+        job = Job(id=next(self._ids), title=title, steps=steps, light=light, episodes=eps,
+                  tat_may=tat_may)
         with self._lock:
             self._pending.append(job)
         self.note(f"➕ Xếp hàng: {title} ({len(steps)} bước)")
@@ -368,6 +378,23 @@ class JobRunner:
             if self._current is not None:
                 out.update(self._current.episodes)
         return out
+
+    def viec_tap(self) -> dict:
+        """Cho bảng tập (17/12/2026): {"dang": số tập đang chạy, "cho": số tập còn chờ, "tien_do":
+        "71%" nếu bước đang chạy có in %, "buoc": tên việc đang chạy}."""
+        with self._lock:
+            cur = self._current
+            dang = set(cur.episodes) if cur else set()
+            cho = {e for j in self._pending for e in j.episodes} - dang
+            tien_do = ""
+            for d in reversed(self._step_tail if dang else ()):
+                if d.startswith("▶ Bước"):              # % của bước trước không còn nghĩa
+                    break
+                if m := _PCT_BUOC.match(d):
+                    tien_do = m.group(1) + "%"
+                    break
+            return {"dang": dang, "cho": cho, "tien_do": tien_do,
+                    "buoc": cur.title if cur else ""}
 
     def pause(self) -> None:
         self._paused = True
@@ -509,13 +536,39 @@ class JobRunner:
         chon = (xau or dong)[-1]
         return chon if len(chon) <= 220 else chon[:217] + "…"
 
-    def heavy_busy(self) -> bool:
+    def heavy_busy(self, chi_tat_may: bool = False) -> bool:
         """busy() nhưng BỎ QUA các việc `light` — nguồn sự thật cho ô ⏻
-        (power.py và /api/trangthai): chỉ mẻ thật mới kích hoạt tắt máy."""
+        (power.py và /api/trangthai): chỉ mẻ thật mới kích hoạt tắt máy.
+        chi_tat_may=True: chỉ tính việc được phép tắt máy (bỏ việc ⏬ chỉ tải, tat_may=False)."""
+        def tinh(j: Job) -> bool:
+            return not j.light and (j.tat_may or not chi_tat_may)
         with self._lock:
-            if self._current is not None and not self._current.light:
+            if self._current is not None and tinh(self._current):
                 return True
-            return any(not j.light for j in self._pending)
+            return any(tinh(j) for j in self._pending)
+
+    def _tong_ket_khong_tat(self, job: Job) -> None:
+        """Việc tat_may=False (⏬ chỉ tải) vừa xong: hết việc cùng loại đang chờ thì BÁO tổng kết
+        cả đợt — tập nào tải được, tập nào lỗi — và nói rõ máy không tắt."""
+        if job.light or job.tat_may:
+            return
+        with self._lock:
+            self._dot_khong_tat.append(job)
+            if any(not j.light and not j.tat_may for j in self._pending):
+                return
+            dot, self._dot_khong_tat = self._dot_khong_tat, []
+        ten = lambda j: ("tập " + ", ".join(j.episodes)) if j.episodes else j.title  # noqa: E731
+        xong = [j for j in dot if j.status == "done"]
+        hong = [j for j in dot if j.status != "done"]
+        if hong:
+            self.note(f"⚠️ ⏬ Đợt chỉ tải đã chạy hết: {len(xong)}/{len(dot)} việc xong, "
+                      f"{len(hong)} lỗi/dừng — " + "; ".join(
+                          f"{ten(j)}: {j.chi_tiet or j.message or j.status}" for j in hong)
+                      + ". Máy KHÔNG tắt (⏬ không bao giờ tắt máy).")
+        else:
+            self.note(f"✅ ⏬ Đợt chỉ tải đã XONG: {len(xong)}/{len(dot)} việc tải về máy. Máy KHÔNG "
+                      "tắt (⏬ không bao giờ tắt máy) — 🎛 chỉnh trước từng tập rồi bấm ▶ Chạy các "
+                      "tập đã nạp (nút đó chạy xong mới tắt máy nếu ô ⏻ đang bật).")
 
     # ── Worker ──────────────────────────────────────────────────────────────
     def _loop(self) -> None:
@@ -543,6 +596,10 @@ class JobRunner:
                     self._current = None
                     self._proc = None
                 self._skip_current = False
+                try:
+                    self._tong_ket_khong_tat(job)
+                except Exception:                       # báo cáo hỏng không được giết worker
+                    pass
 
     def _run_job(self, job: Job) -> None:
         job.status = "running"
@@ -625,6 +682,7 @@ class JobRunner:
 
         with self._lock:
             self._proc = proc
+        het_buoc = _du_toc(proc.pid)
         try:
             for line in proc.stdout:                     # type: ignore[union-attr]
                 line = line.rstrip("\r\n")
@@ -633,8 +691,18 @@ class JobRunner:
                     self.note(line)
             return proc.wait()
         finally:
+            het_buoc.set()
             with self._lock:
                 self._proc = None
+
+
+def _du_toc(pid: int) -> threading.Event:
+    """Không cho Windows hạ tốc bước đang chạy ngầm (scripts/du_toc.py). Trả về Event để báo hết bước."""
+    try:
+        from myvoice.scripts import du_toc
+        return du_toc.theo_doi(pid)
+    except Exception:             # chỉ là tối ưu: hỏng thì việc vẫn chạy như thường
+        return threading.Event()
 
 
 def _terminate(proc: subprocess.Popen | None) -> None:

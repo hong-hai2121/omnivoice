@@ -294,10 +294,10 @@ class ChinhTruocTests(unittest.TestCase):
         with patch.object(sv.kh, "KENH_DIR", kenh_dir), patch.object(sv.kh, "SETTINGS_FILE", sv.SETTINGS_FILE):
             sv.save_settings({"kenh": "thu", "logo_kenh": True, "logo_file": "logo.png"})
             h = self.c.get("/partials/chinhtruoc?id=" + self.mid).text
-            for can in ('id="ctLg"', 'id="ctLgBat" checked', 'id="ctLgMac"', 'id="ctLgChung"',
+            for can in ('id="ctLg"', 'id="ctLgBat" checked', 'id="ctLgMac"', 'id="ctLgTheo"', 'id="ctLgLuuMd"',
                         "Logo kênh — kéo thả, to nhỏ", 'LG_TILE = 0.5', '"/kenh/logo?ten=logo.png'):
                 self.assertIn(can, h)
-            self.assertIn('id="ctLgNguon">mặc định<', h)
+            self.assertIn('id="ctLgNguon">góc phải trên<', h)
             self.assertEqual(self.c.get("/kenh/logo?ten=logo.png").status_code, 200)
             luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170", "gocdb": "-21", "ttsdb": "0"}
             base = st.base_for(str(self.src), "0.7")
@@ -335,7 +335,23 @@ class ChinhTruocTests(unittest.TestCase):
             d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "mac", "lg_bat": "1"}).json()
             self.assertIsNone(ct.logo("tap moi"))
             self.assertEqual(d["logo_vitri"], {"x": 50.0, "y": 60.0, "w": 10.0})
-            self.assertIn('id="ctLgNguon">chung<', self.c.get("/partials/chinhtruoc?id=" + self.mid).text)
+            self.assertIn('id="ctLgNguon">mặc định đã lưu<', self.c.get("/partials/chinhtruoc?id=" + self.mid).text)
+            # 3b) 📌 Lưu logo làm mặc định (14/12/2026): vị trí đang thấy → bản chung, video đang
+            #     mở bỏ bản riêng; tập khác (cả tập sau) theo luôn; 💾 sau đó chỉ đổi video riêng.
+            ct.luu_logo("tap moi", {"x": 1, "y": 2, "w": 9})
+            d = self.c.post("/chinhtruoc/logo_macdinh", data={"id": self.mid, "lg_x": "90,2", "lg_y": "2.4",
+                                                             "lg_w": "8.5", "lg_bat": "1"}).json()
+            self.assertEqual(d["logo_vitri"], {"x": 90.2, "y": 2.4, "w": 8.5})
+            self.assertEqual(sv.load_settings()["logo_vitri"], {"x": 90.2, "y": 2.4, "w": 8.5})
+            self.assertIsNone(ct.logo("tap moi"))
+            a_khac = st._steps_for(["gan"], str(khac), st.base_for(str(khac), "0.7"), {**sv.DEFAULTS, **sv.load_settings()})[0].argv
+            self.assertEqual(a_khac[a_khac.index("--logo-vitri") + 1], "90.2:2.4:8.5")
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "10", "lg_y": "10", "lg_w": "10", "lg_bat": "1"}).json()
+            self.assertEqual(ct.logo("tap moi"), {"x": 10.0, "y": 10.0, "w": 10.0})
+            self.assertEqual(sv.load_settings()["logo_vitri"], {"x": 90.2, "y": 2.4, "w": 8.5})   # mặc định giữ nguyên
+            self.assertEqual(self.c.post("/chinhtruoc/logo_macdinh", data={"id": self.mid, "lg_x": "abc"}).status_code, 400)
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "mac", "lg_bat": "1"}).json()   # ↩ theo mặc định
+            self.assertEqual(d["logo_vitri"], {"x": 90.2, "y": 2.4, "w": 8.5})
             # 4) ↺ mặc định + tick chung → xoá luôn bản chung → không còn cờ
             d = self.c.post("/chinhtruoc/luu", data={**luu, "lg_x": "mac", "lg_chung": "1", "lg_bat": "1"}).json()
             self.assertIsNone(d["logo_vitri"])
@@ -352,6 +368,46 @@ class ChinhTruocTests(unittest.TestCase):
             self.assertIn('const LG_URL = ""', h)
         sv.save_settings({"kenh": "", "logo_kenh": False, "logo_file": "", "logo_vitri": None})
         ct.luu_logo("tap moi", None)
+
+    def test_5d_co_chu_rieng_theo_dai_che_va_che_suot_video(self):
+        """🔍 13/12/2026 (user): bấm 📌 thì chữ bé so với dải che → cỡ chữ riêng video (theo độ
+        dày dải) lưu theo video, bước ④ nhận --cochu đè subcochu chung; "chung" = về cỡ khối ④.
+        🔒 che suốt video (che_luon, mặc định bật) → --che-khe 0; tắt → không gửi (cách cũ)."""
+        luu = {"id": self.mid, "zoom": "0", "chesub": "1", "y0": "120", "y1": "170",
+               "gocdb": "-21", "ttsdb": "0", "zoom_y": "0"}
+        sv.save_settings({"subcochu": "85"})
+        base = st.base_for(str(self.src), "0.7")
+        argv_cua = lambda: st._steps_for(["gan"], str(self.src), base, {**sv.DEFAULTS, **sv.load_settings()})[0].argv  # noqa: E731
+        try:
+            self.assertTrue(sv.DEFAULTS["che_luon"])
+            a = argv_cua()
+            self.assertEqual(a[a.index("--cochu") + 1], "85")                # chưa có cỡ riêng → cỡ chung
+            self.assertEqual(a[a.index("--che-khe") + 1], "0")               # mặc định che suốt video
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "cochu": "140", "vitri": "4"}).json()
+            self.assertEqual(d["cochu"], 140)
+            self.assertEqual(ct.cochu("tap moi"), 140)
+            self.assertEqual(ct.vitri("tap moi"), 4)
+            a = argv_cua()
+            self.assertEqual(a[a.index("--cochu") + 1], "140")
+            self.assertEqual(a.count("--cochu"), 1)
+            # Lưu lại dải che không làm mất cỡ chữ riêng; không gửi cochu = không đụng.
+            self.assertEqual(self.c.post("/chinhtruoc/luu", data={**luu, "y0": "100"}).json()["cochu"], 140)
+            self.assertEqual(ct.vung("tap moi")["y0"], 100)
+            html = self.c.get("/partials/chinhtruoc", params={"id": self.mid}).text
+            self.assertIn("let cochuRieng = 140;", html)
+            self.assertIn('id="ctCheLuon" checked', html)
+            self.assertIsNone(ct.doc_cochu("300"))
+            # "chung" → về cỡ khối ④; tắt 🔒 → không còn --che-khe
+            d = self.c.post("/chinhtruoc/luu", data={**luu, "cochu": "chung", "che_luon": "0"}).json()
+            self.assertIsNone(d["cochu"])
+            self.assertFalse(d["che_luon"])
+            a = argv_cua()
+            self.assertEqual(a[a.index("--cochu") + 1], "85")
+            self.assertNotIn("--che-khe", a)
+        finally:
+            ct.luu_cochu("tap moi", None)
+            ct.luu_vitri("tap moi", None)
+            sv.save_settings({"subcochu": "100", "che_luon": True})
 
     def test_5c_vi_tri_chu_rieng_video_de_so_chung_va_xuong_buoc_4(self):
         """↕ Vị trí chữ (03/12/2026): user không có dải che thì không chỉnh được chỗ chữ cho

@@ -94,7 +94,7 @@ def vung(ten: str) -> dict | None:
     v = _doc().get((ten or "").lower())
     if isinstance(v, dict) and all(isinstance(v.get(k), int) for k in ("y0", "y1")):
         # vitri / hinhdan là chuyện khác (xem vitri(), hinhdan()) — không lẫn vào dải che.
-        return {k: x for k, x in v.items() if k not in (VITRI_KHOA, HD_KHOA, LG_KHOA)}
+        return {k: x for k, x in v.items() if k not in (VITRI_KHOA, HD_KHOA, LG_KHOA, COCHU_KHOA)}
     return None
 
 
@@ -127,7 +127,7 @@ def luu_vung(ten: str, y0: int, y1: int, w: int, h: int, x0=None, x1=None) -> di
         # dải che không được xoá mất nó (bản ghi mang theo, giá trị trả về thì không).
         ghi = dict(v)
         if isinstance(cu, dict):
-            for k in (VITRI_KHOA, HD_KHOA, LG_KHOA):  # vị trí chữ + hình dán + logo của video sống chung bản ghi
+            for k in (VITRI_KHOA, HD_KHOA, LG_KHOA, COCHU_KHOA):  # vị trí chữ + hình dán + logo + cỡ chữ của video sống chung bản ghi
                 if cu.get(k) is not None:
                     ghi[k] = cu[k]
         d[(ten or "").lower()] = ghi
@@ -144,7 +144,7 @@ def bo_vung(ten: str) -> None:
         cu = d.get(k)
         if cu is None:
             return
-        giu = {kk: cu[kk] for kk in (VITRI_KHOA, HD_KHOA) if isinstance(cu, dict) and cu.get(kk) is not None}
+        giu = {kk: cu[kk] for kk in (VITRI_KHOA, HD_KHOA, LG_KHOA, COCHU_KHOA) if isinstance(cu, dict) and cu.get(kk) is not None}
         if giu:
             d[k] = giu
         else:
@@ -308,6 +308,47 @@ def luu_vitri(ten: str, pct) -> int | None:
         moi = {kk: vv for kk, vv in cu.items() if kk != VITRI_KHOA}
         if x is not None:
             moi[VITRI_KHOA] = x
+        if moi:
+            d[k] = moi
+        else:
+            d.pop(k, None)
+        _ghi(d)
+    return x
+
+
+# ── 🔍 Cỡ chữ phụ đề theo từng video (13/12/2026) ───────────────────────────
+# User: bấm 📌 Chữ đè lên dải che thì chữ bé so với dải (cỡ chung khối ④ không biết dải
+# dày bao nhiêu) → chữ to nhỏ theo ĐỘ DÀY lớp che. Khung 🎛 tính % cỡ chữ (như ô 🔍 Cỡ chữ
+# khối ④, 50–200) từ độ dày dải, lưu ở đây theo video; steps gửi thành --cochu (đè subcochu).
+COCHU_KHOA = "cochu"
+
+
+def doc_cochu(v) -> int | None:
+    """Chuỗi/số → % cỡ chữ nguyên 50–200; rỗng / sai / ngoài khoảng → None (theo cỡ chung)."""
+    try:
+        x = int(round(float(str(v).strip().replace(",", "."))))
+    except (TypeError, ValueError):
+        return None
+    return x if 50 <= x <= 200 else None
+
+
+def cochu(ten: str) -> int | None:
+    """% cỡ chữ đặt riêng cho video `ten`; None = theo cỡ chung khối ④."""
+    v = _doc().get((ten or "").lower())
+    return doc_cochu(v.get(COCHU_KHOA)) if isinstance(v, dict) else None
+
+
+def luu_cochu(ten: str, pct) -> int | None:
+    """Ghi (50–200) hoặc xoá (None/sai → theo cỡ chung) cỡ chữ của video `ten`; các khoá
+    khác của bản ghi giữ nguyên. Trả số đã ghi (None = đã về cỡ chung)."""
+    x = doc_cochu(pct)
+    with _KHOA:
+        d = _doc()
+        k = (ten or "").lower()
+        cu = d.get(k) if isinstance(d.get(k), dict) else {}
+        moi = {kk: vv for kk, vv in cu.items() if kk != COCHU_KHOA}
+        if x is not None:
+            moi[COCHU_KHOA] = x
         if moi:
             d[k] = moi
         else:
